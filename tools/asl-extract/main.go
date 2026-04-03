@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -164,29 +165,46 @@ func extractOneInstruction(xmlPath, instrDir string) (int, error) {
 	}
 	defer out.Close()
 
-	n, err := fmt.Fprintf(out, "// %s\n\n", instr.Title)
-	if err != nil {
-		return n, err
-	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "// %s\n\n", instr.Title)
 
 	for _, enc := range instr.Encodings {
-		if enc.Decode != "" {
-			nn, _ := fmt.Fprintf(out, "%s\n\n", enc.Decode)
-			n += nn
+		funcName := "instr_" + enc.Name
+		fmt.Fprintf(&sb, "func %s (instruction: bits(32))\nbegin\n", funcName)
+
+		// Bit unpacking from regdiagram (matches bundler.py asl_for_instruction_fields)
+		fieldPositions := instrFieldPositions(enc.Fields)
+		for _, fp := range fieldPositions {
+			fmt.Fprintf(&sb, "    let %s = instruction[%s];\n", fp.name, fp.pos)
 		}
+
+		if len(fieldPositions) > 0 {
+			sb.WriteString("\n")
+		}
+
+		// Decode
+		if enc.Decode != "" {
+			writeIndented(&sb, enc.Decode)
+			sb.WriteString("\n")
+		}
+
+		// Postdecode
+		if instr.PostDecode != "" {
+			writeIndented(&sb, instr.PostDecode)
+			sb.WriteString("\n")
+		}
+
+		// Execute
+		if instr.Execute != "" {
+			writeIndented(&sb, instr.Execute)
+			sb.WriteString("\n")
+		}
+
+		sb.WriteString("end;\n\n")
 	}
 
-	if instr.PostDecode != "" {
-		nn, _ := fmt.Fprintf(out, "%s\n\n", instr.PostDecode)
-		n += nn
-	}
-
-	if instr.Execute != "" {
-		nn, _ := fmt.Fprintf(out, "%s\n\n", instr.Execute)
-		n += nn
-	}
-
-	return n, nil
+	n, err := out.WriteString(sb.String())
+	return n, err
 }
 
 // extractSysRegs extracts system register type definitions from SysReg XML files.
@@ -241,6 +259,10 @@ func extractSysRegs(sysregDir, outDir string, jobs int) error {
 			continue
 		}
 		for _, reg := range res.regs {
+			// Skip implementation-defined registers (matches bundler.py)
+			if strings.HasPrefix(reg.LongName, "IMPLEMENTATION DEFINED") {
+				continue
+			}
 			if seen[reg.Name] {
 				continue
 			}
@@ -332,8 +354,143 @@ begin
 end;`, regName, typeName, varName, varName)
 }
 
+type fieldPos struct {
+	name string
+	pos  string
+}
+
+// instrFieldPositions computes field positions from regdiagram boxes,
+// matching the logic in bundler.py asl_for_instruction_fields.
+// Handles split fields (e.g., name<4:1> appearing in multiple boxes).
+func instrFieldPositions(fields []InstrField) []fieldPos {
+	type entry struct {
+		name string
+		pos  string       // for simple fields
+		parts []struct {  // for split fields
+			sliceHi, sliceLo int
+			pos              string
+		}
+	}
+
+	// Ordered unique field names
+	var order []string
+	entries := make(map[string]*entry)
+
+	for _, f := range fields {
+		name := strings.TrimSpace(f.Name)
+
+		var pos string
+		if f.Width == 1 {
+			pos = strconv.Itoa(f.HiBit)
+		} else {
+			pos = fmt.Sprintf("%d : ((%d - %d) + 1)", f.HiBit, f.HiBit, f.Width)
+		}
+
+		// Check for slice syntax: name<hi:lo> or name<n>
+		if idx := strings.IndexByte(name, '<'); idx >= 0 {
+			baseName := name[:idx]
+			slicePart := name[idx+1 : len(name)-1] // strip < >
+
+			e, ok := entries[baseName]
+			if !ok {
+				e = &entry{name: baseName}
+				entries[baseName] = e
+				order = append(order, baseName)
+			}
+
+			// Convert existing simple entry to split
+			if e.pos != "" {
+				e.parts = append(e.parts, struct {
+					sliceHi, sliceLo int
+					pos              string
+				}{0, 0, e.pos})
+				e.pos = ""
+			}
+
+			var shi, slo int
+			if parts := strings.SplitN(slicePart, ":", 2); len(parts) == 2 {
+				shi, _ = strconv.Atoi(parts[0])
+				slo, _ = strconv.Atoi(parts[1])
+			} else {
+				shi, _ = strconv.Atoi(slicePart)
+				slo = shi
+			}
+			e.parts = append(e.parts, struct {
+				sliceHi, sliceLo int
+				pos              string
+			}{shi, slo, pos})
+			continue
+		}
+
+		// Simple identifier
+		if _, ok := entries[name]; ok {
+			// Duplicate: convert to split field
+			e := entries[name]
+			if e.pos != "" {
+				e.parts = append(e.parts, struct {
+					sliceHi, sliceLo int
+					pos              string
+				}{0, 0, e.pos})
+				e.pos = ""
+			}
+			wStr := strconv.Itoa(f.Width)
+			e.parts = append(e.parts, struct {
+				sliceHi, sliceLo int
+				pos              string
+			}{0, 0, wStr + ":0"})
+			continue
+		}
+
+		entries[name] = &entry{name: name, pos: pos}
+		order = append(order, name)
+	}
+
+	// Build result
+	var result []fieldPos
+	for _, name := range order {
+		e := entries[name]
+		if e.pos != "" {
+			result = append(result, fieldPos{name: name, pos: e.pos})
+		} else if len(e.parts) > 0 {
+			// Sort by slice hi descending
+			sort.Slice(e.parts, func(i, j int) bool {
+				return e.parts[i].sliceHi > e.parts[j].sliceHi
+			})
+			var positions []string
+			for _, p := range e.parts {
+				positions = append(positions, p.pos)
+			}
+			result = append(result, fieldPos{name: name, pos: strings.Join(positions, ", ")})
+		}
+	}
+	return result
+}
+
+func writeIndented(sb *strings.Builder, text string) {
+	for _, line := range strings.Split(text, "\n") {
+		sb.WriteString("    ")
+		sb.WriteString(line)
+		sb.WriteString("\n")
+	}
+}
+
+// sanitizeName matches herdtools7 bundler.py sanitise_to_asl_name:
+// strip <...> array templates, then replace spaces with underscores.
 func sanitizeName(name string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(name, "<", ""), ">", "")
+	// Strip <...> substrings (RE_VARIABLE_ARRAY in bundler.py)
+	for {
+		start := strings.IndexByte(name, '<')
+		if start < 0 {
+			break
+		}
+		end := strings.IndexByte(name[start:], '>')
+		if end < 0 {
+			break
+		}
+		name = name[:start] + name[start+end+1:]
+	}
+	name = strings.ReplaceAll(name, " ", "_")
+	return name
 }
 
 // Instruction holds the extracted pseudocode for one instruction.
@@ -349,6 +506,14 @@ type Instruction struct {
 type Encoding struct {
 	Name   string
 	Decode string
+	Fields []InstrField // bit fields from regdiagram
+}
+
+// InstrField is a named field extracted from a regdiagram box.
+type InstrField struct {
+	Name  string
+	HiBit int
+	Width int
 }
 
 // PseudocodeSection holds one extracted pseudocode section.
@@ -358,24 +523,28 @@ type PseudocodeSection struct {
 	Text    string
 }
 
-// parseInstruction parses an instruction XML file and extracts its pseudocode.
-// Returns nil for aliases and non-instruction files.
-func parseInstruction(r io.Reader) (*Instruction, error) {
-	decoder := xml.NewDecoder(r)
+// xmlNode is a simple tree representation for instruction XML parsing.
+// Content is stored as an ordered list of parts: either text strings or
+// child element nodes, preserving document order.
+type xmlNode struct {
+	tag   string
+	attrs map[string]string
+	parts []any // string or *xmlNode, in document order
+}
 
-	var instr Instruction
-	var rootType string
+func (n *xmlNode) children() []*xmlNode {
+	var result []*xmlNode
+	for _, p := range n.parts {
+		if c, ok := p.(*xmlNode); ok {
+			result = append(result, c)
+		}
+	}
+	return result
+}
 
-	type state int
-	const (
-		stateNone state = iota
-		statePstext
-	)
-
-	var cur state
-	var curSection string
-	var textBuf strings.Builder
-	var depth int
+func buildTree(decoder *xml.Decoder) (*xmlNode, error) {
+	var stack []*xmlNode
+	var root *xmlNode
 
 	for {
 		tok, err := decoder.Token()
@@ -388,59 +557,160 @@ func parseInstruction(r io.Reader) (*Instruction, error) {
 
 		switch t := tok.(type) {
 		case xml.StartElement:
-			depth++
-			switch t.Name.Local {
-			case "instructionsection":
-				for _, a := range t.Attr {
-					switch a.Name.Local {
-					case "id":
-						instr.ID = a.Value
-					case "title":
-						instr.Title = a.Value
-					case "type":
-						rootType = a.Value
-					}
-				}
-				if rootType != "instruction" {
-					return nil, nil
-				}
-
-			case "pstext":
-				cur = statePstext
-				textBuf.Reset()
-				for _, a := range t.Attr {
-					if a.Name.Local == "section" {
-						curSection = a.Value
-					}
-				}
+			node := &xmlNode{
+				tag:   t.Name.Local,
+				attrs: make(map[string]string),
 			}
+			for _, a := range t.Attr {
+				node.attrs[a.Name.Local] = a.Value
+			}
+			if len(stack) > 0 {
+				stack[len(stack)-1].parts = append(stack[len(stack)-1].parts, node)
+			} else {
+				root = node
+			}
+			stack = append(stack, node)
 
 		case xml.EndElement:
-			switch t.Name.Local {
-			case "pstext":
-				if cur == statePstext {
-					text := strings.TrimSpace(textBuf.String())
-					if text != "" {
-						switch curSection {
-						case "Decode":
-							instr.Encodings = append(instr.Encodings, Encoding{
-								Decode: text,
-							})
-						case "Execute":
-							instr.Execute = text
-						case "Postdecode":
-							instr.PostDecode = text
-						}
-					}
-					cur = stateNone
-				}
-			}
-			depth--
+			stack = stack[:len(stack)-1]
 
 		case xml.CharData:
-			if cur == statePstext {
-				textBuf.Write(t)
+			if len(stack) > 0 {
+				stack[len(stack)-1].parts = append(stack[len(stack)-1].parts, string(t))
 			}
+		}
+	}
+	return root, nil
+}
+
+func (n *xmlNode) find(tag string) *xmlNode {
+	for _, p := range n.parts {
+		if c, ok := p.(*xmlNode); ok && c.tag == tag {
+			return c
+		}
+	}
+	return nil
+}
+
+func (n *xmlNode) findAll(tag string) []*xmlNode {
+	var result []*xmlNode
+	for _, p := range n.parts {
+		if c, ok := p.(*xmlNode); ok && c.tag == tag {
+			result = append(result, c)
+		}
+	}
+	return result
+}
+
+// iterText collects all text content from a node and its descendants
+// in document order, skipping element tags (like <a> links in the XML).
+func (n *xmlNode) iterText() string {
+	var sb strings.Builder
+	n.collectText(&sb)
+	return sb.String()
+}
+
+func (n *xmlNode) collectText(sb *strings.Builder) {
+	for _, p := range n.parts {
+		switch v := p.(type) {
+		case string:
+			sb.WriteString(v)
+		case *xmlNode:
+			v.collectText(sb)
+		}
+	}
+}
+
+// parseInstruction parses an instruction XML file and extracts its pseudocode.
+// Returns nil for aliases and non-instruction files.
+func parseInstruction(r io.Reader) (*Instruction, error) {
+	decoder := xml.NewDecoder(r)
+	root, err := buildTree(decoder)
+	if err != nil {
+		return nil, err
+	}
+	if root == nil || root.tag != "instructionsection" {
+		return nil, nil
+	}
+
+	rootType := root.attrs["type"]
+	if rootType != "instruction" {
+		return nil, nil
+	}
+
+	instr := &Instruction{
+		ID:    root.attrs["id"],
+		Title: root.attrs["title"],
+	}
+
+	// Extract execute and postdecode from top-level ps_section
+	for _, psSection := range root.findAll("ps_section") {
+		for _, ps := range psSection.findAll("ps") {
+			for _, pstext := range ps.findAll("pstext") {
+				section := pstext.attrs["section"]
+				text := strings.TrimSpace(pstext.iterText())
+				if text == "" {
+					continue
+				}
+				switch section {
+				case "Execute":
+					instr.Execute = text
+				case "Postdecode":
+					instr.PostDecode = text
+				}
+			}
+		}
+	}
+
+	// Extract per-encoding-class decode and regdiagram fields
+	classes := root.find("classes")
+	if classes != nil {
+		iclasses := classes.findAll("iclass")
+		for _, iclass := range iclasses {
+			enc := Encoding{}
+
+			iclassID := iclass.attrs["id"]
+			if len(iclasses) > 1 {
+				enc.Name = instr.ID + "_" + iclassID
+			} else {
+				enc.Name = instr.ID
+			}
+
+			// Extract fields from regdiagram
+			if rd := iclass.find("regdiagram"); rd != nil {
+				for _, box := range rd.findAll("box") {
+					name := box.attrs["name"]
+					if name == "" {
+						continue
+					}
+					hibit, _ := strconv.Atoi(box.attrs["hibit"])
+					width := 1
+					if w, ok := box.attrs["width"]; ok {
+						width, _ = strconv.Atoi(w)
+					}
+					enc.Fields = append(enc.Fields, InstrField{
+						Name:  name,
+						HiBit: hibit,
+						Width: width,
+					})
+				}
+			}
+
+			// Extract decode pseudocode
+			if psSection := iclass.find("ps_section"); psSection != nil {
+				if ps := psSection.find("ps"); ps != nil {
+					for _, pstext := range ps.findAll("pstext") {
+						if pstext.attrs["section"] == "Decode" {
+							text := strings.TrimSpace(pstext.iterText())
+							if text != "" {
+								enc.Decode = text
+							}
+						}
+					}
+				}
+			}
+
+			instr.Encodings = append(instr.Encodings, enc)
 		}
 	}
 
@@ -448,7 +718,7 @@ func parseInstruction(r io.Reader) (*Instruction, error) {
 		return nil, nil
 	}
 
-	return &instr, nil
+	return instr, nil
 }
 
 // parsePseudocodeSections extracts all pseudocode sections from a
@@ -563,7 +833,7 @@ func parseRegisterFile(r io.Reader) ([]Register, error) {
 				}
 
 			case "fields":
-				if current != nil {
+				if current != nil && current.Length > 0 {
 					for _, a := range t.Attr {
 						if a.Name.Local == "length" {
 							fmt.Sscanf(a.Value, "%d", &current.Length)

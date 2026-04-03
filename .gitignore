@@ -3,6 +3,7 @@ isa/extracted
 isa/sysreg
 isa/docs
 reference
-/asl-extract
+/tools/asl-extract/asl-extract
+docs
 
 build
