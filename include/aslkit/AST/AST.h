@@ -310,6 +310,10 @@ struct Decl {
   TypePtr varType;
   ExprPtr varInit;
 
+  // Source text range (byte offsets into the source buffer, set by parser)
+  size_t srcStart = 0;
+  size_t srcEnd = 0;
+
   Decl(DeclKind kind, SourceLocation loc) : kind(kind), loc(loc) {}
 };
 

@@ -132,9 +132,9 @@ bool Lexer::atEnd() const {
 }
 
 Token Lexer::makeToken(TokenKind kind, const char *start) {
-  return Token{kind,
-               std::string_view(start, cur - start),
-               SourceLocation{filename, line, column}};
+  return Token{kind, std::string_view(start, cur - start),
+               SourceLocation{filename, line, column},
+               static_cast<size_t>(start - source.data())};
 }
 
 Token Lexer::errorToken(const char *start) {
@@ -195,7 +195,8 @@ Token Lexer::next() {
   skipWhitespaceAndComments();
 
   if (atEnd()) {
-    return Token{TokenKind::Eof, "", SourceLocation{filename, line, column}};
+    return Token{TokenKind::Eof, "", SourceLocation{filename, line, column},
+                 static_cast<size_t>(cur - source.data())};
   }
 
   const char *start = cur;
@@ -205,7 +206,8 @@ Token Lexer::next() {
 
   auto tok = [&](TokenKind kind) -> Token {
     return Token{kind, std::string_view(start, cur - start),
-                 SourceLocation{filename, startLine, startCol}};
+                 SourceLocation{filename, startLine, startCol},
+                 static_cast<size_t>(start - source.data())};
   };
 
   switch (c) {

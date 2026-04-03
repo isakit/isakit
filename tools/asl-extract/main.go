@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"encoding/xml"
 	"flag"
 	"fmt"
@@ -25,7 +26,8 @@ func main() {
 	}
 
 	jobs := flag.Int("j", 8, "number of parallel workers")
-	sysregDir := flag.String("sysreg", "", "path to SysReg XML directory (optional)")
+	sysregDir := flag.String("sysreg", "", "path to SysReg XML directory")
+	featuresJSON := flag.String("features", "", "path to Features.json file")
 	flag.Parse()
 
 	if flag.NArg() != 2 {
@@ -68,6 +70,13 @@ func main() {
 	if *sysregDir != "" {
 		if err := extractSysRegs(*sysregDir, outDir, *jobs); err != nil {
 			log.Fatalf("sysregs: %v", err)
+		}
+	}
+
+	// Extract features if provided.
+	if *featuresJSON != "" {
+		if err := extractFeatures(*featuresJSON, outDir); err != nil {
+			log.Fatalf("features: %v", err)
 		}
 	}
 }
@@ -292,6 +301,48 @@ func extractSysRegs(sysregDir, outDir string, jobs int) error {
 	}
 
 	log.Printf("extracted %d system registers, skipped %d -> %s", extracted, skipped, outPath)
+	return nil
+}
+
+// extractFeatures generates a Feature enumeration type from Arm's Features.json.
+// Matches herdtools7 build_features.py.
+func extractFeatures(jsonPath, outDir string) error {
+	data, err := os.ReadFile(jsonPath)
+	if err != nil {
+		return err
+	}
+
+	var obj struct {
+		Parameters []struct {
+			Name string `json:"name"`
+		} `json:"parameters"`
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return fmt.Errorf("parsing %s: %w", jsonPath, err)
+	}
+
+	var names []string
+	for _, p := range obj.Parameters {
+		if strings.HasPrefix(p.Name, "FEAT") {
+			names = append(names, p.Name)
+		}
+	}
+	sort.Strings(names)
+
+	outPath := filepath.Join(outDir, "features.asl")
+	out, err := os.Create(outPath)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+
+	fmt.Fprintf(out, "type Feature of enumeration {\n")
+	for _, name := range names {
+		fmt.Fprintf(out, "  %s,\n", name)
+	}
+	fmt.Fprintf(out, "};\n")
+
+	log.Printf("extracted %d features -> %s", len(names), outPath)
 	return nil
 }
 

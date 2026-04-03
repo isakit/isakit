@@ -71,6 +71,7 @@ struct Token {
   TokenKind kind;
   std::string_view spelling;
   SourceLocation loc;
+  size_t offset = 0; // byte offset into source buffer
 
   bool is(TokenKind k) const { return kind == k; }
   bool isNot(TokenKind k) const { return kind != k; }

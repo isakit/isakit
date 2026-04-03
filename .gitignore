@@ -2,6 +2,7 @@ isa/a64
 isa/extracted
 isa/sysreg
 isa/docs
+isa/features
 reference
 /tools/asl-extract/asl-extract
 docs

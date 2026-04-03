@@ -83,9 +83,12 @@ ParseResult Parser::emitError(SourceLocation loc, const char *msg) {
 
 ParseResult Parser::parseSpecification(Specification &spec) {
   while (tok.isNot(TokenKind::Eof)) {
+    size_t startOff = tok.offset;
     DeclPtr decl;
     if (parseDecl(decl))
       return true;
+    decl->srcStart = startOff;
+    decl->srcEnd = tok.offset;
     spec.decls.push_back(std::move(decl));
   }
   return false;
