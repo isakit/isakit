@@ -5,11 +5,11 @@ configure_file(
 )
 
 add_custom_target(check
-  COMMAND ${ASLKIT_SOURCE_DIR}/.venv/bin/lit
+  COMMAND ${LLVM_TOOLS_BINARY_DIR}/llvm-lit
     ${CMAKE_CURRENT_BINARY_DIR}
     -v
     --path ${CMAKE_CURRENT_BINARY_DIR}/Output
-  DEPENDS asl-compile asl-parse asl-merge
+  DEPENDS aslkit asl-merge asl-opt
   COMMENT "Running ASLKit tests"
 )
 
