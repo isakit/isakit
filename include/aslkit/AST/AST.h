@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace aslkit {
@@ -16,6 +17,7 @@ struct Expr;
 struct Stmt;
 struct Decl;
 struct Type;
+struct TyInfo;
 
 using ExprPtr = std::unique_ptr<Expr>;
 using StmtPtr = std::unique_ptr<Stmt>;
@@ -163,6 +165,10 @@ struct Expr {
 
   // Mask comparison
   std::string maskValue;
+
+  // Set by type checker
+  TyInfo *ty = nullptr;
+  bool isSetter = false;
 
   Expr(ExprKind kind, SourceLocation loc) : kind(kind), loc(loc) {}
 };

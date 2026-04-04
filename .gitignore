@@ -1,3 +1,5 @@
+.venv
+
 isa/a64
 isa/extracted
 isa/sysreg
@@ -8,3 +10,4 @@ reference
 docs
 
 build
+lean

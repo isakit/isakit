@@ -34,3 +34,4 @@ include_directories(${ASLKIT_INCLUDE_DIR})
 
 add_subdirectory(lib)
 add_subdirectory(tools)
+add_subdirectory(test)

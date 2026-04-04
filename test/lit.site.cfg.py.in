@@ -1,0 +1,17 @@
+import lit.formats
+
+config.name = "ASLKit"
+config.test_format = lit.formats.ShTest(True)
+config.suffixes = ['.c', '.asl']
+
+config.test_source_root = "@ASLKIT_SOURCE_DIR@/test"
+config.test_exec_root = "@ASLKIT_BINARY_DIR@/test"
+
+config.substitutions.append(('%asl-compile', '@ASLKIT_BINARY_DIR@/tools/asl-compile/asl-compile'))
+config.substitutions.append(('%asl-parse', '@ASLKIT_BINARY_DIR@/tools/asl-parse/asl-parse'))
+config.substitutions.append(('%asl-merge', '@ASLKIT_BINARY_DIR@/tools/asl-merge/asl-merge'))
+config.substitutions.append(('%cc', '@CMAKE_C_COMPILER@'))
+config.substitutions.append(('%runtime', '@ASLKIT_SOURCE_DIR@/runtime'))
+config.substitutions.append(('%features', '@ASLKIT_SOURCE_DIR@/isa/extracted/features.asl'))
+config.substitutions.append(('%instructions', '@ASLKIT_SOURCE_DIR@/isa/extracted/instructions'))
+config.substitutions.append(('%t', '@ASLKIT_BINARY_DIR@/test/Output'))
