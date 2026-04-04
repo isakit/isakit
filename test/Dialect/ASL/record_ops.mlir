@@ -2,7 +2,7 @@
 
 // CHECK-LABEL: asl.func @test_record_create
 asl.func @test_record_create(%n : !asl.bits<1>, %z : !asl.bits<1>) -> !asl.record<"Flags", {N : !asl.bits<1>, Z : !asl.bits<1>}> {
-  // CHECK: asl.record Flags {N = %arg0, Z = %arg1} : !asl.record<"Flags", {N : !asl.bits<1>, Z : !asl.bits<1>}>
+  // CHECK: asl.record "Flags" {N = %arg0, Z = %arg1} : !asl.record<"Flags", {N : !asl.bits<1>, Z : !asl.bits<1>}>
   %r = asl.record "Flags" {N = %n, Z = %z} : !asl.record<"Flags", {N : !asl.bits<1>, Z : !asl.bits<1>}>
   asl.return %r : !asl.record<"Flags", {N : !asl.bits<1>, Z : !asl.bits<1>}>
 }

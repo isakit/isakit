@@ -32,114 +32,95 @@ void ASLDialect::registerTypes() {
 }
 
 //===----------------------------------------------------------------------===//
-// RecordType custom assembly format
+// Shared helpers for fielded types (RecordType, ExceptionType)
 //===----------------------------------------------------------------------===//
 
-// Parse: !asl.record<"Name", {field1 : T1, field2 : T2}>
-mlir::Type RecordType::parse(mlir::AsmParser &parser) {
+/// Parse: `<"Name", {field1 : T1, field2 : T2}>`
+template <typename ConcreteType>
+static mlir::Type parseFieldedType(mlir::AsmParser &parser) {
   std::string name;
   if (parser.parseLess() || parser.parseKeywordOrString(&name) ||
-      parser.parseComma() || parser.parseLBrace())
+      parser.parseComma())
     return {};
 
   llvm::SmallVector<FieldInfo> fields;
-  if (parser.parseOptionalRBrace()) {
-    // Parse field list.
-    do {
-      std::string fieldName;
-      mlir::Type fieldType;
-      if (parser.parseKeywordOrString(&fieldName) || parser.parseColon() ||
-          parser.parseType(fieldType))
-        return {};
-      FieldInfo fi;
-      fi.name = mlir::StringAttr::get(parser.getContext(), fieldName);
-      fi.type = fieldType;
-      fields.push_back(fi);
-    } while (succeeded(parser.parseOptionalComma()));
-
-    if (parser.parseRBrace())
-      return {};
-  }
+  if (parser.parseCommaSeparatedList(mlir::AsmParser::Delimiter::Braces,
+                                     [&]() -> mlir::ParseResult {
+    std::string fieldName;
+    mlir::Type fieldType;
+    if (parser.parseKeywordOrString(&fieldName) || parser.parseColon() ||
+        parser.parseType(fieldType))
+      return mlir::failure();
+    FieldInfo fi;
+    fi.name = mlir::StringAttr::get(parser.getContext(), fieldName);
+    fi.type = fieldType;
+    fields.push_back(fi);
+    return mlir::success();
+  }))
+    return {};
 
   if (parser.parseGreater())
     return {};
 
-  return get(parser.getContext(), name, fields);
+  return ConcreteType::get(parser.getContext(), name, fields);
 }
 
-void RecordType::print(mlir::AsmPrinter &printer) const {
-  printer << "<\"" << getName() << "\", {";
-  llvm::interleaveComma(getFields(), printer, [&](const FieldInfo &field) {
+/// Print: `<"Name", {field1 : T1, field2 : T2}>`
+static void printFieldedType(mlir::AsmPrinter &printer, llvm::StringRef name,
+                             llvm::ArrayRef<FieldInfo> fields) {
+  printer << "<\"" << name << "\", {";
+  llvm::interleaveComma(fields, printer, [&](const FieldInfo &field) {
     printer << field.name.getValue() << " : " << field.type;
   });
   printer << "}>";
 }
 
-mlir::LogicalResult
-RecordType::verify(llvm::function_ref<mlir::InFlightDiagnostic()> emitError,
-                   llvm::StringRef name,
-                   llvm::ArrayRef<FieldInfo> fields) {
-  // Check for duplicate field names.
+/// Verify: no duplicate field names.
+static mlir::LogicalResult
+verifyFieldedType(llvm::function_ref<mlir::InFlightDiagnostic()> emitError,
+                  llvm::StringRef name, llvm::StringRef typeKind,
+                  llvm::ArrayRef<FieldInfo> fields) {
   llvm::SmallDenseSet<llvm::StringRef> seen;
   for (auto &field : fields) {
     if (!seen.insert(field.name.getValue()).second)
       return emitError() << "duplicate field name '" << field.name.getValue()
-                         << "' in record type '" << name << "'";
+                         << "' in " << typeKind << " type '" << name << "'";
   }
   return mlir::success();
 }
 
 //===----------------------------------------------------------------------===//
-// ExceptionType custom assembly format
+// RecordType
 //===----------------------------------------------------------------------===//
 
-// Parse: !asl.exception<"Name", {field1 : T1, field2 : T2}>
+mlir::Type RecordType::parse(mlir::AsmParser &parser) {
+  return parseFieldedType<RecordType>(parser);
+}
+
+void RecordType::print(mlir::AsmPrinter &printer) const {
+  printFieldedType(printer, getName(), getFields());
+}
+
+mlir::LogicalResult
+RecordType::verify(llvm::function_ref<mlir::InFlightDiagnostic()> emitError,
+                   llvm::StringRef name, llvm::ArrayRef<FieldInfo> fields) {
+  return verifyFieldedType(emitError, name, "record", fields);
+}
+
+//===----------------------------------------------------------------------===//
+// ExceptionType
+//===----------------------------------------------------------------------===//
+
 mlir::Type ExceptionType::parse(mlir::AsmParser &parser) {
-  std::string name;
-  if (parser.parseLess() || parser.parseKeywordOrString(&name) ||
-      parser.parseComma() || parser.parseLBrace())
-    return {};
-
-  llvm::SmallVector<FieldInfo> fields;
-  if (parser.parseOptionalRBrace()) {
-    do {
-      std::string fieldName;
-      mlir::Type fieldType;
-      if (parser.parseKeywordOrString(&fieldName) || parser.parseColon() ||
-          parser.parseType(fieldType))
-        return {};
-      FieldInfo fi;
-      fi.name = mlir::StringAttr::get(parser.getContext(), fieldName);
-      fi.type = fieldType;
-      fields.push_back(fi);
-    } while (succeeded(parser.parseOptionalComma()));
-
-    if (parser.parseRBrace())
-      return {};
-  }
-
-  if (parser.parseGreater())
-    return {};
-
-  return get(parser.getContext(), name, fields);
+  return parseFieldedType<ExceptionType>(parser);
 }
 
 void ExceptionType::print(mlir::AsmPrinter &printer) const {
-  printer << "<\"" << getName() << "\", {";
-  llvm::interleaveComma(getFields(), printer, [&](const FieldInfo &field) {
-    printer << field.name.getValue() << " : " << field.type;
-  });
-  printer << "}>";
+  printFieldedType(printer, getName(), getFields());
 }
 
 mlir::LogicalResult ExceptionType::verify(
     llvm::function_ref<mlir::InFlightDiagnostic()> emitError,
     llvm::StringRef name, llvm::ArrayRef<FieldInfo> fields) {
-  llvm::SmallDenseSet<llvm::StringRef> seen;
-  for (auto &field : fields) {
-    if (!seen.insert(field.name.getValue()).second)
-      return emitError() << "duplicate field name '" << field.name.getValue()
-                         << "' in exception type '" << name << "'";
-  }
-  return mlir::success();
+  return verifyFieldedType(emitError, name, "exception", fields);
 }

@@ -86,33 +86,47 @@ class ASL_RealCompareOp<string mnemonic>
     : ASL_CompareOp<mnemonic, ASL_RealType>;
 
 //===----------------------------------------------------------------------===//
-// Constants (2 ops)
+// Constants (5 ops)
 //===----------------------------------------------------------------------===//
 
-def ASL_ConstantOp : ASLOp<"constant", [Pure]> {
-  let summary = "Produce a constant ASL value";
-  let description = [{
-    Produces a constant value of an ASL type. The attribute type must match
-    the result type:
-    - `!asl.int`: IntegerAttr (arbitrary precision)
-    - `!asl.bits<N>`: IntegerAttr (width N)
-    - `!asl.string`: StringAttr
-    - `!asl.real`: StringAttr (rational "num/den" representation)
-    - `i1`: IntegerAttr (0 or 1)
-  }];
-  let arguments = (ins AnyAttr:$value);
-  let results = (outs AnyType:$result);
+def ASL_IntConstantOp : ASLOp<"const.int", [Pure, ConstantLike]> {
+  let summary = "Produce an arbitrary-precision integer constant";
+  let arguments = (ins APIntAttr:$value);
+  let results = (outs ASL_IntType:$result);
   let hasCustomAssemblyFormat = 1;
-  let hasVerifier = 1;
   let hasFolder = 1;
 }
 
-def ASL_EnumConstantOp : ASLOp<"enum_constant", [Pure]> {
-  let summary = "Produce an enumeration constant";
+def ASL_BitsConstantOp : ASLOp<"const.bits", [Pure, ConstantLike]> {
+  let summary = "Produce a bitvector constant";
+  let arguments = (ins APIntAttr:$value);
+  let results = (outs ASL_AnyBits:$result);
+  let hasCustomAssemblyFormat = 1;
+  let hasFolder = 1;
+}
+
+def ASL_StringConstantOp : ASLOp<"const.string", [Pure, ConstantLike]> {
+  let summary = "Produce a string constant";
+  let arguments = (ins StrAttr:$value);
+  let results = (outs ASL_StringType:$result);
+  let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
+}
+
+def ASL_RealConstantOp : ASLOp<"const.real", [Pure, ConstantLike]> {
+  let summary = "Produce a rational constant";
   let description = [{
-    Produces a constant enumeration value. The string attribute names the
-    enum label.
+    Produces a constant rational value. The string attribute holds the
+    rational representation (e.g., "3/2" for 1.5, "157/50" for 3.14).
   }];
+  let arguments = (ins StrAttr:$value);
+  let results = (outs ASL_RealType:$result);
+  let assemblyFormat = "$value attr-dict";
+  let hasFolder = 1;
+}
+
+def ASL_EnumConstantOp : ASLOp<"enum_constant", [Pure, ConstantLike]> {
+  let summary = "Produce an enumeration constant";
   let arguments = (ins StrAttr:$value);
   let results = (outs ASL_AnyEnum:$result);
   let assemblyFormat = "$value attr-dict `:` type($result)";
@@ -159,22 +173,22 @@ def ASL_NotBitsOp : ASL_BitsUnaryOp<"not_bits">;
 // Mixed bitvector-integer arithmetic (2 ops)
 //===----------------------------------------------------------------------===//
 
-def ASL_AddBitsIntOp : ASLOp<"add_bits_int", [Pure]> {
-  let summary = "Add integer to bitvector";
+class ASL_BitsIntBinaryOp<string mnemonic> : ASLOp<mnemonic, [Pure,
+    TypesMatchWith<"result type matches bitvector operand",
+                   "bv", "result", "$_self">
+]> {
   let arguments = (ins ASL_AnyBits:$bv, ASL_IntType:$integer);
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat =
     "$bv `,` $integer attr-dict `:` type($bv) `,` type($integer) `->` type($result)";
-  let hasVerifier = 1;
 }
 
-def ASL_SubBitsIntOp : ASLOp<"sub_bits_int", [Pure]> {
+def ASL_AddBitsIntOp : ASL_BitsIntBinaryOp<"add_bits_int"> {
+  let summary = "Add integer to bitvector";
+}
+
+def ASL_SubBitsIntOp : ASL_BitsIntBinaryOp<"sub_bits_int"> {
   let summary = "Subtract integer from bitvector";
-  let arguments = (ins ASL_AnyBits:$bv, ASL_IntType:$integer);
-  let results = (outs ASL_AnyBits:$result);
-  let assemblyFormat =
-    "$bv `,` $integer attr-dict `:` type($bv) `,` type($integer) `->` type($result)";
-  let hasVerifier = 1;
 }
 
 //===----------------------------------------------------------------------===//
@@ -189,12 +203,14 @@ def ASL_NeBitsOp : ASL_BitsCompareOp<"ne_bits">;
 // Bitvector input, integer shift amount, bitvector result.
 //===----------------------------------------------------------------------===//
 
-class ASL_BitsShiftOp<string mnemonic> : ASLOp<mnemonic, [Pure]> {
+class ASL_BitsShiftOp<string mnemonic> : ASLOp<mnemonic, [Pure,
+    TypesMatchWith<"result type matches input bitvector",
+                   "input", "result", "$_self">
+]> {
   let arguments = (ins ASL_AnyBits:$input, ASL_IntType:$shift);
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat =
     "$input `,` $shift attr-dict `:` type($input) `,` type($shift) `->` type($result)";
-  let hasVerifier = 1;
 }
 
 def ASL_LSLOp : ASL_BitsShiftOp<"lsl"> { let summary = "logical shift left"; }
@@ -230,7 +246,9 @@ def ASL_SliceElemOp : ASLOp<"slice_elem", [Pure]> {
     "$input `,` $lo `,` $width attr-dict `:` type($input) `->` type($result)";
 }
 
-def ASL_SetSliceOp : ASLOp<"set_slice", [Pure]> {
+def ASL_SetSliceOp : ASLOp<"set_slice", [Pure,
+    TypesMatchWith<"result type matches input", "input", "result", "$_self">
+]> {
   let summary = "Set bits [hi:lo] in bitvector";
   let arguments = (ins
     ASL_AnyBits:$input, ASL_IntType:$hi, ASL_IntType:$lo,
@@ -240,10 +258,11 @@ def ASL_SetSliceOp : ASLOp<"set_slice", [Pure]> {
   let assemblyFormat =
     "$input `,` $hi `,` $lo `,` $value attr-dict `:` "
     "type($input) `,` type($value) `->` type($result)";
-  let hasVerifier = 1;
 }
 
-def ASL_SetSliceWidthOp : ASLOp<"set_slice_width", [Pure]> {
+def ASL_SetSliceWidthOp : ASLOp<"set_slice_width", [Pure,
+    TypesMatchWith<"result type matches input", "input", "result", "$_self">
+]> {
   let summary = "Set 'width' bits starting at 'lo'";
   let arguments = (ins
     ASL_AnyBits:$input, ASL_IntType:$lo, ASL_IntType:$width,
@@ -253,7 +272,6 @@ def ASL_SetSliceWidthOp : ASLOp<"set_slice_width", [Pure]> {
   let assemblyFormat =
     "$input `,` $lo `,` $width `,` $value attr-dict `:` "
     "type($input) `,` type($value) `->` type($result)";
-  let hasVerifier = 1;
 }
 
 def ASL_GetBitOp : ASLOp<"get_bit", [Pure]> {
@@ -264,7 +282,9 @@ def ASL_GetBitOp : ASLOp<"get_bit", [Pure]> {
     "$input `,` $index attr-dict `:` type($input) `->` type($result)";
 }
 
-def ASL_SetBitOp : ASLOp<"set_bit", [Pure]> {
+def ASL_SetBitOp : ASLOp<"set_bit", [Pure,
+    TypesMatchWith<"result type matches input", "input", "result", "$_self">
+]> {
   let summary = "Set single bit in bitvector";
   let arguments = (ins ASL_AnyBits:$input, ASL_IntType:$index, ASL_AnyBits:$value);
   let results = (outs ASL_AnyBits:$result);
@@ -477,7 +497,10 @@ def ASL_ArrayGetOp : ASLOp<"array_get", [Pure]> {
     "$array `,` $index attr-dict `:` type($array) `,` type($index) `->` type($result)";
 }
 
-def ASL_ArraySetOp : ASLOp<"array_set", [Pure]> {
+def ASL_ArraySetOp : ASLOp<"array_set", [Pure,
+    TypesMatchWith<"result type matches array operand",
+                   "array", "result", "$_self">
+]> {
   let summary = "Update array element by integer index (returns new array)";
   let arguments = (ins ASL_AnyArray:$array, ASL_IntType:$index, AnyType:$value);
   let results = (outs ASL_AnyArray:$result);
@@ -495,7 +518,10 @@ def ASL_EnumArrayGetOp : ASLOp<"enum_array_get", [Pure]> {
     "$array `,` $label attr-dict `:` type($array) `,` type($label) `->` type($result)";
 }
 
-def ASL_EnumArraySetOp : ASLOp<"enum_array_set", [Pure]> {
+def ASL_EnumArraySetOp : ASLOp<"enum_array_set", [Pure,
+    TypesMatchWith<"result type matches array operand",
+                   "array", "result", "$_self">
+]> {
   let summary = "Update enum-indexed array element (returns new array)";
   let arguments = (ins ASL_AnyEnumArray:$array, ASL_AnyEnum:$label, AnyType:$value);
   let results = (outs ASL_AnyEnumArray:$result);
@@ -775,9 +801,7 @@ def ASL_ReturnOp : ASLOp<"return", [Pure, Terminator]> {
 // State access (6 ops)
 //===----------------------------------------------------------------------===//
 
-def ASL_ReadRegOp : ASLOp<"read_reg", [
-    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-]> {
+def ASL_ReadRegOp : ASLOp<"read_reg", [MemoryEffects<[MemRead]>]> {
   let summary = "Read an architectural register";
   let arguments = (ins
     StrAttr:$reg_name,
@@ -789,9 +813,7 @@ def ASL_ReadRegOp : ASLOp<"read_reg", [
   }];
 }
 
-def ASL_WriteRegOp : ASLOp<"write_reg", [
-    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-]> {
+def ASL_WriteRegOp : ASLOp<"write_reg", [MemoryEffects<[MemWrite]>]> {
   let summary = "Write an architectural register";
   let arguments = (ins
     StrAttr:$reg_name,
@@ -801,9 +823,7 @@ def ASL_WriteRegOp : ASLOp<"write_reg", [
   let hasCustomAssemblyFormat = 1;
 }
 
-def ASL_ReadMemOp : ASLOp<"read_mem", [
-    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-]> {
+def ASL_ReadMemOp : ASLOp<"read_mem", [MemoryEffects<[MemRead]>]> {
   let summary = "Read from memory";
   let arguments = (ins ASL_AnyBits:$address, ASL_IntType:$size);
   let results = (outs ASL_AnyBits:$result);
@@ -812,9 +832,7 @@ def ASL_ReadMemOp : ASLOp<"read_mem", [
   }];
 }
 
-def ASL_WriteMemOp : ASLOp<"write_mem", [
-    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-]> {
+def ASL_WriteMemOp : ASLOp<"write_mem", [MemoryEffects<[MemWrite]>]> {
   let summary = "Write to memory";
   let arguments = (ins
     ASL_AnyBits:$address, ASL_IntType:$size, ASL_AnyBits:$value
@@ -825,18 +843,14 @@ def ASL_WriteMemOp : ASLOp<"write_mem", [
   }];
 }
 
-def ASL_ReadGlobalOp : ASLOp<"read_global", [
-    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-]> {
+def ASL_ReadGlobalOp : ASLOp<"read_global", [MemoryEffects<[MemRead]>]> {
   let summary = "Read a global variable";
   let arguments = (ins StrAttr:$global_name);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$global_name attr-dict `:` type($result)";
 }
 
-def ASL_WriteGlobalOp : ASLOp<"write_global", [
-    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-]> {
+def ASL_WriteGlobalOp : ASLOp<"write_global", [MemoryEffects<[MemWrite]>]> {
   let summary = "Write a global variable";
   let arguments = (ins StrAttr:$global_name, AnyType:$value);
   let assemblyFormat = "$global_name `,` $value attr-dict `:` type($value)";
@@ -865,7 +879,10 @@ def ASL_GetFieldOp : ASLOp<"get_field", [Pure]> {
     "$field_name $record attr-dict `:` type($record) `->` type($result)";
 }
 
-def ASL_SetFieldOp : ASLOp<"set_field", [Pure]> {
+def ASL_SetFieldOp : ASLOp<"set_field", [Pure,
+    TypesMatchWith<"result type matches record operand",
+                   "record", "result", "$_self">
+]> {
   let summary = "Update a field in a record (returns new record)";
   let arguments = (ins
     StrAttr:$field_name, ASL_AnyRecord:$record, AnyType:$value
@@ -874,7 +891,6 @@ def ASL_SetFieldOp : ASLOp<"set_field", [Pure]> {
   let assemblyFormat =
     "$field_name $record `,` $value attr-dict `:` "
     "type($record) `,` type($value) `->` type($result)";
-  let hasVerifier = 1;
 }
 
 //===----------------------------------------------------------------------===//

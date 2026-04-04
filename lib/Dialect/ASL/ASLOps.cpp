@@ -25,179 +25,98 @@ using namespace aslkit::asl;
 #include "aslkit/Dialect/ASL/ASL.cpp.inc"
 
 //===----------------------------------------------------------------------===//
-// ConstantOp
+// IntConstantOp
 //===----------------------------------------------------------------------===//
 
-void ConstantOp::print(OpAsmPrinter &p) {
+void IntConstantOp::print(OpAsmPrinter &p) {
   p << " ";
-  auto value = getValue();
-  // Print integer values for bits types as unsigned.
-  if (auto intAttr = dyn_cast<IntegerAttr>(value)) {
-    if (isa<BitsType>(getResult().getType()))
-      p << intAttr.getValue().getZExtValue();
-    else
-      p.printAttributeWithoutType(value);
-  } else {
-    p.printAttributeWithoutType(value);
-  }
-  p << " : ";
-  p.printType(getResult().getType());
+  p.printAttributeWithoutType(getValueAttr());
 }
 
-ParseResult ConstantOp::parse(OpAsmParser &parser, OperationState &result) {
+ParseResult IntConstantOp::parse(OpAsmParser &parser, OperationState &result) {
+  result.addTypes(IntType::get(parser.getContext()));
+  // Arbitrary precision: keep 64-bit minimum width.
   auto loc = parser.getCurrentLocation();
-
-  // Try to parse an integer literal first (covers !asl.int, !asl.bits, i1).
   APInt intValue;
   auto intResult = parser.parseOptionalInteger(intValue);
-  if (intResult.has_value()) {
-    if (failed(*intResult))
-      return failure();
+  if (!intResult.has_value() || failed(*intResult))
+    return parser.emitError(loc, "expected integer value");
+  unsigned width = std::max(intValue.getBitWidth(), 64u);
+  if (width > intValue.getBitWidth())
+    intValue = intValue.sext(width);
+  auto intType = parser.getBuilder().getIntegerType(width);
+  result.addAttribute("value",
+                      parser.getBuilder().getIntegerAttr(intType, intValue));
+  return success();
+}
 
-    // Parse `: <type>`.
-    Type type;
-    if (parser.parseColonType(type))
-      return failure();
-    result.addTypes(type);
+OpFoldResult IntConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
+}
 
-    // Build an IntegerAttr with a builtin integer type matching the
-    // target width.  The result type is the custom ASL type.
-    unsigned width;
-    if (auto bitsType = dyn_cast<BitsType>(type))
-      width = bitsType.getWidth();
-    else if (type.isInteger(1))
-      width = 1;
-    else
-      // !asl.int — arbitrary precision, keep whatever width the parser gave.
-      width = std::max(intValue.getBitWidth(), 64u);
+//===----------------------------------------------------------------------===//
+// BitsConstantOp
+//===----------------------------------------------------------------------===//
 
-    if (width == 0) {
-      // Zero-width bitvector constant must be zero.
-      intValue = APInt::getZero(0);
-    } else if (width > intValue.getBitWidth()) {
-      intValue = intValue.sext(width);
-    } else if (width < intValue.getBitWidth()) {
-      unsigned neededBits = intValue.isNegative() ? intValue.getSignificantBits()
-                                                  : intValue.getActiveBits();
-      if (width < neededBits)
-        return parser.emitError(loc, "constant out of range for result type ");
-      intValue = intValue.trunc(width);
-    }
+void BitsConstantOp::print(OpAsmPrinter &p) {
+  p << " " << getValue().getZExtValue();
+  p << " : " << getResult().getType();
+}
 
-    auto intType = parser.getBuilder().getIntegerType(width);
-    auto valueAttr = parser.getBuilder().getIntegerAttr(intType, intValue);
-    result.addAttribute("value", valueAttr);
-    return success();
+ParseResult BitsConstantOp::parse(OpAsmParser &parser,
+                                  OperationState &result) {
+  BitsType type;
+  // Parse: <integer> `:` <bits-type>
+  auto loc = parser.getCurrentLocation();
+  APInt intValue;
+  auto intResult = parser.parseOptionalInteger(intValue);
+  if (!intResult.has_value() || failed(*intResult))
+    return parser.emitError(loc, "expected integer value");
+  if (parser.parseColon() || parser.parseCustomTypeWithFallback(type))
+    return failure();
+  result.addTypes(type);
+
+  unsigned width = type.getWidth();
+  if (width == 0) {
+    intValue = APInt::getZero(0);
+  } else if (width > intValue.getBitWidth()) {
+    intValue = intValue.sext(width);
+  } else if (width < intValue.getBitWidth()) {
+    unsigned neededBits = intValue.isNegative() ? intValue.getSignificantBits()
+                                                : intValue.getActiveBits();
+    if (width < neededBits)
+      return parser.emitError(loc, "constant out of range for result type");
+    intValue = intValue.trunc(width);
   }
 
-  // Otherwise, try to parse a string literal (covers !asl.string, !asl.real).
-  std::string strValue;
-  if (succeeded(parser.parseOptionalString(&strValue))) {
-    Type type;
-    if (parser.parseColonType(type))
-      return failure();
-    result.addTypes(type);
-    result.addAttribute("value",
-                        parser.getBuilder().getStringAttr(strValue));
-    return success();
-  }
-
-  return parser.emitError(loc, "expected integer or string constant value");
-}
-
-LogicalResult ConstantOp::verify() {
-  Type resultType = getResult().getType();
-  Attribute value = getValue();
-
-  if (isa<IntType>(resultType)) {
-    if (!isa<IntegerAttr>(value))
-      return emitOpError("expected IntegerAttr for !asl.int result");
-  } else if (auto bitsType = dyn_cast<BitsType>(resultType)) {
-    auto intAttr = dyn_cast<IntegerAttr>(value);
-    if (!intAttr)
-      return emitOpError("expected IntegerAttr for !asl.bits result");
-  } else if (isa<StringType>(resultType)) {
-    if (!isa<StringAttr>(value))
-      return emitOpError("expected StringAttr for !asl.string result");
-  } else if (isa<RealType>(resultType)) {
-    if (!isa<StringAttr>(value))
-      return emitOpError("expected StringAttr for !asl.real result");
-  } else if (resultType.isInteger(1)) {
-    auto intAttr = dyn_cast<IntegerAttr>(value);
-    if (!intAttr)
-      return emitOpError("expected IntegerAttr for i1 result");
-  } else {
-    return emitOpError("unsupported constant result type");
-  }
-
+  auto builtinType = parser.getBuilder().getIntegerType(width);
+  result.addAttribute("value",
+                      parser.getBuilder().getIntegerAttr(builtinType, intValue));
   return success();
 }
 
-OpFoldResult ConstantOp::fold(FoldAdaptor adaptor) { return getValue(); }
-
-//===----------------------------------------------------------------------===//
-// Mixed bitvector-integer op verifiers
-//===----------------------------------------------------------------------===//
-
-LogicalResult AddBitsIntOp::verify() {
-  if (getBv().getType() != getResult().getType())
-    return emitOpError("result type must match bitvector operand type");
-  return success();
-}
-
-LogicalResult SubBitsIntOp::verify() {
-  if (getBv().getType() != getResult().getType())
-    return emitOpError("result type must match bitvector operand type");
-  return success();
+OpFoldResult BitsConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
 }
 
 //===----------------------------------------------------------------------===//
-// Shift op verifiers
+// StringConstantOp / RealConstantOp fold
 //===----------------------------------------------------------------------===//
 
-LogicalResult LSLOp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input bitvector type");
-  return success();
+OpFoldResult StringConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
 }
 
-LogicalResult LSROp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input bitvector type");
-  return success();
-}
-
-LogicalResult ASROp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input bitvector type");
-  return success();
-}
-
-LogicalResult ROROp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input bitvector type");
-  return success();
+OpFoldResult RealConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
 }
 
 //===----------------------------------------------------------------------===//
-// Slice op verifiers
+// SetBitOp verifier
 //===----------------------------------------------------------------------===//
-
-LogicalResult SetSliceOp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input type");
-  return success();
-}
-
-LogicalResult SetSliceWidthOp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input type");
-  return success();
-}
 
 LogicalResult SetBitOp::verify() {
-  if (getInput().getType() != getResult().getType())
-    return emitOpError("result type must match input type");
+  // TypesMatchWith handles input == result check.
   auto valType = dyn_cast<BitsType>(getValue().getType());
   if (!valType || valType.getWidth() != 1)
     return emitOpError("value must be !asl.bits<1>");
@@ -250,8 +169,7 @@ LogicalResult TruncateOp::verify() {
 //===----------------------------------------------------------------------===//
 
 LogicalResult ArraySetOp::verify() {
-  if (getArray().getType() != getResult().getType())
-    return emitOpError("result type must match array operand type");
+  // TypesMatchWith handles array == result check.
   auto arrayType = cast<ArrayType>(getArray().getType());
   if (getValue().getType() != arrayType.getElementType())
     return emitOpError("value type must match array element type");
@@ -259,8 +177,7 @@ LogicalResult ArraySetOp::verify() {
 }
 
 LogicalResult EnumArraySetOp::verify() {
-  if (getArray().getType() != getResult().getType())
-    return emitOpError("result type must match array operand type");
+  // TypesMatchWith handles array == result check.
   auto arrayType = cast<EnumArrayType>(getArray().getType());
   if (getValue().getType() != arrayType.getElementType())
     return emitOpError("value type must match array element type");
@@ -284,12 +201,6 @@ LogicalResult RecordCreateOp::verify() {
              << field.name.getValue() << "' type mismatch: expected "
              << field.type << " but got " << operand.getType();
   }
-  return success();
-}
-
-LogicalResult SetFieldOp::verify() {
-  if (getRecord().getType() != getResult().getType())
-    return emitOpError("result type must match record operand type");
   return success();
 }
 
@@ -781,45 +692,46 @@ ParseResult WriteRegOp::parse(OpAsmParser &parser, OperationState &result) {
 }
 
 //===----------------------------------------------------------------------===//
-// RecordCreateOp
+// Shared helpers for record-like ops (RecordCreateOp, ExceptionOp)
 //===----------------------------------------------------------------------===//
 
-void RecordCreateOp::print(OpAsmPrinter &p) {
-  p << " " << getRecordName() << " {";
-  auto recordType = cast<RecordType>(getResult().getType());
+/// Print a record-like construct: `<name> {f1 = %v1, f2 = %v2} : <type>`.
+template <typename ConcreteOp, typename FieldedType>
+static void printFieldedOp(ConcreteOp op, OpAsmPrinter &p,
+                           StringRef nameAttr) {
+  p << " " << op->getAttr(nameAttr) << " {";
+  auto type = cast<FieldedType>(op.getResult().getType());
   llvm::interleaveComma(
-      llvm::zip(recordType.getFields(), getFields()), p,
+      llvm::zip(type.getFields(), op.getFields()), p,
       [&](auto pair) {
         p << std::get<0>(pair).name.getValue() << " = " << std::get<1>(pair);
       });
   p << "}";
-  p.printOptionalAttrDict((*this)->getAttrs(), {"record_name"});
-  p << " : " << getResult().getType();
+  p.printOptionalAttrDict(op->getAttrs(), {nameAttr});
+  p << " : " << op.getResult().getType();
 }
 
-ParseResult RecordCreateOp::parse(OpAsmParser &parser,
-                                  OperationState &result) {
-  StringAttr recordName;
-  if (parser.parseAttribute(recordName))
+/// Parse a record-like construct: `<name> {f1 = %v1, f2 = %v2} : <type>`.
+template <typename FieldedType>
+static ParseResult parseFieldedOp(OpAsmParser &parser, OperationState &result,
+                                  StringRef nameAttr, StringRef typeDesc) {
+  StringAttr name;
+  if (parser.parseAttribute(name))
     return failure();
-  result.addAttribute("record_name", recordName);
-
-  if (parser.parseLBrace())
-    return failure();
+  result.addAttribute(nameAttr, name);
 
   SmallVector<OpAsmParser::UnresolvedOperand> fieldOperands;
-  if (parser.parseOptionalRBrace()) {
-    do {
-      std::string fieldName;
-      OpAsmParser::UnresolvedOperand operand;
-      if (parser.parseKeywordOrString(&fieldName) || parser.parseEqual() ||
-          parser.parseOperand(operand))
-        return failure();
-      fieldOperands.push_back(operand);
-    } while (succeeded(parser.parseOptionalComma()));
-    if (parser.parseRBrace())
+  if (parser.parseCommaSeparatedList(AsmParser::Delimiter::Braces,
+                                     [&]() -> ParseResult {
+    std::string fieldName;
+    OpAsmParser::UnresolvedOperand operand;
+    if (parser.parseKeywordOrString(&fieldName) || parser.parseEqual() ||
+        parser.parseOperand(operand))
       return failure();
-  }
+    fieldOperands.push_back(operand);
+    return success();
+  }))
+    return failure();
 
   if (parser.parseOptionalAttrDict(result.attributes))
     return failure();
@@ -829,14 +741,14 @@ ParseResult RecordCreateOp::parse(OpAsmParser &parser,
     return failure();
   result.addTypes(resultType);
 
-  auto recordType = dyn_cast<RecordType>(resultType);
-  if (!recordType)
+  auto fieldedType = dyn_cast<FieldedType>(resultType);
+  if (!fieldedType)
     return parser.emitError(parser.getCurrentLocation(),
-                            "expected record type");
+                            "expected " + typeDesc + " type");
 
   for (size_t i = 0; i < fieldOperands.size(); ++i) {
-    Type fieldType = i < recordType.getFields().size()
-                         ? recordType.getFields()[i].type
+    Type fieldType = i < fieldedType.getFields().size()
+                         ? fieldedType.getFields()[i].type
                          : Type();
     if (!fieldType)
       return parser.emitError(parser.getCurrentLocation(),
@@ -846,6 +758,19 @@ ParseResult RecordCreateOp::parse(OpAsmParser &parser,
   }
 
   return success();
+}
+
+//===----------------------------------------------------------------------===//
+// RecordCreateOp
+//===----------------------------------------------------------------------===//
+
+void RecordCreateOp::print(OpAsmPrinter &p) {
+  printFieldedOp<RecordCreateOp, RecordType>(*this, p, "record_name");
+}
+
+ParseResult RecordCreateOp::parse(OpAsmParser &parser,
+                                  OperationState &result) {
+  return parseFieldedOp<RecordType>(parser, result, "record_name", "record");
 }
 
 //===----------------------------------------------------------------------===//
@@ -853,66 +778,12 @@ ParseResult RecordCreateOp::parse(OpAsmParser &parser,
 //===----------------------------------------------------------------------===//
 
 void ExceptionOp::print(OpAsmPrinter &p) {
-  p << " " << getExceptionName() << " {";
-  auto excType = cast<ExceptionType>(getResult().getType());
-  llvm::interleaveComma(
-      llvm::zip(excType.getFields(), getFields()), p,
-      [&](auto pair) {
-        p << std::get<0>(pair).name.getValue() << " = " << std::get<1>(pair);
-      });
-  p << "}";
-  p.printOptionalAttrDict((*this)->getAttrs(), {"exception_name"});
-  p << " : " << getResult().getType();
+  printFieldedOp<ExceptionOp, ExceptionType>(*this, p, "exception_name");
 }
 
 ParseResult ExceptionOp::parse(OpAsmParser &parser, OperationState &result) {
-  StringAttr excName;
-  if (parser.parseAttribute(excName))
-    return failure();
-  result.addAttribute("exception_name", excName);
-
-  if (parser.parseLBrace())
-    return failure();
-
-  SmallVector<OpAsmParser::UnresolvedOperand> fieldOperands;
-  if (parser.parseOptionalRBrace()) {
-    do {
-      std::string fieldName;
-      OpAsmParser::UnresolvedOperand operand;
-      if (parser.parseKeywordOrString(&fieldName) || parser.parseEqual() ||
-          parser.parseOperand(operand))
-        return failure();
-      fieldOperands.push_back(operand);
-    } while (succeeded(parser.parseOptionalComma()));
-    if (parser.parseRBrace())
-      return failure();
-  }
-
-  if (parser.parseOptionalAttrDict(result.attributes))
-    return failure();
-
-  Type resultType;
-  if (parser.parseColonType(resultType))
-    return failure();
-  result.addTypes(resultType);
-
-  auto excType = dyn_cast<ExceptionType>(resultType);
-  if (!excType)
-    return parser.emitError(parser.getCurrentLocation(),
-                            "expected exception type");
-
-  for (size_t i = 0; i < fieldOperands.size(); ++i) {
-    Type fieldType = i < excType.getFields().size()
-                         ? excType.getFields()[i].type
-                         : Type();
-    if (!fieldType)
-      return parser.emitError(parser.getCurrentLocation(),
-                              "too many field operands");
-    if (parser.resolveOperand(fieldOperands[i], fieldType, result.operands))
-      return failure();
-  }
-
-  return success();
+  return parseFieldedOp<ExceptionType>(parser, result, "exception_name",
+                                       "exception");
 }
 
 //===----------------------------------------------------------------------===//
@@ -984,42 +855,3 @@ CallOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
   return success();
 }
 
-//===----------------------------------------------------------------------===//
-// State access memory effects
-//===----------------------------------------------------------------------===//
-
-void ReadRegOp::getEffects(
-    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
-        &effects) {
-  effects.emplace_back(MemoryEffects::Read::get());
-}
-
-void WriteRegOp::getEffects(
-    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
-        &effects) {
-  effects.emplace_back(MemoryEffects::Write::get());
-}
-
-void ReadMemOp::getEffects(
-    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
-        &effects) {
-  effects.emplace_back(MemoryEffects::Read::get());
-}
-
-void WriteMemOp::getEffects(
-    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
-        &effects) {
-  effects.emplace_back(MemoryEffects::Write::get());
-}
-
-void ReadGlobalOp::getEffects(
-    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
-        &effects) {
-  effects.emplace_back(MemoryEffects::Read::get());
-}
-
-void WriteGlobalOp::getEffects(
-    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
-        &effects) {
-  effects.emplace_back(MemoryEffects::Write::get());
-}

@@ -12,19 +12,19 @@ asl.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
   %unsigned_sum = asl.add_int %s1, %uc : !asl.int
   // CHECK: asl.cvt_int_bits
   %result = asl.cvt_int_bits %unsigned_sum : !asl.int -> !asl.bits<32>
-  %c31 = asl.constant 31 : !asl.int
+  %c31 = asl.const.int 31
   %n_flag = asl.get_bit %result, %c31 : !asl.bits<32> -> !asl.bits<1>
-  %zeros32 = asl.constant 0 : !asl.bits<32>
+  %zeros32 = asl.const.bits 0 : !asl.bits<32>
   %is_zero = asl.eq_bits %result, %zeros32 : !asl.bits<32>
-  %bv1 = asl.constant 1 : !asl.bits<1>
-  %bv0 = asl.constant 0 : !asl.bits<1>
+  %bv1 = asl.const.bits 1 : !asl.bits<1>
+  %bv0 = asl.const.bits 0 : !asl.bits<1>
   %z_flag = asl.if %is_zero -> (!asl.bits<1>) {
     asl.yield %bv1 : !asl.bits<1>
   } else {
     asl.yield %bv0 : !asl.bits<1>
   }
   %nz = asl.concat %n_flag, %z_flag : !asl.bits<1>, !asl.bits<1> -> !asl.bits<2>
-  %zeros2 = asl.constant 0 : !asl.bits<2>
+  %zeros2 = asl.const.bits 0 : !asl.bits<2>
   %nzcv = asl.concat %nz, %zeros2 : !asl.bits<2>, !asl.bits<2> -> !asl.bits<4>
   // CHECK: asl.return
   asl.return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
