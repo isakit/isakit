@@ -7,7 +7,7 @@ isa/docs
 isa/features
 reference
 /tools/asl-extract/asl-extract
-docs
 
 build
 lean
+llvm
