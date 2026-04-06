@@ -69,14 +69,18 @@ end;
 
 constant NUM_PMU_COUNTERS = 123456789;
 
-type TRBSRType of TRBSR_EL1_Type;
-type PMBSRType of PMBSR_EL1_Type;
+// Combined register types used by multi-EL accessors. The per-EL types
+// (e.g., TRBSR_EL1_Type) are narrower than 64 bits, but the combined
+// accessors operate on 64-bit values (the pseudocode does
+// `let r : bits(64) = value` in setters).
+type TRBSRType of bits(64);
+type PMBSRType of bits(64);
+type ESRType of bits(64);
 type S1PIRType of PIR_EL1_Type;
 type S2PIRType of PIR_EL2_Type;
 type MAIRType of bits(64);
 type S1PORType of POR_EL1_Type;
 type SCTLRType of SCTLR_EL1_Type;
-type ESRType of ESR_EL1_Type;
 
 // No definition provided, taking inferred type from usage in
 // shared_pseudocode.asl

@@ -311,6 +311,7 @@ struct Decl {
 
   // Type declaration
   TypePtr typeExpr;
+  std::string subtypeName; // "type X subtypes Y" -> Y
 
   // Global var/const/let
   TypePtr varType;
