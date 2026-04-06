@@ -208,6 +208,7 @@ void Sema::registerDecl(Decl &decl) {
     }
     if (decl.returnType) {
       sig.returnType = resolveType(*decl.returnType);
+      sig.returnTypeAST = decl.returnType.get();
       sig.hasReturn = true;
     }
     env.addFunc(decl.name, sig);
@@ -1004,8 +1005,43 @@ TyInfo Sema::annotateCall(Expr &e) {
         env.addLocal(sig->typeParamNames[i], TyInfo::makeInteger());
     }
 
-    // 2. Re-resolve the return type with parameters in scope.
-    retTy = resolveWithParams(retTy);
+    // 2. Deduce unbound parameters from argument types (V1 parameter
+    // elision: UInt(x) where x:bits(3) deduces N=3 from bits(N) arg).
+    for (size_t i = 0; i < sig->args.size() && i < e.args.size(); i++) {
+      const TyInfo &calleeArg = sig->args[i].second;
+      if (!calleeArg.isBitvector() || !calleeArg.widthExpr)
+        continue;
+      if (calleeArg.widthExpr->kind != ExprKind::Ident)
+        continue;
+      const std::string &paramName = calleeArg.widthExpr->name;
+      // Only for declared type params not yet bound.
+      bool isParam = false;
+      for (const auto &tp : sig->typeParamNames)
+        if (tp == paramName) { isParam = true; break; }
+      if (!isParam || env.lookupImmutableExpr(paramName))
+        continue;
+      // Extract width from caller argument type.
+      if (!e.args[i]->ty)
+        continue;
+      const TyInfo &callerArg = resolveStructure(*e.args[i]->ty);
+      int64_t w = callerArg.effectiveWidth();
+      if (w <= 0)
+        continue;
+      auto *synth = new Expr(ExprKind::IntLit, e.args[i]->loc);
+      synth->litValue = std::to_string(w);
+      env.addImmutableExpr(paramName, synth);
+      env.addLocal(paramName,
+                   TyInfo::makeConstrainedInteger(
+                       {IntConstraint::exact(w)}));
+    }
+
+    // 3. Re-resolve the return type with parameters in scope.
+    // Use the original AST type if available — this allows constraint
+    // expressions like integer{0..(2^N)-1} to be evaluated with N bound.
+    if (sig->returnTypeAST)
+      retTy = resolveType(*const_cast<Type *>(sig->returnTypeAST));
+    else
+      retTy = resolveWithParams(retTy);
 
     env.popScope();
   }

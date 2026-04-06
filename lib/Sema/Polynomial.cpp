@@ -334,6 +334,33 @@ static std::optional<Polynomial> toIR(const Env &env, const Expr &e) {
         return Polynomial::constant(*lInt >> *rInt);
       return std::nullopt;
     }
+    // Comparison operators: evaluate to 0/1 when both operands are constant.
+    case BinaryOp::Eq:
+    case BinaryOp::Ne:
+    case BinaryOp::Lt:
+    case BinaryOp::Le:
+    case BinaryOp::Gt:
+    case BinaryOp::Ge: {
+      auto l = toIR(env, *e.lhs);
+      auto r = toIR(env, *e.rhs);
+      if (!l || !r)
+        return std::nullopt;
+      auto lInt = l->toInt();
+      auto rInt = r->toInt();
+      if (!lInt || !rInt)
+        return std::nullopt;
+      bool result = false;
+      switch (e.binaryOp) {
+      case BinaryOp::Eq: result = *lInt == *rInt; break;
+      case BinaryOp::Ne: result = *lInt != *rInt; break;
+      case BinaryOp::Lt: result = *lInt < *rInt; break;
+      case BinaryOp::Le: result = *lInt <= *rInt; break;
+      case BinaryOp::Gt: result = *lInt > *rInt; break;
+      case BinaryOp::Ge: result = *lInt >= *rInt; break;
+      default: break;
+      }
+      return Polynomial::constant(result ? 1 : 0);
+    }
     default:
       return std::nullopt;
     }
@@ -353,6 +380,23 @@ static std::optional<Polynomial> toIR(const Env &env, const Expr &e) {
   case ExprKind::AsCast:
   case ExprKind::AsConstraint:
     return e.lhs ? toIR(env, *e.lhs) : std::nullopt;
+
+  case ExprKind::Conditional: {
+    // if cond then e1 else e2 — evaluate if condition is constant.
+    if (!e.cond || !e.thenExpr || !e.elseExpr)
+      return std::nullopt;
+    auto cond = toIR(env, *e.cond);
+    if (!cond)
+      return std::nullopt;
+    auto condVal = cond->toInt();
+    if (!condVal)
+      return std::nullopt;
+    // ASL booleans: TRUE != 0, FALSE == 0.
+    return *condVal ? toIR(env, *e.thenExpr) : toIR(env, *e.elseExpr);
+  }
+
+  case ExprKind::BoolLit:
+    return Polynomial::constant(e.boolValue ? 1 : 0);
 
   default:
     return std::nullopt;

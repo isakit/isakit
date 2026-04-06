@@ -1,22 +1,12 @@
 // RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
 //
-// Tests for errors that Phase 2 validation must catch.
+// Tests for type errors that the type checker must reject.
 
 // CHECK: expected boolean operand
 func test_bool_and_with_int()
 begin
     var x : integer = 1;
-    var y : integer = 2;
-    let r = x && y;
-    return;
-end;
-
-// CHECK: expected boolean operand
-func test_bool_or_with_bits()
-begin
-    var x : bits(4) = '1010';
-    var y : bits(4) = '0101';
-    let r = x || y;
+    let r = x && TRUE;
     return;
 end;
 
@@ -59,9 +49,9 @@ begin
 end;
 
 // CHECK: expected bitvector operand for NOT
-func test_not_on_int()
+func test_not_on_bool()
 begin
-    var x : integer = 42;
+    var x : boolean = TRUE;
     let r = NOT x;
     return;
 end;

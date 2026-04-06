@@ -44,6 +44,7 @@ struct IntConstraint {
 };
 
 struct Expr; // forward declaration
+struct Type; // forward declaration
 
 struct TyInfo {
   TyKind kind;
@@ -132,6 +133,7 @@ struct FuncSig {
   std::vector<std::string> typeParamNames;
   std::vector<std::pair<std::string, TyInfo>> args;
   TyInfo returnType;
+  const Type *returnTypeAST = nullptr; // original AST type for re-resolution
   bool hasReturn = false;
   bool isAccessor = false;
   bool isPure = false;
