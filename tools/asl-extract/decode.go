@@ -91,7 +91,7 @@ func fieldToPattern(text string) string {
 		return "_"
 	}
 	if strings.HasPrefix(text, "!= ") {
-		return "!'" + text[3:] + "'"
+		return "!{'" + text[3:] + "'}"
 	}
 	return "'" + text + "'"
 }
