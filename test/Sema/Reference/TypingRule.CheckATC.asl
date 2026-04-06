@@ -1,5 +1,5 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
-// CHECK-NOT: type error
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL Type error
 type Packet of record { data: bits(8), status: boolean};
 type ExtendedPacket subtypes Packet with {time: integer};
 

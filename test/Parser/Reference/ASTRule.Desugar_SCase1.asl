@@ -1,4 +1,3 @@
-// XFAIL: *
 // RUN: %aslkit --parse %s
 func main () => integer
 begin

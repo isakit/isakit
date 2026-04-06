@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 func sameWid{N: integer {2,4,8,16}}(A: bits(N), B: bits(N)) => bits(N)
 begin

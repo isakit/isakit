@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 type SuperEnum of enumeration {LOW, HIGH};
 // LOW and HIGH are of type enumeration {LOW, HIGH}

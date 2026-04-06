@@ -1,6 +1,5 @@
-// RUN: %not %aslkit --sema %S/../../../isa/stdlib.asl %s 2>&1 | FileCheck %s
-// CHECK: type error
-// XFAIL: *
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL Type error
 func f{N: integer {2,4}}(arg0: bits(N), arg1: bits(N))
 begin return; end;
 

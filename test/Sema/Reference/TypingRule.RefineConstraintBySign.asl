@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 func foo{A, B}(a: integer{A}, b: integer{B})
 begin

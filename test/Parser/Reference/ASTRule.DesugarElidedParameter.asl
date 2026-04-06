@@ -1,4 +1,3 @@
-// XFAIL: *
 // RUN: %aslkit --parse %s
 func Bar{N}(bv: bits(N)) => bits(N)
 begin

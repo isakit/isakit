@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 type MyEnum of enumeration { LABEL_A, LABEL_B, LABEL_C };
 func main () => integer

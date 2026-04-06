@@ -1,6 +1,5 @@
-// RUN: %not %aslkit --sema %S/../../../isa/stdlib.asl %s 2>&1 | FileCheck %s
-// CHECK: type error
-// XFAIL: *
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL Type error
 func foo(symbolically_evaluable_constrained_var: integer{2,4,8})
 begin
     var legal_array: array [[symbolically_evaluable_constrained_var]] of integer;

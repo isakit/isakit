@@ -1,6 +1,5 @@
-// RUN: %not %aslkit --sema %S/../../../isa/stdlib.asl %s 2>&1 | FileCheck %s
-// CHECK: type error
-// XFAIL: *
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL Type error
 func BitslicesDifferentWidths()
 begin
     let k: integer {3, 7} = ARBITRARY: integer{3, 7};

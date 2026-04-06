@@ -1,6 +1,5 @@
-// RUN: %not %aslkit --sema %S/../../../isa/stdlib.asl %s 2>&1 | FileCheck %s
-// CHECK: type error
-// XFAIL: *
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL Type error
 // Illegal: a parameter list should start with the parameter
 // of the return value: {D, A, B, C}
 func parameter_lists{A, B, C, D}(

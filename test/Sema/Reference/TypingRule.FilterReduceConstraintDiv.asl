@@ -1,6 +1,5 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
-// XFAIL: *
 func foo{A, B}(a: integer{A}, b: integer{B})
 begin
     var x: integer{2, 3, 5..A, A..10, A..B, 7..10, 14..17, 16..15} = 2;

@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 constant HALF_WORD_SIZE = 16 * 2;
 type Word of bits(HALF_WORD_SIZE * 2) {

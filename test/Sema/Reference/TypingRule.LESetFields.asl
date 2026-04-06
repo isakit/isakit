@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 type MyRecord of record { status: bit, time: bits(16), data: bits(8) };
 type Message of bits(25) { [0] status, [16:1] time, [24:17] data };

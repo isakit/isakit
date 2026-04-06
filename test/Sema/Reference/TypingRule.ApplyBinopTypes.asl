@@ -1,6 +1,5 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
-// XFAIL: *
 type Color of enumeration {RED, GREEN, BLUE};
 type SubColor subtypes Color;
 type Status of enumeration {OK, ERROR};

@@ -1,89 +1,71 @@
-//===- aslkit.cpp - ASLKit frontend driver ---------------------------------===//
-//
-// Main entry point for the aslkit tool. Parses ASL source files and runs
-// the frontend pipeline (lexing, parsing, type checking).
-//
-//===----------------------------------------------------------------------===//
-
-#include "aslkit/Lexer/Lexer.h"
-#include "aslkit/Parser/Parser.h"
-#include "aslkit/Sema/Sema.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/InitLLVM.h"
-#include "llvm/Support/MemoryBuffer.h"
-#include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Program.h"
 #include "llvm/Support/raw_ostream.h"
+#include <string>
+#include <vector>
 
 using namespace llvm;
-
-//===----------------------------------------------------------------------===//
-// Command-line options
-//===----------------------------------------------------------------------===//
 
 enum Action {
   ActionParse,
   ActionSema,
 };
 
-static cl::OptionCategory aslkitCategory("aslkit options");
-
-static cl::opt<Action> action(
-    cl::desc("Action to perform:"),
-    cl::values(
-        clEnumValN(ActionParse, "parse", "Parse input files"),
-        clEnumValN(ActionSema, "sema", "Parse and type-check input files")),
-    cl::init(ActionSema), cl::cat(aslkitCategory));
+static cl::opt<Action> action(cl::desc("Action to perform:"),
+                              cl::values(clEnumValN(ActionParse, "parse",
+                                                    "Parse ASL files"),
+                                         clEnumValN(ActionSema, "sema",
+                                                    "Type-check ASL files")));
 
 static cl::list<std::string> inputFiles(cl::Positional,
-                                        cl::desc("<input files>"),
-                                        cl::OneOrMore,
-                                        cl::cat(aslkitCategory));
-
-//===----------------------------------------------------------------------===//
-// Driver
-//===----------------------------------------------------------------------===//
+                                        cl::desc("<input ASL files>"),
+                                        cl::OneOrMore);
 
 int main(int argc, char **argv) {
-  InitLLVM y(argc, argv);
+  cl::ParseCommandLineOptions(argc, argv, "ASLKit driver\n");
 
-  cl::HideUnrelatedOptions(aslkitCategory);
-  cl::ParseCommandLineOptions(argc, argv, "ASLKit frontend driver\n");
-
-  // Parse all input files into a single specification.
-  aslkit::Specification spec;
-  std::vector<std::string> sources; // keep source text alive
-
-  for (const auto &path : inputFiles) {
-    auto bufOrErr = MemoryBuffer::getFile(path);
-    if (!bufOrErr) {
-      errs() << "error: could not read '" << path
-             << "': " << bufOrErr.getError().message() << "\n";
-      return 1;
-    }
-    sources.push_back((*bufOrErr)->getBuffer().str());
-
-    aslkit::Lexer lexer(sources.back(), path.c_str());
-    aslkit::Parser parser(lexer);
-    if (parser.parseSpecification(spec)) {
-      errs() << "error: parse failed: " << path << "\n";
-      return 1;
-    }
-  }
-
-  outs() << "parsed " << inputFiles.size() << " files, " << spec.decls.size()
-         << " declarations\n";
-
-  if (action == ActionParse)
-    return 0;
-
-  // Type-check.
-  aslkit::Sema sema;
-  sema.buildGlobalEnv(spec);
-  if (!sema.checkAll(spec)) {
-    errs() << "error: type check failed\n";
+  ErrorOr<std::string> aslref = sys::findProgramByName("aslref");
+  if (!aslref) {
+    errs() << "error: could not find 'aslref' in PATH\n";
     return 1;
   }
 
-  outs() << "type check OK\n";
-  return 0;
+  // Create a temporary file for aslref's lisp output.
+  SmallString<128> tmpPath;
+  int tmpFD;
+  if (auto ec = sys::fs::createTemporaryFile("aslkit", "lisp", tmpFD, tmpPath)) {
+    errs() << "error: could not create temporary file: " << ec.message() << "\n";
+    return 1;
+  }
+  raw_fd_ostream(tmpFD, /*shouldClose=*/true);
+
+  std::vector<StringRef> args;
+  args.push_back(*aslref);
+  args.push_back("--print-lisp");
+  args.push_back("--no-exec");
+
+  if (action == ActionParse)
+    args.push_back("--no-type-check");
+
+  for (const auto &f : inputFiles)
+    args.push_back(f);
+
+  // Redirect aslref stdout to the temporary file.
+  std::optional<StringRef> redirects[] = {
+      /*stdin=*/std::nullopt,
+      /*stdout=*/StringRef(tmpPath),
+      /*stderr=*/std::nullopt,
+  };
+
+  int rc = sys::ExecuteAndWait(*aslref, args, /*env=*/std::nullopt, redirects);
+  // aslref returns 42 on successful --print-lisp output.
+  if (rc == 42)
+    rc = 0;
+
+  // TODO: parse the lisp AST from tmpPath
+
+  sys::fs::remove(tmpPath);
+  return rc;
 }

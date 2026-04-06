@@ -1,6 +1,5 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
-// XFAIL: *
 func constraint_ops{A,B,C,D}(
     bv_a: bits(A),
     bv_b: bits(B),

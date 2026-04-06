@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 type BAD_OPCODE of exception{-};
 type UNDEFINED_OPCODE of exception {reason: string, opcode: bits(16)};

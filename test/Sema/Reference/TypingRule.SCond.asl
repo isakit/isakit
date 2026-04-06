@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 func conditionalStmt{N: integer {1,2}}(argT: bits(1), argF: bits(2)) => bits(N)
 begin

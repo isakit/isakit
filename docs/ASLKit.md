@@ -27,17 +27,13 @@ of the official machine-readable Arm spec.
                     │  + overrides │
                     └──────┬───────┘
                            │
-                    ┌──────▼───────┐
-                    │  asl-merge   │
-                    └──────┬───────┘
-                           │
               ┌────────────▼────────────┐
-              │      ASLKit Frontend    │
-              │  Lexer → Parser → Sema  │
-              │      (C++ library)      │
+              │    aslref (herdtools7)  │
+              │  Parse + Type-Check     │
+              │  → Serialized AST       │
               └────────────┬────────────┘
                            │
-                     Typed AST
+                      ASL IR (MLIR)
                            │
            ┌───────────┬───┴───┬───────────┐
            ▼           ▼       ▼           ▼
@@ -64,26 +60,16 @@ A Go tool that extracts ASL1 pseudocode from Arm's XML distribution:
 - Extracts system register definitions with typed bitfield layouts.
 - Extracts the `Feature` enumeration from Arm's Features.json.
 
-### Merging (`tools/asl-merge`)
+### Frontend (`aslref` from herdtools7)
 
-Merges multiple ASL files with override support. Later files replace earlier
-declarations with the same name. This is how the userspace memory model
-overrides are applied on top of the full architectural spec.
+The frontend uses the `aslref` tool from Arm's reference implementation
+(herdtools7) for parsing and type-checking ASL1 source. `aslref` produces a
+serialized AST which is then lowered to the ASL IR (MLIR dialect).
 
-### Frontend (`lib/Lexer`, `lib/Parser`, `lib/AST`, `lib/Sema`)
+### ASL IR (`lib/Dialect/ASL`)
 
-A C++ library implementing the ASL1 frontend:
-
-- **Lexer**: tokenizes ASL1 source per the DDI0626 lexical specification.
-- **Parser**: recursive descent parser producing a typed AST. Handles the full
-  ASL1 grammar including expressions with Pratt-style precedence climbing,
-  statements, declarations, accessors, and type definitions.
-- **AST**: tree representation of ASL1 programs. Expression nodes are annotated
-  with resolved type information after the Sema pass.
-- **Sema**: type checker that builds a global environment (types, functions,
-  accessors, globals, enum values) and annotates every expression with its
-  resolved type. Handles function overloading, accessor getter/setter
-  disambiguation, and type parameter resolution.
+An MLIR dialect representing ASL1 semantics. Provides operations, types, and
+interfaces for lowering ASL programs to various backends.
 
 ### Runtime (`runtime/aslrt.h`)
 
@@ -165,16 +151,4 @@ cd isa && ./extract.sh
 
 # Build the C++ tools
 cmake -S . -B build && cmake --build build
-
-# Parse the full spec
-build/tools/asl-parse/asl-parse --sema isa/extracted/*.asl isa/overrides/*.asl
-
-# Merge into a single file with userspace overrides
-build/tools/asl-merge/asl-merge \
-  isa/extracted/features.asl \
-  isa/extracted/shared_pseudocode.asl \
-  isa/extracted/sysregs.asl \
-  isa/overrides/*.asl \
-  isa/extracted/instructions/*.asl \
-  -o merged.asl
 ```

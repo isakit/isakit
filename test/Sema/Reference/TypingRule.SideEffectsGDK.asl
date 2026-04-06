@@ -1,4 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
 // Global storage declarations  Side effects
 constant c = 10;                // GlobalEffect(SE_Pure), Immutability(TRUE)

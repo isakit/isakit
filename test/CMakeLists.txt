@@ -9,7 +9,7 @@ add_custom_target(check
     ${CMAKE_CURRENT_BINARY_DIR}
     -v
     --path ${CMAKE_CURRENT_BINARY_DIR}/Output
-  DEPENDS aslkit asl-merge asl-opt
+  DEPENDS aslkit asl-opt
   COMMENT "Running ASLKit tests"
 )
 

@@ -1,5 +1,5 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
-// CHECK-NOT: type error
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL {{.*}} error
 
 func unsupported_arguments{N: integer {8,16,32}}(
     arg0: bits(N as integer{8,16,32}),

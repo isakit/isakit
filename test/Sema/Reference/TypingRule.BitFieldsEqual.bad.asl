@@ -1,6 +1,5 @@
-// RUN: %not %aslkit --sema %S/../../../isa/stdlib.asl %s 2>&1 | FileCheck %s
-// CHECK: type error
-// XFAIL: *
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL Type error
 impdef func Foo(bv : bits(2) { [0] lsb, [1] msb }) begin pass; end;
 
 // Illegal: signature does not match impdef, since the order

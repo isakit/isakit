@@ -1,6 +1,5 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// RUN: %aslkit --sema %s | FileCheck --allow-empty %s
 // CHECK-NOT: type error
-// XFAIL: *
 func approx_max{N}(d: integer{N})
 begin
     let a: integer{1..5} = ARBITRARY: integer{1..5};

@@ -1,5 +1,4 @@
-// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
-// CHECK-NOT: type error
-// XFAIL: *
+// RUN: %not %aslkit --sema %s 2>&1 | FileCheck %s
+// CHECK: ASL {{.*}} error
 func (x: record { a: integer, b: boolean }) => integer
 begin return 0; end;
