@@ -1,13 +1,16 @@
 .venv
 
+docs/asl
 isa/a64
 isa/extracted
 isa/sysreg
-isa/docs
 isa/features
 reference
 /tools/asl-extract/asl-extract
 
-build
+build*
 lean
 llvm
+truffle
+
+todo.txt
