@@ -66,6 +66,16 @@ func main() {
 		log.Fatalf("instructions: %v", err)
 	}
 
+	// Build encoding name -> function name map and extract decode tree.
+	encMap, err := buildEncNameMap(instrFiles, *jobs)
+	if err != nil {
+		log.Fatalf("encoding map: %v", err)
+	}
+	encIndexPath := filepath.Join(isaDir, "encodingindex.xml")
+	if err := extractDecodeTree(encIndexPath, outDir, encMap); err != nil {
+		log.Fatalf("decode tree: %v", err)
+	}
+
 	// Extract system registers if provided.
 	if *sysregDir != "" {
 		if err := extractSysRegs(*sysregDir, outDir, *jobs); err != nil {
