@@ -323,9 +323,7 @@ ParseResult Parser::parseTypeDecl(DeclPtr &result) {
     // Optional subtype
     if (tok.isKeyword("subtypes")) {
       consumeToken();
-      // Skip subtype info for now
-      std::string subtypeName;
-      if (parseIdentifier(subtypeName))
+      if (parseIdentifier(result->subtypeName))
         return true;
       if (consumeIfKeyword("with")) {
         if (parseToken(TokenKind::LBrace, "expected '{'"))
@@ -340,12 +338,14 @@ ParseResult Parser::parseTypeDecl(DeclPtr &result) {
     return parseSemicolon();
   }
 
-  // type ID subtype;
+  // type ID subtypes Parent;
   if (tok.isKeyword("subtypes")) {
     consumeToken();
-    std::string subtypeName;
-    if (parseIdentifier(subtypeName))
+    if (parseIdentifier(result->subtypeName))
       return true;
+    // Inherit structure from the supertype.
+    result->typeExpr = std::make_unique<Type>(TypeKind::Named, result->loc);
+    result->typeExpr->name = result->subtypeName;
     if (consumeIfKeyword("with")) {
       if (parseToken(TokenKind::LBrace, "expected '{'"))
         return true;
@@ -699,6 +699,41 @@ ParseResult Parser::parseStmt(StmtPtr &result) {
             pat->elements.push_back(std::move(elem));
           } while (consumeIf(TokenKind::Comma));
           if (parseToken(TokenKind::RBrace, "expected '}'"))
+            return true;
+        } else if (tok.is(TokenKind::LParen)) {
+          // Tuple pattern: (pat1, pat2, ...) — parse each element as a
+          // pattern so that negated sets (!{...}) work inside tuples.
+          consumeToken();
+          pat = std::make_unique<Expr>(ExprKind::Tuple, tok.loc);
+          do {
+            ExprPtr elem;
+            if (tok.is(TokenKind::Bang) || tok.is(TokenKind::LBrace)) {
+              bool neg = consumeIf(TokenKind::Bang);
+              if (parseToken(TokenKind::LBrace, "expected '{'"))
+                return true;
+              elem = std::make_unique<Expr>(ExprKind::InSet, tok.loc);
+              elem->boolValue = neg;
+              do {
+                ExprPtr inner;
+                if (parseExpr(inner))
+                  return true;
+                elem->elements.push_back(std::move(inner));
+              } while (consumeIf(TokenKind::Comma));
+              if (parseToken(TokenKind::RBrace, "expected '}'"))
+                return true;
+            } else if (tok.is(TokenKind::Minus) &&
+                       (lexer.peek().is(TokenKind::Comma) ||
+                        lexer.peek().is(TokenKind::RParen))) {
+              elem = std::make_unique<Expr>(ExprKind::Ident, tok.loc);
+              elem->name = "-";
+              consumeToken();
+            } else {
+              if (parseExpr(elem))
+                return true;
+            }
+            pat->elements.push_back(std::move(elem));
+          } while (consumeIf(TokenKind::Comma));
+          if (parseToken(TokenKind::RParen, "expected ')'"))
             return true;
         } else if (tok.is(TokenKind::Minus) &&
                    (lexer.peek().is(TokenKind::Comma) ||
@@ -1256,7 +1291,7 @@ int Parser::getBinopPrec() const {
   if (tok.is(TokenKind::Caret))
     return 6;
   if (tok.isKeyword("IN"))
-    return 0; // handle separately
+    return 2; // same precedence as == / !=
   return -1;
 }
 
@@ -1396,7 +1431,7 @@ ParseResult Parser::parseExprPrec(ExprPtr &result, int minPrec) {
     }
 
     // IN pattern_set
-    if (tok.isKeyword("IN") && 0 >= minPrec) {
+    if (tok.isKeyword("IN") && 2 >= minPrec) {
       consumeToken();
       auto inExpr = std::make_unique<Expr>(ExprKind::InSet, tok.loc);
       inExpr->lhs = std::move(result);
@@ -1505,8 +1540,11 @@ ParseResult Parser::parsePrimaryExpr(ExprPtr &result) {
 
     result = std::make_unique<Expr>(ExprKind::Unary, loc);
     result->unaryOp = op;
-    // Unary binds tighter than all binary operators
-    if (parseExprPrec(result->operand, 7))
+    // BoolNot (!) consumes at precedence 2 so that IN expressions are
+    // included: `! x IN {a,b}` parses as `!(x IN {a,b})`.
+    // Neg (-) and Not (NOT) bind tighter than all binary operators.
+    int unaryPrec = (op == UnaryOp::BoolNot) ? 2 : 7;
+    if (parseExprPrec(result->operand, unaryPrec))
       return true;
     return false;
   }

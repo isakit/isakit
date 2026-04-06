@@ -6,6 +6,7 @@
 #include "aslkit/AST/AST.h"
 #include "aslkit/Sema/Env.h"
 #include "aslkit/Sema/TypeInfo.h"
+#include <optional>
 
 namespace aslkit {
 
@@ -23,6 +24,9 @@ private:
   // Phase 1 helpers
   TyInfo resolveType(Type &astTy);
   void registerDecl(Decl &decl);
+
+  // Static expression evaluation (returns value for constant expressions).
+  std::optional<int64_t> tryEvalConstant(const Expr &e);
 
   // Phase 2: check a single declaration body
   bool checkDecl(Decl &decl);
@@ -53,11 +57,27 @@ private:
   // Mark an expression as a setter (LHS of assignment)
   void markSetter(Expr &e);
 
+  // Type validation helpers
+  const TyInfo &resolveStructure(const TyInfo &ty);
+  bool isIntegerLike(const TyInfo &ty);
+  bool isBitsLike(const TyInfo &ty);
+  bool isBoolLike(const TyInfo &ty);
+
+  // Parameter substitution: resolve a TyInfo by re-evaluating dynamic
+  // widths/constraints with the current environment (after pushing parameter
+  // bindings).
+  TyInfo resolveWithParams(const TyInfo &ty);
+
   // Error reporting
   bool error(SourceLocation loc, const char *msg);
+  bool error(SourceLocation loc, const std::string &msg);
 
   Env env;
   int errors = 0;
+
+  // Current function return type (set during checkFunc/checkDecl).
+  TyInfo currentReturnType;
+  bool hasCurrentReturnType = false;
 };
 
 } // namespace aslkit
