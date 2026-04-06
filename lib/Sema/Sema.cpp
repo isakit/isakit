@@ -177,10 +177,24 @@ void Sema::registerDecl(Decl &decl) {
       ty.name = decl.name;
       env.addType(decl.name, ty);
 
-      // Register enum values
+      // Register enum values, checking for conflicts.
       if (ty.kind == TyKind::Enum) {
-        for (auto &val : ty.fieldNames)
+        for (auto &val : ty.fieldNames) {
+          // Conflict with a non-enum identifier (var, constant, type).
+          if (env.lookupVar(val))
+            error(decl.loc,
+                  "enum label '" + val + "' conflicts with existing identifier");
           env.addEnumValue(val, decl.name);
+        }
+      }
+
+      // Check for duplicate record/exception field names.
+      if (ty.kind == TyKind::Record || ty.kind == TyKind::Exception) {
+        for (size_t i = 0; i < ty.fieldNames.size(); i++)
+          for (size_t j = i + 1; j < ty.fieldNames.size(); j++)
+            if (ty.fieldNames[i] == ty.fieldNames[j])
+              error(decl.loc, "duplicate field '" + ty.fieldNames[i] +
+                                  "' in type declaration");
       }
 
       // Register record/exception field info under the type name
@@ -269,7 +283,6 @@ void Sema::buildGlobalEnv(Specification &spec) {
 //===----------------------------------------------------------------------===//
 
 bool Sema::checkAll(Specification &spec) {
-  errors = 0;
   for (auto &decl : spec.decls) {
     if (decl->kind == DeclKind::Func || decl->kind == DeclKind::Accessor)
       checkDecl(*decl);
@@ -285,7 +298,7 @@ bool Sema::checkDecl(Decl &decl) {
     // Check getter body (returns the accessor type).
     env.pushScope();
     for (auto &p : decl.typeParams)
-      env.addLocal(p.name, TyInfo::makeInteger());
+      env.addLocal(p.name, TyInfo::makeParamInteger(p.name));
     for (auto &a : decl.funcArgs) {
       TyInfo argTy = a.type ? resolveType(*a.type) : TyInfo::makeInteger();
       env.addLocal(a.name, argTy);
@@ -313,17 +326,22 @@ bool Sema::checkDecl(Decl &decl) {
 bool Sema::checkFunc(Decl &decl) {
   env.pushScope();
 
+  // Add type parameters first so they're in scope for return type resolution.
+  // Also add as local immutable with nullptr to shadow any global constants
+  // with the same name (e.g., constant N = 15 must not leak into func Len{N}).
+  for (auto &p : decl.typeParams) {
+    env.addLocal(p.name, TyInfo::makeParamInteger(p.name));
+    env.addImmutableExpr(p.name, nullptr);
+  }
+
   // Track return type for return statement validation.
+  // Resolve with type params in scope so constraints like integer{N} work.
   if (decl.returnType) {
     currentReturnType = resolveType(*decl.returnType);
     hasCurrentReturnType = true;
   } else {
     hasCurrentReturnType = false;
   }
-
-  // Add type parameters as integer locals.
-  for (auto &p : decl.typeParams)
-    env.addLocal(p.name, TyInfo::makeInteger());
 
   // Add function arguments.
   for (auto &a : decl.funcArgs) {
@@ -387,10 +405,11 @@ bool Sema::checkStmt(Stmt &s) {
   case StmtKind::Return:
     if (s.init) {
       TyInfo retTy = annotateExpr(*s.init);
-      // Validate return value type against declared return type.
-      if (hasCurrentReturnType) {
-        // Dynamic bitvector widths can't be fully checked until symbolic
-        // evaluation (Phase 5.2) can resolve all width expressions.
+      if (!hasCurrentReturnType) {
+        // Procedure/setter returning a value.
+        error(s.loc, "procedure cannot return a value");
+      } else {
+        // Validate return value type against declared return type.
         const TyInfo &rt = resolveStructure(retTy);
         const TyInfo &ct = resolveStructure(currentReturnType);
         bool dynWidth = rt.isBitvector() && ct.isBitvector() &&
@@ -853,6 +872,7 @@ TyInfo Sema::annotateBinop(Expr &e) {
       return integerBinopResult(BinaryOp::Div, lt, rt);
     if (lt.kind == TyKind::Real && rt.kind == TyKind::Real)
       return TyInfo::makeReal();
+    error(e.loc, "invalid operand types for DIV");
     return TyInfo::makeInteger();
 
   case BinaryOp::DivRM:

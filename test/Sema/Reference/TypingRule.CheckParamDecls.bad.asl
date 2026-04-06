@@ -1,0 +1,12 @@
+// RUN: %not %aslkit --sema %S/../../../isa/stdlib.asl %s 2>&1 | FileCheck %s
+// CHECK: type error
+// XFAIL: *
+// Illegal: a parameter list should start with the parameter
+// of the return value: {D, A, B, C}
+func parameter_lists{A, B, C, D}(
+    x: integer{A..B},
+    y: bits(C)) =>
+    bits(D)
+begin
+    return Ones{D};
+end;

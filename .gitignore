@@ -5,7 +5,7 @@ isa/a64
 isa/extracted
 isa/sysreg
 isa/features
-reference
+/reference
 /tools/asl-extract/asl-extract
 
 build*

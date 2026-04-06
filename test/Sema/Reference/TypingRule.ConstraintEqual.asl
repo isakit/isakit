@@ -1,0 +1,11 @@
+// RUN: %aslkit --sema %S/../../../isa/stdlib.asl %s | FileCheck --allow-empty %s
+// CHECK-NOT: type error
+func main() => integer
+begin
+    let z = ARBITRARY: integer{0..1000};
+    let w = ARBITRARY: integer{0..1000};
+
+    var x : integer{3 * w} = ARBITRARY : integer{w + w + w};
+    var y : integer{w..w + z + w} = ARBITRARY : integer{w..2 * w + z};
+    return 0;
+end;
