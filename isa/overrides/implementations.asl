@@ -33,11 +33,6 @@ type S2PIRType of S2PIR_EL2_Type;
 type S1PIRType of S2PIRType;
 type SCRType of SCR_Type;
 
-// Our extractor for the system register types does not yet support those.
-type BRBINF_EL1_Type of bits(64);
-type BRBTGT_EL1_Type of bits(64);
-type BRBSRC_EL1_Type of bits(64);
-
 // =============================================================================
 
 // _SetUpRegisters()
@@ -231,7 +226,7 @@ end;
 // We do not support external debug, and thus can implement this function by
 // always returning FALSE.
 
-func ExternalInvasiveDebugEnabled() => boolean
+readonly func ExternalInvasiveDebugEnabled() => boolean
 begin
     return FALSE;
 end;

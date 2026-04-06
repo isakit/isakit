@@ -207,7 +207,7 @@ end;
 // =============
 // Return TRUE if AArch32 state is supported at at least EL0.
 
-func HaveAArch32() => boolean
+readonly func HaveAArch32() => boolean
 begin
   return FALSE;
 end;
@@ -225,7 +225,7 @@ end;
 // ========
 // Return TRUE if Exception level 'el' is supported
 
-func HaveEL(el: bits(2)) => boolean
+readonly func HaveEL(el: bits(2)) => boolean
 begin
     return el == EL0 || el == EL1;
 end;
@@ -240,7 +240,7 @@ end;
 // From https://developer.arm.com/documentation/ddi0602/2023-09/Shared-Pseudocode/shared-functions-system?lang=en#impl-shared.ELStateUsingAArch32K.2
 // We are always on AArch64
 
-func ELStateUsingAArch32K(el:bits(2), secure:boolean) => (boolean, boolean)
+readonly func ELStateUsingAArch32K(el:bits(2), secure:boolean) => (boolean, boolean)
 begin
     return (TRUE, FALSE);
 end;
@@ -250,7 +250,7 @@ end;
 // Return TRUE if the current Exception level is using AArch32, FALSE if using AArch64.
 // Let us return FALSE, called by BranchTo(...) for checking tgt address size.
 
-func UsingAArch32() => boolean
+readonly func UsingAArch32() => boolean
 begin
   return FALSE;
 end;

@@ -14,3 +14,5 @@ llvm
 truffle
 
 todo.txt
+
+*.msgpack
