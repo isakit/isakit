@@ -10,7 +10,9 @@
 #include "aslkit/Dialect/ASL/ASLTypes.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
+#include "mlir/Pass/Pass.h"
 #include "mlir/Support/LogicalResult.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -37,6 +39,31 @@ public:
   /// Emit function definitions for a subset of functions (for split output).
   LogicalResult emitDefinitions(ModuleOp module, unsigned splitIndex,
                                 unsigned splitCount);
+
+  /// Emit a single operation, dispatching to per-op methods.
+  LogicalResult emitOperation(Operation *op);
+
+  //===--------------------------------------------------------------------===//
+  // Per-op emission
+  //===--------------------------------------------------------------------===//
+
+  LogicalResult emitOp(IntConstantOp op);
+  LogicalResult emitOp(BitsConstantOp op);
+  LogicalResult emitOp(AddBitsOp op);
+  LogicalResult emitOp(AddBitsIntOp op);
+  LogicalResult emitOp(SubIntOp op);
+  LogicalResult emitOp(EqIntOp op);
+  LogicalResult emitOp(EqBitsOp op);
+  LogicalResult emitOp(SliceWidthOp op);
+  LogicalResult emitOp(ConcatOp op);
+  LogicalResult emitOp(FuncOp op);
+  LogicalResult emitOp(ReturnOp op);
+
+  /// Emit all operations in a block.
+  LogicalResult emitBlock(Block &block);
+
+  /// Emit a C type name for an ASL IR type.
+  LogicalResult emitType(Type type);
 
 private:
   llvm::raw_ostream &os;
@@ -95,6 +122,217 @@ void CEmitter::indent() {
 }
 
 //===----------------------------------------------------------------------===//
+// Operation dispatch
+//===----------------------------------------------------------------------===//
+
+LogicalResult CEmitter::emitOperation(Operation *op) {
+  return llvm::TypeSwitch<Operation *, LogicalResult>(op)
+      .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
+            EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, FuncOp, ReturnOp>(
+          [&](auto op) { return emitOp(op); })
+      .Default([&](Operation *op) {
+        return op->emitError("unsupported op for C emission: ")
+               << op->getName();
+      });
+}
+
+//===----------------------------------------------------------------------===//
+// Per-op emission
+//===----------------------------------------------------------------------===//
+
+LogicalResult CEmitter::emitOp(IntConstantOp op) {
+  APInt val = op.getValue();
+  if (!val.isSignedIntN(64))
+    return op.emitError("integer constant does not fit in int64_t");
+  std::string name = freshName();
+  indent();
+  os << "int64_t " << name << " = " << val.getSExtValue() << "LL;\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(BitsConstantOp op) {
+  auto bitsType = cast<BitsType>(op.getResult().getType());
+  unsigned width = bitsType.getWidth();
+  if (width > 64)
+    return op.emitError("bitvector constant wider than 64 bits");
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = UINT64_C(0x"
+     << llvm::utohexstr(op.getValue().getZExtValue()) << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(AddBitsOp op) {
+  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = bv_add(" << getName(op.getLhs()) << ", "
+     << getName(op.getRhs()) << ", " << width << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(AddBitsIntOp op) {
+  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = bv_add(" << getName(op.getBv())
+     << ", (uint64_t)" << getName(op.getInteger()) << ", " << width << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(SubIntOp op) {
+  std::string name = freshName();
+  indent();
+  os << "int64_t " << name << " = " << getName(op.getLhs()) << " - "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(EqIntOp op) {
+  std::string name = freshName();
+  indent();
+  os << "bool " << name << " = " << getName(op.getLhs()) << " == "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(EqBitsOp op) {
+  std::string name = freshName();
+  indent();
+  os << "bool " << name << " = " << getName(op.getLhs()) << " == "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(SliceWidthOp op) {
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = bv_slice_width(" << getName(op.getInput())
+     << ", " << getName(op.getLo()) << ", " << getName(op.getWidth()) << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(ConcatOp op) {
+  unsigned hiWidth = cast<BitsType>(op.getHi().getType()).getWidth();
+  unsigned loWidth = cast<BitsType>(op.getLo().getType()).getWidth();
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = bv_concat(" << getName(op.getHi()) << ", "
+     << hiWidth << ", " << getName(op.getLo()) << ", " << loWidth << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
+// Type emission
+//===----------------------------------------------------------------------===//
+
+LogicalResult CEmitter::emitType(Type type) {
+  return llvm::TypeSwitch<Type, LogicalResult>(type)
+      .Case<IntType>([&](IntType) {
+        os << "int64_t";
+        return success();
+      })
+      .Case<BitsType>([&](BitsType t) {
+        if (t.getWidth() > 64)
+          return failure();
+        os << "uint64_t";
+        return success();
+      })
+      .Case<IntegerType>([&](IntegerType t) {
+        if (t.getWidth() == 1) {
+          os << "bool";
+          return success();
+        }
+        return failure();
+      })
+      .Default([&](Type) { return failure(); });
+}
+
+//===----------------------------------------------------------------------===//
+// Block emission
+//===----------------------------------------------------------------------===//
+
+LogicalResult CEmitter::emitBlock(Block &block) {
+  for (Operation &op : block) {
+    if (failed(emitOperation(&op)))
+      return failure();
+  }
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
+// Function emission
+//===----------------------------------------------------------------------===//
+
+LogicalResult CEmitter::emitOp(FuncOp op) {
+  if (op.isDeclaration())
+    return success();
+
+  // Reset per-function state.
+  nextTempId = 0;
+  valueNames.clear();
+
+  auto funcType = op.getFunctionType();
+
+  // Return type.
+  if (funcType.getNumResults() == 0) {
+    os << "void";
+  } else if (funcType.getNumResults() == 1) {
+    if (failed(emitType(funcType.getResult(0))))
+      return op.emitError("unsupported return type");
+  } else {
+    return op.emitError("multi-return functions not yet supported");
+  }
+
+  os << " " << op.getName() << "(";
+
+  // Parameters.
+  for (unsigned i = 0; i < funcType.getNumInputs(); ++i) {
+    if (i > 0)
+      os << ", ";
+    if (failed(emitType(funcType.getInput(i))))
+      return op.emitError("unsupported parameter type");
+    std::string argName = "arg" + std::to_string(i);
+    os << " " << argName;
+    setName(op.getArgument(i), argName);
+  }
+  if (funcType.getNumInputs() == 0)
+    os << "void";
+
+  os << ") {\n";
+
+  {
+    IndentScope scope(*this);
+    if (failed(emitBlock(op.getBody().front())))
+      return failure();
+  }
+
+  os << "}\n\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(ReturnOp op) {
+  indent();
+  if (op.getNumOperands() == 0) {
+    os << "return;\n";
+  } else if (op.getNumOperands() == 1) {
+    os << "return " << getName(op.getOperand(0)) << ";\n";
+  } else {
+    return op.emitError("multi-return not yet supported");
+  }
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
 // Header emission
 //===----------------------------------------------------------------------===//
 
@@ -108,13 +346,22 @@ LogicalResult CEmitter::emitHeader(ModuleOp module) {
 //===----------------------------------------------------------------------===//
 
 LogicalResult CEmitter::emitDefinitions(ModuleOp module) {
-  // TODO: emit function definitions.
+  for (auto func : module.getOps<FuncOp>()) {
+    if (failed(emitOp(func)))
+      return failure();
+  }
   return success();
 }
 
 LogicalResult CEmitter::emitDefinitions(ModuleOp module, unsigned splitIndex,
                                         unsigned splitCount) {
-  // TODO: emit function definitions for split index.
+  auto funcs = llvm::to_vector(module.getOps<FuncOp>());
+  for (auto [i, func] : llvm::enumerate(funcs)) {
+    if (i % splitCount == splitIndex) {
+      if (failed(emitOp(func)))
+        return failure();
+    }
+  }
   return success();
 }
 
@@ -150,6 +397,37 @@ LogicalResult exportC(ModuleOp module, llvm::raw_ostream &os) {
   if (failed(emitter.emitDefinitions(module)))
     return failure();
   return success();
+}
+
+//===----------------------------------------------------------------------===//
+// ExportC pass
+//===----------------------------------------------------------------------===//
+
+namespace {
+struct ExportCPass : public PassWrapper<ExportCPass, OperationPass<ModuleOp>> {
+  ExportCPass(llvm::raw_ostream &os) : os(os) {}
+
+  StringRef getArgument() const override { return "export-c"; }
+  StringRef getDescription() const override {
+    return "Emit C code from ASL IR";
+  }
+
+  void runOnOperation() override {
+    if (failed(exportC(getOperation(), os)))
+      signalPassFailure();
+  }
+
+private:
+  llvm::raw_ostream &os;
+};
+} // namespace
+
+std::unique_ptr<Pass> createExportCPass() {
+  return std::make_unique<ExportCPass>(llvm::outs());
+}
+
+std::unique_ptr<Pass> createExportCPass(llvm::raw_ostream &os) {
+  return std::make_unique<ExportCPass>(os);
 }
 
 } // namespace aslkit

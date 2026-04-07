@@ -7,6 +7,7 @@
 #ifndef ASLKIT_CODEGEN_EXPORTC_H
 #define ASLKIT_CODEGEN_EXPORTC_H
 
+#include "mlir/Pass/Pass.h"
 #include "mlir/Support/LogicalResult.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 
@@ -40,6 +41,12 @@ exportC(mlir::ModuleOp module,
 
 /// Convenience: emit everything (header + definitions) to a single stream.
 mlir::LogicalResult exportC(mlir::ModuleOp module, llvm::raw_ostream &os);
+
+/// Create a pass that emits C code to stdout.
+std::unique_ptr<mlir::Pass> createExportCPass();
+
+/// Create a pass that emits C code to the given stream.
+std::unique_ptr<mlir::Pass> createExportCPass(llvm::raw_ostream &os);
 
 } // namespace aslkit
 

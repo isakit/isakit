@@ -5,6 +5,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "aslkit/CodeGen/ExportC.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -16,6 +17,8 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Conversion/ControlFlowToSCF/ControlFlowToSCF.h"
+#include "mlir/Pass/PassManager.h"
+#include "mlir/Pass/PassRegistry.h"
 #include "mlir/Transforms/Passes.h"
 #include "mlir/Tools/mlir-opt/MlirOptMain.h"
 
@@ -26,6 +29,11 @@ int main(int argc, char **argv) {
       [](mlir::OpPassManager &pm) {
         pm.addPass(mlir::createLiftControlFlowToSCFPass());
       });
+
+  mlir::PassPipelineRegistration<>("export-c", "Emit C code from ASL IR",
+                                   [](mlir::OpPassManager &pm) {
+                                     pm.addPass(aslkit::createExportCPass());
+                                   });
 
   mlir::DialectRegistry registry;
   registry.insert<aslkit::asl::ASLDialect>();

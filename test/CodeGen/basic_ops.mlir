@@ -1,0 +1,79 @@
+// RUN: %asl-opt --export-c %s 2>&1 | FileCheck %s
+
+// CHECK-LABEL: void test_int_const(void)
+// CHECK:   int64_t v0 = 42LL;
+// CHECK:   int64_t v1 = -1LL;
+asl.func @test_int_const() {
+  %0 = asl.const.int 42
+  %1 = asl.const.int -1
+  asl.return
+}
+
+// CHECK-LABEL: void test_bits_const(void)
+// CHECK:   uint64_t v0 = UINT64_C(0xFF);
+// CHECK:   uint64_t v1 = UINT64_C(0x0);
+asl.func @test_bits_const() {
+  %0 = asl.const.bits 255 : !asl.bits<8>
+  %1 = asl.const.bits 0 : !asl.bits<32>
+  asl.return
+}
+
+// CHECK-LABEL: uint64_t test_add_bits(uint64_t arg0, uint64_t arg1)
+// CHECK:   uint64_t v0 = bv_add(arg0, arg1, 32);
+// CHECK:   return v0;
+asl.func @test_add_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
+  %0 = asl.add_bits %a, %b : !asl.bits<32>
+  asl.return %0 : !asl.bits<32>
+}
+
+// CHECK-LABEL: uint64_t test_add_bits_int(uint64_t arg0, int64_t arg1)
+// CHECK:   uint64_t v0 = bv_add(arg0, (uint64_t)arg1, 32);
+// CHECK:   return v0;
+asl.func @test_add_bits_int(%a : !asl.bits<32>, %b : !asl.int) -> !asl.bits<32> {
+  %0 = asl.add_bits_int %a, %b : !asl.bits<32>, !asl.int -> !asl.bits<32>
+  asl.return %0 : !asl.bits<32>
+}
+
+// CHECK-LABEL: int64_t test_sub_int(int64_t arg0, int64_t arg1)
+// CHECK:   int64_t v0 = arg0 - arg1;
+// CHECK:   return v0;
+asl.func @test_sub_int(%a : !asl.int, %b : !asl.int) -> !asl.int {
+  %0 = asl.sub_int %a, %b : !asl.int
+  asl.return %0 : !asl.int
+}
+
+// CHECK-LABEL: bool test_eq_int(int64_t arg0, int64_t arg1)
+// CHECK:   bool v0 = arg0 == arg1;
+// CHECK:   return v0;
+asl.func @test_eq_int(%a : !asl.int, %b : !asl.int) -> i1 {
+  %0 = asl.eq_int %a, %b : !asl.int
+  asl.return %0 : i1
+}
+
+// CHECK-LABEL: bool test_eq_bits(uint64_t arg0, uint64_t arg1)
+// CHECK:   bool v0 = arg0 == arg1;
+// CHECK:   return v0;
+asl.func @test_eq_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> i1 {
+  %0 = asl.eq_bits %a, %b : !asl.bits<32>
+  asl.return %0 : i1
+}
+
+// CHECK-LABEL: uint64_t test_slice_width(uint64_t arg0)
+// CHECK:   int64_t v0 = 4LL;
+// CHECK:   int64_t v1 = 8LL;
+// CHECK:   uint64_t v2 = bv_slice_width(arg0, v0, v1);
+// CHECK:   return v2;
+asl.func @test_slice_width(%a : !asl.bits<32>) -> !asl.bits<8> {
+  %lo = asl.const.int 4
+  %w = asl.const.int 8
+  %0 = asl.slice_width %a, %lo, %w : !asl.bits<32> -> !asl.bits<8>
+  asl.return %0 : !asl.bits<8>
+}
+
+// CHECK-LABEL: uint64_t test_concat(uint64_t arg0, uint64_t arg1)
+// CHECK:   uint64_t v0 = bv_concat(arg0, 16, arg1, 16);
+// CHECK:   return v0;
+asl.func @test_concat(%a : !asl.bits<16>, %b : !asl.bits<16>) -> !asl.bits<32> {
+  %0 = asl.concat %a, %b : !asl.bits<16>, !asl.bits<16> -> !asl.bits<32>
+  asl.return %0 : !asl.bits<32>
+}
