@@ -29,6 +29,9 @@ static cl::opt<bool> parseOnly("parse", cl::desc("Parse ASL files"),
                                cl::init(false));
 static cl::opt<bool> semaOnly("sema", cl::desc("Type-check ASL files"),
                               cl::init(false));
+static cl::opt<bool> noTypeCheck("no-type-check",
+                                 cl::desc("Skip type-checking"),
+                                 cl::init(false));
 static cl::opt<bool> emitASLIR("emit-aslir",
                                cl::desc("Emit ASL MLIR dialect output"),
                                cl::init(false));
@@ -56,6 +59,10 @@ static cl::list<std::string>
     inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
 
 static cl::list<std::string>
+    patchFiles("patch", cl::desc("Patch file to pass to aslref"),
+               cl::value_desc("file"));
+
+static cl::list<std::string>
     aslrefFlags("Wa,", cl::CommaSeparated, cl::Prefix,
                 cl::desc("Pass comma-separated flags to aslref"));
 
@@ -77,12 +84,22 @@ int main(int argc, char **argv) {
     std::vector<StringRef> args;
     args.emplace_back(*aslref);
     args.emplace_back("--no-exec");
-    if (parseOnly)
+    if (parseOnly || noTypeCheck)
       args.emplace_back("--no-type-check");
     for (const auto &f : aslrefFlags)
       args.emplace_back(f);
     for (const auto &f : inputFiles)
       args.emplace_back(f);
+    for (const auto &f : patchFiles) {
+      args.emplace_back("--patch");
+      args.emplace_back(f);
+    }
+    if (verbose) {
+      errs() << " ";
+      for (const auto &a : args)
+        errs() << a << " ";
+      errs() << "\n";
+    }
     return sys::ExecuteAndWait(*aslref, args, /*env=*/std::nullopt);
   }
 
@@ -103,12 +120,19 @@ int main(int argc, char **argv) {
   args.emplace_back("--serialize-bin");
   args.emplace_back(StringRef(tmpPath));
   args.emplace_back("--no-exec");
+  if (noTypeCheck)
+    args.emplace_back("--no-type-check");
 
   for (const auto &f : aslrefFlags)
     args.emplace_back(f);
 
   for (const auto &f : inputFiles)
     args.emplace_back(f);
+
+  for (const auto &f : patchFiles) {
+    args.emplace_back("--patch");
+    args.emplace_back(f);
+  }
 
   if (verbose) {
     errs() << " ";
@@ -136,20 +160,26 @@ int main(int argc, char **argv) {
 
   auto &ast = *astOrErr;
 
-  // Set up output stream.
-  std::unique_ptr<raw_fd_ostream> outputFileStream;
-  raw_ostream *os = &outs();
-  if (!outputFile.empty()) {
-    std::error_code ec;
-    outputFileStream =
-        std::make_unique<raw_fd_ostream>(outputFile, ec, sys::fs::OF_None);
-    if (ec) {
-      errs() << "error: could not open output file '" << outputFile
-             << "': " << ec.message() << "\n";
-      return 1;
+  // Buffer output so that -o only produces a file on success.
+  std::string outputBuf;
+  raw_string_ostream bufStream(outputBuf);
+  raw_ostream *os = &bufStream;
+
+  auto writeOutput = [&]() -> int {
+    if (outputFile.empty()) {
+      outs() << outputBuf;
+    } else {
+      std::error_code ec;
+      raw_fd_ostream out(outputFile, ec, sys::fs::OF_None);
+      if (ec) {
+        errs() << "error: could not open output file '" << outputFile
+               << "': " << ec.message() << "\n";
+        return 1;
+      }
+      out << outputBuf;
     }
-    os = outputFileStream.get();
-  }
+    return 0;
+  };
 
   if (emitASLIR) {
     mlir::DialectRegistry registry;
@@ -228,12 +258,11 @@ int main(int argc, char **argv) {
       }
     }
 
-    bool verifyFailed = mlir::failed(mlir::verify(module));
+    if (mlir::failed(mlir::verify(module)))
+      return 1;
     module->print(*os);
     *os << "\n";
-    if (verifyFailed)
-      return 1;
-    return 0;
+    return writeOutput();
   }
 
   // Default: print summary.
@@ -253,5 +282,5 @@ int main(int argc, char **argv) {
   *os << "  globals:   " << globals << "\n";
   *os << "  types:     " << types << "\n";
   *os << "  pragmas:   " << pragmas << "\n";
-  return 0;
+  return writeOutput();
 }
