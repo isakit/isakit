@@ -24,7 +24,8 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
   }
 
   if (const auto *b = std::get_if<LitBool>(&lit)) {
-    auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), b->value ? 1 : 0);
+    auto attr =
+        IntegerAttr::get(IntegerType::get(mlirCtx, 1), b->value ? 1 : 0);
     return arith::ConstantOp::create(builder, loc, attr).getResult();
   }
 
@@ -36,8 +37,7 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
     APInt val(width, s, 2);
     auto ty = asl::BitsType::get(mlirCtx, width);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, width), val);
-    return asl::BitsConstantOp::create(builder, loc, ty, attr)
-        .getResult();
+    return asl::BitsConstantOp::create(builder, loc, ty, attr).getResult();
   }
 
   if (const auto *r = std::get_if<LitReal>(&lit)) {
@@ -54,8 +54,7 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
   }
 
   if (const auto *s = std::get_if<LitString>(&lit))
-    return asl::StringConstantOp::create(builder, loc, s->value)
-        .getResult();
+    return asl::StringConstantOp::create(builder, loc, s->value).getResult();
 
   if (const auto *l = std::get_if<LitLabel>(&lit)) {
     for (const auto &entry : enumLabels) {
@@ -87,22 +86,38 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
   // Integer operations.
   if (mlir::isa<asl::IntType>(ty)) {
     switch (op) {
-    case BinOp::ADD:  return createBinop<asl::AddIntOp>(builder, loc, lhs, rhs);
-    case BinOp::SUB:  return createBinop<asl::SubIntOp>(builder, loc, lhs, rhs);
-    case BinOp::MUL:  return createBinop<asl::MulIntOp>(builder, loc, lhs, rhs);
-    case BinOp::DIV:  return createBinop<asl::DivIntOp>(builder, loc, lhs, rhs);
-    case BinOp::DIVRM:return createBinop<asl::FDivIntOp>(builder, loc, lhs, rhs);
-    case BinOp::MOD:  return createBinop<asl::FRemIntOp>(builder, loc, lhs, rhs);
-    case BinOp::POW:  return createBinop<asl::ExpIntOp>(builder, loc, lhs, rhs);
-    case BinOp::SHL:  return createBinop<asl::ShlIntOp>(builder, loc, lhs, rhs);
-    case BinOp::SHR:  return createBinop<asl::ShrIntOp>(builder, loc, lhs, rhs);
-    case BinOp::EQ:   return createBinop<asl::EqIntOp>(builder, loc, lhs, rhs);
-    case BinOp::NE:   return createBinop<asl::NeIntOp>(builder, loc, lhs, rhs);
-    case BinOp::LT:   return createBinop<asl::LtIntOp>(builder, loc, lhs, rhs);
-    case BinOp::LE:   return createBinop<asl::LeIntOp>(builder, loc, lhs, rhs);
-    case BinOp::GT:   return createBinop<asl::GtIntOp>(builder, loc, lhs, rhs);
-    case BinOp::GE:   return createBinop<asl::GeIntOp>(builder, loc, lhs, rhs);
-    default: return {};
+    case BinOp::ADD:
+      return createBinop<asl::AddIntOp>(builder, loc, lhs, rhs);
+    case BinOp::SUB:
+      return createBinop<asl::SubIntOp>(builder, loc, lhs, rhs);
+    case BinOp::MUL:
+      return createBinop<asl::MulIntOp>(builder, loc, lhs, rhs);
+    case BinOp::DIV:
+      return createBinop<asl::DivIntOp>(builder, loc, lhs, rhs);
+    case BinOp::DIVRM:
+      return createBinop<asl::FDivIntOp>(builder, loc, lhs, rhs);
+    case BinOp::MOD:
+      return createBinop<asl::FRemIntOp>(builder, loc, lhs, rhs);
+    case BinOp::POW:
+      return createBinop<asl::ExpIntOp>(builder, loc, lhs, rhs);
+    case BinOp::SHL:
+      return createBinop<asl::ShlIntOp>(builder, loc, lhs, rhs);
+    case BinOp::SHR:
+      return createBinop<asl::ShrIntOp>(builder, loc, lhs, rhs);
+    case BinOp::EQ:
+      return createBinop<asl::EqIntOp>(builder, loc, lhs, rhs);
+    case BinOp::NE:
+      return createBinop<asl::NeIntOp>(builder, loc, lhs, rhs);
+    case BinOp::LT:
+      return createBinop<asl::LtIntOp>(builder, loc, lhs, rhs);
+    case BinOp::LE:
+      return createBinop<asl::LeIntOp>(builder, loc, lhs, rhs);
+    case BinOp::GT:
+      return createBinop<asl::GtIntOp>(builder, loc, lhs, rhs);
+    case BinOp::GE:
+      return createBinop<asl::GeIntOp>(builder, loc, lhs, rhs);
+    default:
+      return {};
     }
   }
 
@@ -118,35 +133,52 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
       if (mlir::isa<asl::IntType>(rhsTy))
         return asl::SubBitsIntOp::create(builder, loc, lhs, rhs).getResult();
       return createBinop<asl::SubBitsOp>(builder, loc, lhs, rhs);
-    case BinOp::AND:  return createBinop<asl::AndBitsOp>(builder, loc, lhs, rhs);
-    case BinOp::OR:   return createBinop<asl::OrBitsOp>(builder, loc, lhs, rhs);
-    case BinOp::XOR:  return createBinop<asl::XorBitsOp>(builder, loc, lhs, rhs);
-    case BinOp::EQ:   return createBinop<asl::EqBitsOp>(builder, loc, lhs, rhs);
-    case BinOp::NE:   return createBinop<asl::NeBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::AND:
+      return createBinop<asl::AndBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::OR:
+      return createBinop<asl::OrBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::XOR:
+      return createBinop<asl::XorBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::EQ:
+      return createBinop<asl::EqBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::NE:
+      return createBinop<asl::NeBitsOp>(builder, loc, lhs, rhs);
     case BinOp::BV_CONCAT: {
       auto hiW = mlir::cast<asl::BitsType>(lhs.getType()).getWidth();
       auto loW = mlir::cast<asl::BitsType>(rhs.getType()).getWidth();
       auto resTy = asl::BitsType::get(mlirCtx, hiW + loW);
       return asl::ConcatOp::create(builder, loc, resTy, lhs, rhs).getResult();
     }
-    default: return {};
+    default:
+      return {};
     }
   }
 
   // Real operations.
   if (mlir::isa<asl::RealType>(ty)) {
     switch (op) {
-    case BinOp::ADD:  return createBinop<asl::AddRealOp>(builder, loc, lhs, rhs);
-    case BinOp::SUB:  return createBinop<asl::SubRealOp>(builder, loc, lhs, rhs);
-    case BinOp::MUL:  return createBinop<asl::MulRealOp>(builder, loc, lhs, rhs);
-    case BinOp::RDIV: return createBinop<asl::DivRealOp>(builder, loc, lhs, rhs);
-    case BinOp::EQ:   return createBinop<asl::EqRealOp>(builder, loc, lhs, rhs);
-    case BinOp::NE:   return createBinop<asl::NeRealOp>(builder, loc, lhs, rhs);
-    case BinOp::LT:   return createBinop<asl::LtRealOp>(builder, loc, lhs, rhs);
-    case BinOp::LE:   return createBinop<asl::LeRealOp>(builder, loc, lhs, rhs);
-    case BinOp::GT:   return createBinop<asl::GtRealOp>(builder, loc, lhs, rhs);
-    case BinOp::GE:   return createBinop<asl::GeRealOp>(builder, loc, lhs, rhs);
-    default: return {};
+    case BinOp::ADD:
+      return createBinop<asl::AddRealOp>(builder, loc, lhs, rhs);
+    case BinOp::SUB:
+      return createBinop<asl::SubRealOp>(builder, loc, lhs, rhs);
+    case BinOp::MUL:
+      return createBinop<asl::MulRealOp>(builder, loc, lhs, rhs);
+    case BinOp::RDIV:
+      return createBinop<asl::DivRealOp>(builder, loc, lhs, rhs);
+    case BinOp::EQ:
+      return createBinop<asl::EqRealOp>(builder, loc, lhs, rhs);
+    case BinOp::NE:
+      return createBinop<asl::NeRealOp>(builder, loc, lhs, rhs);
+    case BinOp::LT:
+      return createBinop<asl::LtRealOp>(builder, loc, lhs, rhs);
+    case BinOp::LE:
+      return createBinop<asl::LeRealOp>(builder, loc, lhs, rhs);
+    case BinOp::GT:
+      return createBinop<asl::GtRealOp>(builder, loc, lhs, rhs);
+    case BinOp::GE:
+      return createBinop<asl::GeRealOp>(builder, loc, lhs, rhs);
+    default:
+      return {};
     }
   }
 
@@ -155,32 +187,42 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
     switch (op) {
     case BinOp::EQ:
     case BinOp::BEQ:
-      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::eq,
-                                   lhs, rhs).getResult();
+      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::eq, lhs,
+                                   rhs)
+          .getResult();
     case BinOp::NE:
-      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::ne,
-                                   lhs, rhs).getResult();
+      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::ne, lhs,
+                                   rhs)
+          .getResult();
     // TODO: BAND, BOR, IMPL -> desugar to asl.if (short-circuit)
-    default: return {};
+    default:
+      return {};
     }
   }
 
   // Enum operations.
   if (mlir::isa<asl::EnumType>(ty)) {
     switch (op) {
-    case BinOp::EQ: return createBinop<asl::EqEnumOp>(builder, loc, lhs, rhs);
-    case BinOp::NE: return createBinop<asl::NeEnumOp>(builder, loc, lhs, rhs);
-    default: return {};
+    case BinOp::EQ:
+      return createBinop<asl::EqEnumOp>(builder, loc, lhs, rhs);
+    case BinOp::NE:
+      return createBinop<asl::NeEnumOp>(builder, loc, lhs, rhs);
+    default:
+      return {};
     }
   }
 
   // String operations.
   if (mlir::isa<asl::StringType>(ty)) {
     switch (op) {
-    case BinOp::EQ:         return createBinop<asl::EqStringOp>(builder, loc, lhs, rhs);
-    case BinOp::NE:         return createBinop<asl::NeStringOp>(builder, loc, lhs, rhs);
-    case BinOp::STR_CONCAT: return createBinop<asl::ConcatStringOp>(builder, loc, lhs, rhs);
-    default: return {};
+    case BinOp::EQ:
+      return createBinop<asl::EqStringOp>(builder, loc, lhs, rhs);
+    case BinOp::NE:
+      return createBinop<asl::NeStringOp>(builder, loc, lhs, rhs);
+    case BinOp::STR_CONCAT:
+      return createBinop<asl::ConcatStringOp>(builder, loc, lhs, rhs);
+    default:
+      return {};
     }
   }
 
@@ -226,14 +268,16 @@ Value Context::convertPattern(const Expr &scrutinee,
   if (const auto *single = std::get_if<PatSingle>(&desc)) {
     auto lhs = convertExpr(scrutinee);
     auto rhs = convertExpr(*single->expr);
-    if (!lhs || !rhs) return {};
+    if (!lhs || !rhs)
+      return {};
     return convertBinop(BinOp::EQ, lhs, rhs, loc);
   }
 
   // PatMask: (scrutinee AND mask) == value.
   if (const auto *mask = std::get_if<PatMask>(&desc)) {
     auto lhs = convertExpr(scrutinee);
-    if (!lhs) return {};
+    if (!lhs)
+      return {};
     StringRef s = mask->mask;
     unsigned width = s.size();
     APInt maskBits(width, 0);
@@ -254,21 +298,22 @@ Value Context::convertPattern(const Expr &scrutinee,
         builder, loc, bvTy, IntegerAttr::get(intTy, maskBits));
     auto valConst = asl::BitsConstantOp::create(
         builder, loc, bvTy, IntegerAttr::get(intTy, valBits));
-    auto masked = asl::AndBitsOp::create(builder, loc, lhs,
-                                          maskConst.getResult());
+    auto masked =
+        asl::AndBitsOp::create(builder, loc, lhs, maskConst.getResult());
     return asl::EqBitsOp::create(builder, loc, masked.getResult(),
-                                  valConst.getResult()).getResult();
+                                 valConst.getResult())
+        .getResult();
   }
 
   // PatNot: negate the inner pattern.
   if (const auto *notPat = std::get_if<PatNot>(&desc)) {
     auto inner = convertPattern(scrutinee, *notPat->pattern);
-    if (!inner) return {};
+    if (!inner)
+      return {};
     auto trueVal = arith::ConstantOp::create(
-        builder, loc,
-        IntegerAttr::get(IntegerType::get(mlirCtx, 1), 1));
-    return arith::XOrIOp::create(builder, loc, inner,
-                                  trueVal.getResult()).getResult();
+        builder, loc, IntegerAttr::get(IntegerType::get(mlirCtx, 1), 1));
+    return arith::XOrIOp::create(builder, loc, inner, trueVal.getResult())
+        .getResult();
   }
 
   // PatAny: disjunction -- match if any sub-pattern matches.
@@ -278,12 +323,13 @@ Value Context::convertPattern(const Expr &scrutinee,
       return arith::ConstantOp::create(builder, loc, attr).getResult();
     }
     Value result = convertPattern(scrutinee, *any->patterns[0]);
-    if (!result) return {};
+    if (!result)
+      return {};
     for (size_t i = 1; i < any->patterns.size(); i++) {
       auto next = convertPattern(scrutinee, *any->patterns[i]);
-      if (!next) return {};
-      result = arith::OrIOp::create(builder, loc, result, next)
-                   .getResult();
+      if (!next)
+        return {};
+      result = arith::OrIOp::create(builder, loc, result, next).getResult();
     }
     return result;
   }
@@ -293,10 +339,12 @@ Value Context::convertPattern(const Expr &scrutinee,
     auto scrut = convertExpr(scrutinee);
     auto lo = convertExpr(*range->lo);
     auto hi = convertExpr(*range->hi);
-    if (!scrut || !lo || !hi) return {};
+    if (!scrut || !lo || !hi)
+      return {};
     auto geq = convertBinop(BinOp::GE, scrut, lo, loc);
     auto leq = convertBinop(BinOp::LE, scrut, hi, loc);
-    if (!geq || !leq) return {};
+    if (!geq || !leq)
+      return {};
     return arith::AndIOp::create(builder, loc, geq, leq).getResult();
   }
 
@@ -304,7 +352,8 @@ Value Context::convertPattern(const Expr &scrutinee,
   if (const auto *geq = std::get_if<PatGeq>(&desc)) {
     auto lhs = convertExpr(scrutinee);
     auto rhs = convertExpr(*geq->expr);
-    if (!lhs || !rhs) return {};
+    if (!lhs || !rhs)
+      return {};
     return convertBinop(BinOp::GE, lhs, rhs, loc);
   }
 
@@ -312,7 +361,8 @@ Value Context::convertPattern(const Expr &scrutinee,
   if (const auto *leq = std::get_if<PatLeq>(&desc)) {
     auto lhs = convertExpr(scrutinee);
     auto rhs = convertExpr(*leq->expr);
-    if (!lhs || !rhs) return {};
+    if (!lhs || !rhs)
+      return {};
     return convertBinop(BinOp::LE, lhs, rhs, loc);
   }
 
@@ -348,13 +398,15 @@ Value Context::convertShortCircuit(Value cond, const Expr &rhsExpr,
   // Then region.
   builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
   Value thenVal = thenIsConst ? emitConst() : emitRHS();
-  if (!thenVal) return {};
+  if (!thenVal)
+    return {};
   asl::YieldOp::create(builder, loc, ValueRange{thenVal});
 
   // Else region.
   builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
   Value elseVal = thenIsConst ? emitRHS() : emitConst();
-  if (!elseVal) return {};
+  if (!elseVal)
+    return {};
   asl::YieldOp::create(builder, loc, ValueRange{elseVal});
 
   builder.setInsertionPointAfter(ifOp);
@@ -376,8 +428,8 @@ Value Context::convertCall(const Call &call, Location loc) {
   for (size_t i = 0; i < call.params.size(); i++) {
     auto val = evalConstUInt(*call.params[i], currentParams);
     if (!val) {
-      emitError(loc) << "non-constant type parameter in call to '"
-                     << call.name << "'";
+      emitError(loc) << "non-constant type parameter in call to '" << call.name
+                     << "'";
       return {};
     }
     if (i < callee->parameters.size())
@@ -419,12 +471,11 @@ Value Context::convertCall(const Call &call, Location loc) {
   }
 
   // Use the mangled name for parameterized calls, original name otherwise.
-  StringRef calleeName = call.params.empty() ? StringRef(call.name)
-                                             : StringRef(mangledName);
-  auto callOp = asl::CallOp::create(builder, loc,
-                                     resultTypes, calleeName, args,
-                                     /*arg_attrs=*/nullptr,
-                                     /*res_attrs=*/nullptr);
+  StringRef calleeName =
+      call.params.empty() ? StringRef(call.name) : StringRef(mangledName);
+  auto callOp = asl::CallOp::create(builder, loc, resultTypes, calleeName, args,
+                                    /*arg_attrs=*/nullptr,
+                                    /*res_attrs=*/nullptr);
 
   if (callOp.getNumResults() == 0)
     return {};
@@ -467,8 +518,13 @@ Type Context::convertExprType(const Expr &expr) {
   if (const auto *binop = std::get_if<EBinop>(&expr.desc)) {
     // Comparisons always return i1.
     switch (binop->op) {
-    case BinOp::EQ: case BinOp::NE: case BinOp::LT: case BinOp::LE:
-    case BinOp::GT: case BinOp::GE: case BinOp::BEQ:
+    case BinOp::EQ:
+    case BinOp::NE:
+    case BinOp::LT:
+    case BinOp::LE:
+    case BinOp::GT:
+    case BinOp::GE:
+    case BinOp::BEQ:
       return IntegerType::get(mlirCtx, 1);
     default:
       return convertExprType(*binop->lhs);
@@ -479,7 +535,8 @@ Type Context::convertExprType(const Expr &expr) {
     if (it != funcTable.end() && it->second->returnType) {
       ParamBindings params;
       const Func *callee = it->second;
-      for (size_t i = 0; i < call->call.params.size() && i < callee->parameters.size(); i++) {
+      for (size_t i = 0;
+           i < call->call.params.size() && i < callee->parameters.size(); i++) {
         auto val = evalConstUInt(*call->call.params[i]);
         if (val)
           params[callee->parameters[i].first] = APInt(64, *val);
@@ -494,17 +551,20 @@ Type Context::convertExprType(const Expr &expr) {
       if (const auto *range = std::get_if<SliceRange>(&s)) {
         auto hi = evalConstUInt(*range->hi);
         auto lo = evalConstUInt(*range->lo);
-        if (hi && lo) return asl::BitsType::get(mlirCtx, *hi - *lo + 1);
+        if (hi && lo)
+          return asl::BitsType::get(mlirCtx, *hi - *lo + 1);
       }
       if (const auto *len = std::get_if<SliceLength>(&s)) {
         auto w = evalConstUInt(*len->length);
-        if (w) return asl::BitsType::get(mlirCtx, *w);
+        if (w)
+          return asl::BitsType::get(mlirCtx, *w);
       }
       if (std::holds_alternative<SliceSingle>(s))
         return asl::BitsType::get(mlirCtx, 1);
       if (const auto *star = std::get_if<SliceStar>(&s)) {
         auto w = evalConstUInt(*star->length);
-        if (w) return asl::BitsType::get(mlirCtx, *w);
+        if (w)
+          return asl::BitsType::get(mlirCtx, *w);
       }
     }
     return {};
@@ -520,7 +580,8 @@ Value Context::convertExpr(const Expr &expr) {
 
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
     auto val = valueSymbols.lookup(var->name);
-    if (val) return val;
+    if (val)
+      return val;
     // Check if it's a type parameter (e.g. N in a monomorphized function).
     auto paramIt = currentParams.find(var->name);
     if (paramIt != currentParams.end()) {
@@ -535,8 +596,8 @@ Value Context::convertExpr(const Expr &expr) {
     // Check if it's a global variable.
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
-      return asl::ReadGlobalOp::create(builder, loc, it->second,
-                                        var->name).getResult();
+      return asl::ReadGlobalOp::create(builder, loc, it->second, var->name)
+          .getResult();
     emitError(loc) << "unknown variable '" << var->name << "'";
     return {};
   }
@@ -553,7 +614,8 @@ Value Context::convertExpr(const Expr &expr) {
       if (const auto *range = std::get_if<SliceRange>(&s)) {
         auto hi = convertExpr(*range->hi);
         auto lo = convertExpr(*range->lo);
-        if (!hi || !lo) return {};
+        if (!hi || !lo)
+          return {};
         auto hiVal = evalConstUInt(*range->hi);
         auto loVal = evalConstUInt(*range->lo);
         if (!hiVal || !loVal) {
@@ -567,7 +629,8 @@ Value Context::convertExpr(const Expr &expr) {
       if (const auto *len = std::get_if<SliceLength>(&s)) {
         auto lo = convertExpr(*len->start);
         auto width = convertExpr(*len->length);
-        if (!lo || !width) return {};
+        if (!lo || !width)
+          return {};
         auto widthVal = evalConstUInt(*len->length);
         if (!widthVal) {
           emitError(loc) << "non-constant slice width";
@@ -579,7 +642,8 @@ Value Context::convertExpr(const Expr &expr) {
       }
       if (const auto *single = std::get_if<SliceSingle>(&s)) {
         auto idx = convertExpr(*single->index);
-        if (!idx) return {};
+        if (!idx)
+          return {};
         auto resTy = asl::BitsType::get(mlirCtx, 1);
         return asl::GetBitOp::create(builder, loc, resTy, input, idx)
             .getResult();
@@ -587,14 +651,16 @@ Value Context::convertExpr(const Expr &expr) {
       if (const auto *star = std::get_if<SliceStar>(&s)) {
         auto factor = convertExpr(*star->factor);
         auto width = convertExpr(*star->length);
-        if (!factor || !width) return {};
+        if (!factor || !width)
+          return {};
         auto widthVal = evalConstUInt(*star->length);
         if (!widthVal) {
           emitError(loc) << "non-constant slice_elem width";
           return {};
         }
         auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
-        return asl::SliceElemOp::create(builder, loc, resTy, input, factor, width)
+        return asl::SliceElemOp::create(builder, loc, resTy, input, factor,
+                                        width)
             .getResult();
       }
     }
@@ -605,7 +671,8 @@ Value Context::convertExpr(const Expr &expr) {
 
   if (const auto *unop = std::get_if<EUnop>(&expr.desc)) {
     auto operand = convertExpr(*unop->expr);
-    if (!operand) return {};
+    if (!operand)
+      return {};
     auto val = convertUnop(unop->op, operand, loc);
     if (!val)
       emitError(loc) << "unsupported unop";
@@ -620,7 +687,8 @@ Value Context::convertExpr(const Expr &expr) {
     if (binop->op == BinOp::BAND || binop->op == BinOp::BOR ||
         binop->op == BinOp::IMPL) {
       auto lhs = convertExpr(*binop->lhs);
-      if (!lhs) return {};
+      if (!lhs)
+        return {};
       bool thenConst = (binop->op == BinOp::BOR);
       bool constVal = (binop->op != BinOp::BAND);
       return convertShortCircuit(lhs, *binop->rhs, thenConst, constVal, loc);
@@ -658,12 +726,14 @@ Value Context::convertExpr(const Expr &expr) {
 
     builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
     auto thenVal = convertExpr(*condE->thenE);
-    if (!thenVal) return {};
+    if (!thenVal)
+      return {};
     asl::YieldOp::create(builder, loc, ValueRange{thenVal});
 
     builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
     auto elseVal = convertExpr(*condE->elseE);
-    if (!elseVal) return {};
+    if (!elseVal)
+      return {};
     asl::YieldOp::create(builder, loc, ValueRange{elseVal});
 
     builder.setInsertionPointAfter(ifOp);
@@ -673,20 +743,23 @@ Value Context::convertExpr(const Expr &expr) {
   if (const auto *getArr = std::get_if<EGetArray>(&expr.desc)) {
     auto base = convertExpr(*getArr->base);
     auto idx = convertExpr(*getArr->index);
-    if (!base || !idx) return {};
+    if (!base || !idx)
+      return {};
     auto arrTy = mlir::cast<asl::ArrayType>(base.getType());
-    return asl::ArrayGetOp::create(builder, loc, arrTy.getElementType(),
-                                    base, idx).getResult();
+    return asl::ArrayGetOp::create(builder, loc, arrTy.getElementType(), base,
+                                   idx)
+        .getResult();
   }
 
   if (const auto *getEArr = std::get_if<EGetEnumArray>(&expr.desc)) {
     auto base = convertExpr(*getEArr->base);
     auto idx = convertExpr(*getEArr->index);
-    if (!base || !idx) return {};
+    if (!base || !idx)
+      return {};
     auto arrTy = mlir::cast<asl::EnumArrayType>(base.getType());
-    return asl::EnumArrayGetOp::create(builder, loc,
-                                        arrTy.getElementType(),
-                                        base, idx).getResult();
+    return asl::EnumArrayGetOp::create(builder, loc, arrTy.getElementType(),
+                                       base, idx)
+        .getResult();
   }
 
   if (const auto *pat = std::get_if<EPattern>(&expr.desc))
@@ -694,7 +767,8 @@ Value Context::convertExpr(const Expr &expr) {
 
   if (const auto *arb = std::get_if<EArbitrary>(&expr.desc)) {
     auto ty = convertType(*arb->ty, currentParams);
-    if (!ty) return {};
+    if (!ty)
+      return {};
     return asl::ArbitraryOp::create(builder, loc, ty).getResult();
   }
 

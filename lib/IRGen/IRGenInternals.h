@@ -44,8 +44,7 @@ struct Context {
   /// Maps local variable names to their current SSA values. Scoped: pushing
   /// a new scope (e.g. entering a function body or block) and popping it on
   /// exit automatically restores the previous bindings.
-  using ValueScope =
-      llvm::ScopedHashTableScope<llvm::StringRef, mlir::Value>;
+  using ValueScope = llvm::ScopedHashTableScope<llvm::StringRef, mlir::Value>;
   llvm::ScopedHashTable<llvm::StringRef, mlir::Value> valueSymbols;
 
   /// Maps global type names to their MLIR types. Populated lazily by
@@ -101,8 +100,7 @@ struct Context {
                                         const ParamBindings &params = {});
 
   /// Convert an ASL AST type to an MLIR type.
-  mlir::Type convertType(const ast::Ty &ty,
-                          const ParamBindings &params = {});
+  mlir::Type convertType(const ast::Ty &ty, const ParamBindings &params = {});
 
   /// Convert an AST field list to MLIR FieldInfo array.
   std::optional<llvm::SmallVector<asl::FieldInfo>>
@@ -141,7 +139,7 @@ struct Context {
 
   /// Convert an EPattern expression to a boolean (i1) value.
   mlir::Value convertPattern(const ast::Expr &scrutinee,
-                              const ast::Pattern &pattern);
+                             const ast::Pattern &pattern);
 
   // -----------------------------------------------------------------------
   // Statement conversion
@@ -158,8 +156,7 @@ struct Context {
   /// Convert an l-expression assignment: given the LHS and the RHS value,
   /// emit the appropriate read-modify-write chain and update the symbol
   /// table.
-  mlir::LogicalResult convertAssign(const ast::LExpr &lexpr,
-                                    mlir::Value rhs);
+  mlir::LogicalResult convertAssign(const ast::LExpr &lexpr, mlir::Value rhs);
 
   /// Read the current value of an l-expression (for read-modify-write).
   mlir::Value convertLExprToValue(const ast::LExpr &lexpr);
@@ -181,10 +178,9 @@ struct Context {
 
   /// Convert a function declaration to an asl.func op. For monomorphized
   /// instances, pass the mangled name and concrete parameter bindings.
-  mlir::LogicalResult
-  convertFunc(const ast::Func &func, mlir::Location loc,
-              llvm::StringRef nameOverride = {},
-              const ParamBindings &params = {});
+  mlir::LogicalResult convertFunc(const ast::Func &func, mlir::Location loc,
+                                  llvm::StringRef nameOverride = {},
+                                  const ParamBindings &params = {});
 
   /// Convert a type declaration.
   mlir::LogicalResult convertTypeDecl(const ast::TypeDecl &td,

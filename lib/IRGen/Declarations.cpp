@@ -62,7 +62,8 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   if (!func.parameters.empty() && params.empty())
     return success();
 
-  StringRef funcName = nameOverride.empty() ? StringRef(func.name) : nameOverride;
+  StringRef funcName =
+      nameOverride.empty() ? StringRef(func.name) : nameOverride;
 
   // Convert argument types.
   SmallVector<Type> argTypes;
@@ -121,14 +122,12 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
 
   // Add implicit return if the block has no terminator.
   auto &lastBlock = funcOp.getBody().back();
-  if (lastBlock.empty() ||
-      !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
+  if (lastBlock.empty() || !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
     asl::ReturnOp::create(builder, loc, ValueRange{});
 
   currentParams = std::move(savedParams);
   return success();
 }
-
 
 LogicalResult Context::convertTypeDecl(const TypeDecl &td, Location loc) {
   // TODO: implement type declaration conversion.

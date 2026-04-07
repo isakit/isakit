@@ -12,8 +12,7 @@ using namespace aslkit::ast;
 using namespace mlir;
 
 /// Collect all variable names assigned (not declared) in a statement subtree.
-static void collectModifiedVars(const Stmt &stmt,
-                                llvm::StringSet<> &modified) {
+static void collectModifiedVars(const Stmt &stmt, llvm::StringSet<> &modified) {
   if (const auto *seq = std::get_if<SSeq>(&stmt.desc)) {
     collectModifiedVars(*seq->s1, modified);
     collectModifiedVars(*seq->s2, modified);
@@ -180,7 +179,8 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
 
   if (const auto *assert = std::get_if<SAssert>(&stmt.desc)) {
     auto cond = convertExpr(*assert->expr);
-    if (!cond) return failure();
+    if (!cond)
+      return failure();
     asl::AssertOp::create(builder, loc, cond, "");
     return success();
   }
@@ -229,12 +229,14 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
 
   if (const auto *setArr = std::get_if<LESetArray>(&lexpr.desc)) {
     auto idx = convertExpr(*setArr->index);
-    if (!idx) return failure();
+    if (!idx)
+      return failure();
     // Read current array, update element, write back.
     auto arrVal = convertLExprToValue(*setArr->lexpr);
-    if (!arrVal) return failure();
-    auto newArr = asl::ArraySetOp::create(builder, loc, arrVal, idx, rhs)
-        .getResult();
+    if (!arrVal)
+      return failure();
+    auto newArr =
+        asl::ArraySetOp::create(builder, loc, arrVal, idx, rhs).getResult();
     return convertAssign(*setArr->lexpr, newArr);
   }
 
@@ -248,11 +250,12 @@ Value Context::convertLExprToValue(const ast::LExpr &lexpr) {
   Location loc = this->loc(lexpr.posStart);
   if (const auto *var = std::get_if<LEVar>(&lexpr.desc)) {
     auto val = valueSymbols.lookup(var->name);
-    if (val) return val;
+    if (val)
+      return val;
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
-      return asl::ReadGlobalOp::create(builder, loc, it->second,
-                                        var->name).getResult();
+      return asl::ReadGlobalOp::create(builder, loc, it->second, var->name)
+          .getResult();
     emitError(loc) << "unknown variable '" << var->name << "'";
     return {};
   }

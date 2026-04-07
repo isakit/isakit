@@ -1,4 +1,5 @@
-//===- Types.cpp - ASL type conversion ---------------------------*- C++ -*-===//
+//===- Types.cpp - ASL type conversion ---------------------------*- C++
+//-*-===//
 //
 // Converts ASL AST types to MLIR types in the ASL dialect.
 //
@@ -29,7 +30,7 @@ std::optional<unsigned> Context::evalConstUInt(const Expr &expr,
 
 std::optional<SmallVector<asl::FieldInfo>>
 Context::convertFields(const std::vector<Field> &fields,
-                        const ParamBindings &params) {
+                       const ParamBindings &params) {
   SmallVector<asl::FieldInfo> result;
   result.reserve(fields.size());
   for (const auto &[name, ty] : fields) {
@@ -75,8 +76,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     const TypeDecl *td = declIt->second;
     // Handle enums specially: the name comes from the TypeDecl.
     if (const auto *e = std::get_if<TEnum>(&td->ty->desc)) {
-      llvm::SmallVector<std::string> labels(e->labels.begin(),
-                                            e->labels.end());
+      llvm::SmallVector<std::string> labels(e->labels.begin(), e->labels.end());
       enumLabels[td->name] = std::move(labels);
       auto result = asl::EnumType::get(mlirCtx, td->name);
       typeTable[td->name] = result;

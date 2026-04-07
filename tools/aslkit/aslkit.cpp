@@ -1,10 +1,10 @@
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
-#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "aslkit/Frontend/AST.h"
 #include "aslkit/Frontend/MsgPackReader.h"
 #include "aslkit/IRGen/IRGen.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
@@ -29,9 +29,8 @@ static cl::opt<bool> emitASLIR("emit-aslir",
 static cl::opt<std::string> outputFile("o", cl::desc("Output file"),
                                        cl::value_desc("filename"));
 
-static cl::list<std::string> inputFiles(cl::Positional,
-                                        cl::desc("<input ASL files>"),
-                                        cl::OneOrMore);
+static cl::list<std::string>
+    inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
 
 static cl::list<std::string>
     aslrefFlags("Wa,", cl::CommaSeparated, cl::Prefix,
@@ -53,14 +52,14 @@ int main(int argc, char **argv) {
   // --parse / --sema: run aslref directly without serialization.
   if (parseOnly || semaOnly) {
     std::vector<StringRef> args;
-    args.push_back(*aslref);
-    args.push_back("--no-exec");
+    args.emplace_back(*aslref);
+    args.emplace_back("--no-exec");
     if (parseOnly)
-      args.push_back("--no-type-check");
+      args.emplace_back("--no-type-check");
     for (const auto &f : aslrefFlags)
-      args.push_back(f);
+      args.emplace_back(f);
     for (const auto &f : inputFiles)
-      args.push_back(f);
+      args.emplace_back(f);
     return sys::ExecuteAndWait(*aslref, args, /*env=*/std::nullopt);
   }
 
@@ -73,19 +72,20 @@ int main(int argc, char **argv) {
            << "\n";
     return 1;
   }
-  raw_fd_ostream(tmpFD, /*shouldClose=*/true);
+  // Close the FD; aslref will write to the file by path.
+  { raw_fd_ostream closer(tmpFD, /*shouldClose=*/true); }
 
   std::vector<StringRef> args;
-  args.push_back(*aslref);
-  args.push_back("--serialize-bin");
-  args.push_back(StringRef(tmpPath));
-  args.push_back("--no-exec");
+  args.emplace_back(*aslref);
+  args.emplace_back("--serialize-bin");
+  args.emplace_back(StringRef(tmpPath));
+  args.emplace_back("--no-exec");
 
   for (const auto &f : aslrefFlags)
-    args.push_back(f);
+    args.emplace_back(f);
 
   for (const auto &f : inputFiles)
-    args.push_back(f);
+    args.emplace_back(f);
 
   if (verbose) {
     errs() << " ";
@@ -134,10 +134,10 @@ int main(int argc, char **argv) {
     mlirCtx.getOrLoadDialect<mlir::arith::ArithDialect>();
     mlir::DiagnosticEngine &diagEngine = mlirCtx.getDiagEngine();
     diagEngine.registerHandler([](mlir::Diagnostic &diag) {
-      if (auto fileLoc = mlir::dyn_cast<mlir::FileLineColLoc>(diag.getLocation()))
+      if (auto fileLoc =
+              mlir::dyn_cast<mlir::FileLineColLoc>(diag.getLocation()))
         llvm::errs() << fileLoc.getFilename().getValue() << ":"
-                     << fileLoc.getLine() << ":" << fileLoc.getColumn()
-                     << ": ";
+                     << fileLoc.getLine() << ":" << fileLoc.getColumn() << ": ";
       llvm::errs() << diag << "\n";
     });
 
