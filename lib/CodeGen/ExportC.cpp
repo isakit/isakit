@@ -62,6 +62,8 @@ public:
   LogicalResult emitOp(ReadGlobalOp op);
   LogicalResult emitOp(WriteGlobalOp op);
   LogicalResult emitOp(CallOp op);
+  LogicalResult emitOp(UnreachableOp op);
+  LogicalResult emitOp(ArbitraryOp op);
   LogicalResult emitOp(FuncOp op);
   LogicalResult emitOp(ReturnOp op);
 
@@ -171,8 +173,8 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
             EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, ArrayGetOp,
-            ArraySetOp, ReadGlobalOp, WriteGlobalOp, CallOp, FuncOp,
-            ReturnOp>(
+            ArraySetOp, ReadGlobalOp, WriteGlobalOp, CallOp,
+            UnreachableOp, ArbitraryOp, FuncOp, ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
         return op->emitError("unsupported op for C emission: ")
@@ -301,6 +303,22 @@ LogicalResult CEmitter::emitOp(CallOp op) {
     os << getName(op.getOperand(i));
   }
   os << ");\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(UnreachableOp op) {
+  indent();
+  os << "__builtin_unreachable();\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(ArbitraryOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported type for arbitrary value");
+  os << " " << name << " = {0};\n";
+  setName(op.getResult(), name);
   return success();
 }
 
