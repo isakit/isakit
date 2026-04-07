@@ -7,5 +7,11 @@ add_llvm_executable(aslkit
   aslkit.cpp
 )
 
-target_link_libraries(aslkit PRIVATE ASLFrontend ASLIRGen ASLASL)
+target_link_libraries(aslkit PRIVATE
+  ASLFrontend
+  ASLIRGen
+  ASLASL
+  MLIRPass
+  MLIRTransforms
+)
 llvm_update_compile_flags(aslkit)

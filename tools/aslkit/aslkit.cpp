@@ -8,6 +8,8 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
+#include "mlir/Pass/PassManager.h"
+#include "mlir/Transforms/Passes.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
@@ -25,6 +27,8 @@ static cl::opt<bool> semaOnly("sema", cl::desc("Type-check ASL files"),
 static cl::opt<bool> emitASLIR("emit-aslir",
                                cl::desc("Emit ASL MLIR dialect output"),
                                cl::init(false));
+static cl::opt<bool> optimize("O", cl::desc("Run optimizations"),
+                              cl::init(false));
 
 static cl::opt<std::string> outputFile("o", cl::desc("Output file"),
                                        cl::value_desc("filename"));
@@ -145,6 +149,16 @@ int main(int argc, char **argv) {
     if (mlir::failed(aslkit::importASL(ast, module))) {
       errs() << "error: IRGen failed\n";
       return 1;
+    }
+
+    if (optimize) {
+      mlir::PassManager pm(&mlirCtx);
+      pm.addPass(mlir::createCSEPass());
+      pm.addPass(mlir::createSymbolDCEPass());
+      if (mlir::failed(pm.run(module))) {
+        errs() << "error: optimization failed\n";
+        return 1;
+      }
     }
 
     bool verifyFailed = mlir::failed(mlir::verify(module));
