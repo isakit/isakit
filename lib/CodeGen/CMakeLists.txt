@@ -5,5 +5,6 @@ add_library(ASLCodeGen
 target_link_libraries(ASLCodeGen PUBLIC
   ASLASL
   MLIRIR
+  MLIRFuncDialect
   MLIRSupport
 )

@@ -8,6 +8,7 @@
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
 #include "mlir/Pass/Pass.h"
@@ -61,11 +62,11 @@ public:
   LogicalResult emitOp(ArraySetOp op);
   LogicalResult emitOp(ReadGlobalOp op);
   LogicalResult emitOp(WriteGlobalOp op);
-  LogicalResult emitOp(CallOp op);
+  LogicalResult emitOp(func::CallOp op);
   LogicalResult emitOp(UnreachableOp op);
   LogicalResult emitOp(ArbitraryOp op);
-  LogicalResult emitOp(FuncOp op);
-  LogicalResult emitOp(ReturnOp op);
+  LogicalResult emitOp(func::FuncOp op);
+  LogicalResult emitOp(func::ReturnOp op);
 
   /// Emit all operations in a block.
   LogicalResult emitBlock(Block &block);
@@ -173,8 +174,8 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
             EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, ArrayGetOp,
-            ArraySetOp, ReadGlobalOp, WriteGlobalOp, CallOp,
-            UnreachableOp, ArbitraryOp, FuncOp, ReturnOp>(
+            ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
+            UnreachableOp, ArbitraryOp, func::FuncOp, func::ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
         return op->emitError("unsupported op for C emission: ")
@@ -282,7 +283,7 @@ LogicalResult CEmitter::emitOp(WriteGlobalOp op) {
   return success();
 }
 
-LogicalResult CEmitter::emitOp(CallOp op) {
+LogicalResult CEmitter::emitOp(func::CallOp op) {
   unsigned numResults = op.getNumResults();
   if (numResults > 1)
     return op.emitError("multi-return calls not yet supported");
@@ -412,7 +413,7 @@ LogicalResult CEmitter::emitBlock(Block &block) {
 // Function emission
 //===----------------------------------------------------------------------===//
 
-LogicalResult CEmitter::emitOp(FuncOp op) {
+LogicalResult CEmitter::emitOp(func::FuncOp op) {
   if (op.isDeclaration())
     return success();
 
@@ -459,7 +460,7 @@ LogicalResult CEmitter::emitOp(FuncOp op) {
   return success();
 }
 
-LogicalResult CEmitter::emitOp(ReturnOp op) {
+LogicalResult CEmitter::emitOp(func::ReturnOp op) {
   indent();
   if (op.getNumOperands() == 0) {
     os << "return;\n";
@@ -499,7 +500,7 @@ LogicalResult CEmitter::emitHeader(ModuleOp module) {
     return failure();
 
   // Emit function forward declarations.
-  for (auto func : module.getOps<FuncOp>()) {
+  for (auto func : module.getOps<func::FuncOp>()) {
     auto funcType = func.getFunctionType();
     if (funcType.getNumResults() == 0) {
       os << "void";
@@ -545,7 +546,7 @@ LogicalResult CEmitter::emitHeader(ModuleOp module) {
 //===----------------------------------------------------------------------===//
 
 LogicalResult CEmitter::emitDefinitions(ModuleOp module) {
-  for (auto func : module.getOps<FuncOp>()) {
+  for (auto func : module.getOps<func::FuncOp>()) {
     if (failed(emitOp(func)))
       return failure();
   }
@@ -554,7 +555,7 @@ LogicalResult CEmitter::emitDefinitions(ModuleOp module) {
 
 LogicalResult CEmitter::emitDefinitions(ModuleOp module, unsigned splitIndex,
                                         unsigned splitCount) {
-  auto funcs = llvm::to_vector(module.getOps<FuncOp>());
+  auto funcs = llvm::to_vector(module.getOps<func::FuncOp>());
   for (auto [i, func] : llvm::enumerate(funcs)) {
     if (i % splitCount == splitIndex) {
       if (failed(emitOp(func)))

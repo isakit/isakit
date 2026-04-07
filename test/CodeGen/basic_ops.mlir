@@ -3,59 +3,59 @@
 // CHECK-LABEL: void test_int_const(void) {
 // CHECK:   int64_t v0 = 42LL;
 // CHECK:   int64_t v1 = -1LL;
-asl.func @test_int_const() {
+func.func @test_int_const() {
   %0 = asl.const.int 42
   %1 = asl.const.int -1
-  asl.return
+  return
 }
 
 // CHECK-LABEL: void test_bits_const(void) {
 // CHECK:   uint64_t v0 = UINT64_C(0xFF);
 // CHECK:   uint64_t v1 = UINT64_C(0x0);
-asl.func @test_bits_const() {
+func.func @test_bits_const() {
   %0 = asl.const.bits 255 : !asl.bits<8>
   %1 = asl.const.bits 0 : !asl.bits<32>
-  asl.return
+  return
 }
 
 // CHECK-LABEL: uint64_t test_add_bits(uint64_t arg0, uint64_t arg1) {
 // CHECK:   uint64_t v0 = bv_add(arg0, arg1, 32);
 // CHECK:   return v0;
-asl.func @test_add_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
+func.func @test_add_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
   %0 = asl.add_bits %a, %b : !asl.bits<32>
-  asl.return %0 : !asl.bits<32>
+  return %0 : !asl.bits<32>
 }
 
 // CHECK-LABEL: uint64_t test_add_bits_int(uint64_t arg0, int64_t arg1) {
 // CHECK:   uint64_t v0 = bv_add(arg0, (uint64_t)arg1, 32);
 // CHECK:   return v0;
-asl.func @test_add_bits_int(%a : !asl.bits<32>, %b : !asl.int) -> !asl.bits<32> {
+func.func @test_add_bits_int(%a : !asl.bits<32>, %b : !asl.int) -> !asl.bits<32> {
   %0 = asl.add_bits_int %a, %b : !asl.bits<32>, !asl.int -> !asl.bits<32>
-  asl.return %0 : !asl.bits<32>
+  return %0 : !asl.bits<32>
 }
 
 // CHECK-LABEL: int64_t test_sub_int(int64_t arg0, int64_t arg1) {
 // CHECK:   int64_t v0 = arg0 - arg1;
 // CHECK:   return v0;
-asl.func @test_sub_int(%a : !asl.int, %b : !asl.int) -> !asl.int {
+func.func @test_sub_int(%a : !asl.int, %b : !asl.int) -> !asl.int {
   %0 = asl.sub_int %a, %b : !asl.int
-  asl.return %0 : !asl.int
+  return %0 : !asl.int
 }
 
 // CHECK-LABEL: bool test_eq_int(int64_t arg0, int64_t arg1) {
 // CHECK:   bool v0 = arg0 == arg1;
 // CHECK:   return v0;
-asl.func @test_eq_int(%a : !asl.int, %b : !asl.int) -> i1 {
+func.func @test_eq_int(%a : !asl.int, %b : !asl.int) -> i1 {
   %0 = asl.eq_int %a, %b : !asl.int
-  asl.return %0 : i1
+  return %0 : i1
 }
 
 // CHECK-LABEL: bool test_eq_bits(uint64_t arg0, uint64_t arg1) {
 // CHECK:   bool v0 = arg0 == arg1;
 // CHECK:   return v0;
-asl.func @test_eq_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> i1 {
+func.func @test_eq_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> i1 {
   %0 = asl.eq_bits %a, %b : !asl.bits<32>
-  asl.return %0 : i1
+  return %0 : i1
 }
 
 // CHECK-LABEL: uint64_t test_slice_width(uint64_t arg0) {
@@ -63,37 +63,40 @@ asl.func @test_eq_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> i1 {
 // CHECK:   int64_t v1 = 8LL;
 // CHECK:   uint64_t v2 = bv_slice_width(arg0, v0, v1);
 // CHECK:   return v2;
-asl.func @test_slice_width(%a : !asl.bits<32>) -> !asl.bits<8> {
+func.func @test_slice_width(%a : !asl.bits<32>) -> !asl.bits<8> {
   %lo = asl.const.int 4
   %w = asl.const.int 8
   %0 = asl.slice_width %a, %lo, %w : !asl.bits<32> -> !asl.bits<8>
-  asl.return %0 : !asl.bits<8>
+  return %0 : !asl.bits<8>
 }
 
 // CHECK-LABEL: uint64_t test_concat(uint64_t arg0, uint64_t arg1) {
 // CHECK:   uint64_t v0 = bv_concat(arg0, 16, arg1, 16);
 // CHECK:   return v0;
-asl.func @test_concat(%a : !asl.bits<16>, %b : !asl.bits<16>) -> !asl.bits<32> {
+func.func @test_concat(%a : !asl.bits<16>, %b : !asl.bits<16>) -> !asl.bits<32> {
   %0 = asl.concat %a, %b : !asl.bits<16>, !asl.bits<16> -> !asl.bits<32>
-  asl.return %0 : !asl.bits<32>
+  return %0 : !asl.bits<32>
 }
 
 // CHECK-LABEL: uint64_t test_call_with_result(uint64_t arg0) {
 // CHECK:   uint64_t v0 = callee(arg0);
 // CHECK:   return v0;
-asl.func @callee(%x : !asl.bits<32>) -> !asl.bits<32> {
-  asl.return %x : !asl.bits<32>
+func.func @callee(%x : !asl.bits<32>) -> !asl.bits<32> {
+  return %x : !asl.bits<32>
 }
-asl.func @test_call_with_result(%a : !asl.bits<32>) -> !asl.bits<32> {
-  %0 = asl.call @callee(%a) : (!asl.bits<32>) -> !asl.bits<32>
-  asl.return %0 : !asl.bits<32>
+func.func @test_call_with_result(%a : !asl.bits<32>) -> !asl.bits<32> {
+  %0 = func.call @callee(%a) : (!asl.bits<32>) -> !asl.bits<32>
+  return %0 : !asl.bits<32>
 }
 
 // CHECK-LABEL: void test_call_void(uint64_t arg0) {
-// CHECK:   callee(arg0);
-asl.func @test_call_void(%a : !asl.bits<32>) {
-  asl.call @callee(%a) : (!asl.bits<32>) -> ()
-  asl.return
+// CHECK:   void_callee(arg0);
+func.func @void_callee(%x : !asl.bits<32>) {
+  return
+}
+func.func @test_call_void(%a : !asl.bits<32>) {
+  func.call @void_callee(%a) : (!asl.bits<32>) -> ()
+  return
 }
 
 // CHECK-LABEL: void test_globals(void) {
@@ -101,26 +104,26 @@ asl.func @test_call_void(%a : !asl.bits<32>) {
 // CHECK:   _PC = v0;
 // CHECK:   asl_array_31_uint64_t v1 = _R;
 // CHECK:   _R = v1;
-asl.func @test_globals() {
+func.func @test_globals() {
   %0 = asl.read_global "_PC" : !asl.bits<32>
   asl.write_global "_PC", %0 : !asl.bits<32>
   %1 = asl.read_global "_R" : !asl.array<31, !asl.bits<32>>
   asl.write_global "_R", %1 : !asl.array<31, !asl.bits<32>>
-  asl.return
+  return
 }
 
 // CHECK-LABEL: uint64_t test_array_get(asl_array_31_uint64_t arg0, int64_t arg1) {
 // CHECK:   uint64_t v0 = arg0.data[arg1];
 // CHECK:   return v0;
-asl.func @test_array_get(%arr : !asl.array<31, !asl.bits<32>>, %i : !asl.int) -> !asl.bits<32> {
+func.func @test_array_get(%arr : !asl.array<31, !asl.bits<32>>, %i : !asl.int) -> !asl.bits<32> {
   %0 = asl.array_get %arr, %i : !asl.array<31, !asl.bits<32>>, !asl.int -> !asl.bits<32>
-  asl.return %0 : !asl.bits<32>
+  return %0 : !asl.bits<32>
 }
 
 // CHECK-LABEL: asl_array_31_uint64_t test_array_set(asl_array_31_uint64_t arg0, int64_t arg1, uint64_t arg2) {
 // CHECK:   arg0.data[arg1] = arg2;
 // CHECK:   return arg0;
-asl.func @test_array_set(%arr : !asl.array<31, !asl.bits<32>>, %i : !asl.int, %v : !asl.bits<32>) -> !asl.array<31, !asl.bits<32>> {
+func.func @test_array_set(%arr : !asl.array<31, !asl.bits<32>>, %i : !asl.int, %v : !asl.bits<32>) -> !asl.array<31, !asl.bits<32>> {
   %0 = asl.array_set %arr, %i, %v : !asl.array<31, !asl.bits<32>>, !asl.int, !asl.bits<32> -> !asl.array<31, !asl.bits<32>>
-  asl.return %0 : !asl.array<31, !asl.bits<32>>
+  return %0 : !asl.array<31, !asl.bits<32>>
 }
