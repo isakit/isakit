@@ -143,6 +143,9 @@ struct Context {
   mlir::LogicalResult convertAssign(const ast::LExpr &lexpr,
                                     mlir::Value rhs);
 
+  /// Read the current value of an l-expression (for read-modify-write).
+  mlir::Value convertLExprToValue(const ast::LExpr &lexpr);
+
   // -----------------------------------------------------------------------
   // Declaration conversion
   // -----------------------------------------------------------------------

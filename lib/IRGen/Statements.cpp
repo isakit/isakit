@@ -212,8 +212,34 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
   if (std::holds_alternative<LEDiscard>(lexpr.desc))
     return success();
 
-  // TODO: LESlice, LESetField, LESetArray, LESetEnumArray,
+  if (const auto *setArr = std::get_if<LESetArray>(&lexpr.desc)) {
+    auto idx = convertExpr(*setArr->index);
+    if (!idx) return failure();
+    // Read current array, update element, write back.
+    auto arrVal = convertLExprToValue(*setArr->lexpr);
+    if (!arrVal) return failure();
+    auto newArr = asl::ArraySetOp::create(builder, unknownLoc, arrVal, idx, rhs)
+        .getResult();
+    return convertAssign(*setArr->lexpr, newArr);
+  }
+
+  // TODO: LESlice, LESetField, LESetEnumArray,
   //       LESetCollectionFields, LEDestructuring
   emitError(unknownLoc) << "unsupported l-expression";
   return failure();
+}
+
+Value Context::convertLExprToValue(const ast::LExpr &lexpr) {
+  if (const auto *var = std::get_if<LEVar>(&lexpr.desc)) {
+    auto val = valueSymbols.lookup(var->name);
+    if (val) return val;
+    auto it = globalTypes.find(var->name);
+    if (it != globalTypes.end())
+      return asl::ReadGlobalOp::create(builder, unknownLoc, it->second,
+                                        var->name).getResult();
+    emitError(unknownLoc) << "unknown variable '" << var->name << "'";
+    return {};
+  }
+  emitError(unknownLoc) << "unsupported l-expression in read";
+  return {};
 }

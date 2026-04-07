@@ -536,8 +536,26 @@ Value Context::convertExpr(const Expr &expr) {
     return ifOp.getResult(0);
   }
 
-  // TODO: EUnop, EGetField, EGetArray, ERecord, ETuple, EATC,
-  //       EArbitrary, EPattern
+  if (const auto *getArr = std::get_if<EGetArray>(&expr.desc)) {
+    auto base = convertExpr(*getArr->base);
+    auto idx = convertExpr(*getArr->index);
+    if (!base || !idx) return {};
+    auto arrTy = mlir::cast<asl::ArrayType>(base.getType());
+    return asl::ArrayGetOp::create(builder, unknownLoc, arrTy.getElementType(),
+                                    base, idx).getResult();
+  }
+
+  if (const auto *getEArr = std::get_if<EGetEnumArray>(&expr.desc)) {
+    auto base = convertExpr(*getEArr->base);
+    auto idx = convertExpr(*getEArr->index);
+    if (!base || !idx) return {};
+    auto arrTy = mlir::cast<asl::EnumArrayType>(base.getType());
+    return asl::EnumArrayGetOp::create(builder, unknownLoc,
+                                        arrTy.getElementType(),
+                                        base, idx).getResult();
+  }
+
+  // TODO: EGetField, ERecord, ETuple, EATC, EArbitrary, EPattern
   emitError(unknownLoc) << "unsupported expression";
   return {};
 }
