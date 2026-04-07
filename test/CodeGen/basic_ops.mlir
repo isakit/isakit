@@ -158,6 +158,68 @@ func.func @test_call_void(%a : !asl.bits<32>) {
   return
 }
 
+// CHECK-LABEL: uint64_t test_cond_br(bool arg0, uint64_t arg1, uint64_t arg2) {
+// CHECK:   uint64_t bb0_arg0;
+// CHECK:   if (arg0) {
+// CHECK:     bb0_arg0 = arg1;
+// CHECK:     goto bb0;
+// CHECK:   } else {
+// CHECK:     bb0_arg0 = arg2;
+// CHECK:     goto bb0;
+// CHECK:   }
+// CHECK: bb0:;
+// CHECK:   return bb0_arg0;
+func.func @test_cond_br(%cond : i1, %a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
+  cf.cond_br %cond, ^bb1(%a : !asl.bits<32>), ^bb1(%b : !asl.bits<32>)
+^bb1(%result : !asl.bits<32>):
+  return %result : !asl.bits<32>
+}
+
+// CHECK-LABEL: int64_t test_br(int64_t arg0, int64_t arg1) {
+// CHECK:   int64_t bb0_arg0;
+// CHECK:   int64_t bb0_arg1;
+// CHECK:   bb0_arg0 = arg0;
+// CHECK:   bb0_arg1 = arg1;
+// CHECK:   goto bb0;
+// CHECK: bb0:;
+// CHECK:   int64_t v0 = bb0_arg0 + bb0_arg1;
+// CHECK:   return v0;
+func.func @test_br(%x : !asl.int, %y : !asl.int) -> !asl.int {
+  cf.br ^bb1(%x, %y : !asl.int, !asl.int)
+^bb1(%a : !asl.int, %b : !asl.int):
+  %sum = asl.add_int %a, %b : !asl.int
+  return %sum : !asl.int
+}
+
+// CHECK-LABEL: void test_switch(int32_t arg0) {
+// CHECK:   switch (arg0) {
+// CHECK:   case 0:
+// CHECK:     goto bb0;
+// CHECK:   case 1:
+// CHECK:     goto bb1;
+// CHECK:   default:
+// CHECK:     goto bb2;
+// CHECK:   }
+// CHECK: bb0:;
+// CHECK:   return;
+// CHECK: bb1:;
+// CHECK:   return;
+// CHECK: bb2:;
+// CHECK:   __builtin_unreachable();
+func.func @test_switch(%flag : i32) {
+  cf.switch %flag : i32, [
+    default: ^bb3,
+    0: ^bb1,
+    1: ^bb2
+  ]
+^bb1:
+  return
+^bb2:
+  return
+^bb3:
+  asl.unreachable
+}
+
 // CHECK-LABEL: void test_globals(void) {
 // CHECK:   uint64_t v0 = _PC;
 // CHECK:   _PC = v0;

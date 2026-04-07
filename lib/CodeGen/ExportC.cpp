@@ -9,6 +9,7 @@
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
@@ -70,6 +71,9 @@ public:
   LogicalResult emitOp(func::CallOp op);
   LogicalResult emitOp(UnreachableOp op);
   LogicalResult emitOp(ArbitraryOp op);
+  LogicalResult emitOp(cf::BranchOp op);
+  LogicalResult emitOp(cf::CondBranchOp op);
+  LogicalResult emitOp(cf::SwitchOp op);
   LogicalResult emitOp(arith::ConstantOp op);
   LogicalResult emitOp(arith::XOrIOp op);
   LogicalResult emitOp(arith::ExtUIOp op);
@@ -95,6 +99,12 @@ private:
   /// Map from SSA values to their C variable names.
   llvm::DenseMap<Value, std::string> valueNames;
 
+  /// Map from blocks to their C label names.
+  llvm::DenseMap<Block *, std::string> blockNames;
+
+  /// Counter for generating unique block label names.
+  unsigned nextBlockId = 0;
+
   /// Set of array types we've emitted typedefs for.
   llvm::StringSet<> declaredArrayTypes;
 
@@ -106,6 +116,12 @@ private:
 
   /// Assign a specific name to an SSA value.
   void setName(Value val, const std::string &name);
+
+  /// Get or assign a label name for a block.
+  std::string getBlockName(Block *block);
+
+  /// Emit assignments to block argument variables, then a goto.
+  LogicalResult emitBranchTo(Block *dest, OperandRange args);
 
   /// Get the C typedef name for an array type, e.g. "asl_array_31_uint64_t".
   std::string getArrayTypeName(ArrayType type);
@@ -141,6 +157,27 @@ std::string CEmitter::getName(Value val) {
 
 void CEmitter::setName(Value val, const std::string &name) {
   valueNames[val] = name;
+}
+
+std::string CEmitter::getBlockName(Block *block) {
+  auto it = blockNames.find(block);
+  if (it != blockNames.end())
+    return it->second;
+  std::string name = "bb" + std::to_string(nextBlockId++);
+  blockNames[block] = name;
+  return name;
+}
+
+LogicalResult CEmitter::emitBranchTo(Block *dest, OperandRange args) {
+  std::string label = getBlockName(dest);
+  // Assign block argument variables before the goto.
+  for (auto [arg, val] : llvm::zip(dest->getArguments(), args)) {
+    indent();
+    os << getName(arg) << " = " << getName(val) << ";\n";
+  }
+  indent();
+  os << "goto " << label << ";\n";
+  return success();
 }
 
 std::string CEmitter::getArrayTypeName(ArrayType type) {
@@ -185,7 +222,8 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
             SubIntOp, EqIntOp, LeIntOp, EqBitsOp, NotBitsOp, CvtIntBitsOp,
             SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
-            UnreachableOp, ArbitraryOp, arith::ConstantOp, arith::XOrIOp,
+            UnreachableOp, ArbitraryOp, cf::BranchOp, cf::CondBranchOp,
+            cf::SwitchOp, arith::ConstantOp, arith::XOrIOp,
             arith::ExtUIOp, arith::IndexCastUIOp, func::FuncOp,
             func::ReturnOp>(
           [&](auto op) { return emitOp(op); })
@@ -373,6 +411,60 @@ LogicalResult CEmitter::emitOp(ArbitraryOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(cf::BranchOp op) {
+  return emitBranchTo(op.getDest(), op.getDestOperands());
+}
+
+LogicalResult CEmitter::emitOp(cf::CondBranchOp op) {
+  indent();
+  os << "if (" << getName(op.getCondition()) << ") {\n";
+  {
+    IndentScope scope(*this);
+    if (failed(emitBranchTo(op.getTrueDest(), op.getTrueDestOperands())))
+      return failure();
+  }
+  indent();
+  os << "} else {\n";
+  {
+    IndentScope scope(*this);
+    if (failed(emitBranchTo(op.getFalseDest(), op.getFalseDestOperands())))
+      return failure();
+  }
+  indent();
+  os << "}\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(cf::SwitchOp op) {
+  indent();
+  os << "switch (" << getName(op.getFlag()) << ") {\n";
+  // Case values.
+  auto caseValues = op.getCaseValues();
+  auto caseValuesRange = caseValues->getValues<APInt>();
+  auto caseDests = op.getCaseDestinations();
+  for (unsigned i = 0; i < caseDests.size(); ++i) {
+    indent();
+    os << "case " << caseValuesRange[i].getSExtValue() << ":\n";
+    {
+      IndentScope scope(*this);
+      if (failed(emitBranchTo(caseDests[i], op.getCaseOperands(i))))
+        return failure();
+    }
+  }
+  // Default.
+  indent();
+  os << "default:\n";
+  {
+    IndentScope scope(*this);
+    if (failed(emitBranchTo(op.getDefaultDestination(),
+                            op.getDefaultOperands())))
+      return failure();
+  }
+  indent();
+  os << "}\n";
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(arith::ConstantOp op) {
   std::string name = freshName();
   auto attr = op.getValue();
@@ -539,6 +631,8 @@ LogicalResult CEmitter::emitOp(func::FuncOp op) {
   // Reset per-function state.
   nextTempId = 0;
   valueNames.clear();
+  blockNames.clear();
+  nextBlockId = 0;
 
   auto funcType = op.getFunctionType();
 
@@ -571,8 +665,34 @@ LogicalResult CEmitter::emitOp(func::FuncOp op) {
 
   {
     IndentScope scope(*this);
-    if (failed(emitBlock(op.getBody().front())))
-      return failure();
+
+    // Pre-assign names to all blocks and declare block argument variables.
+    bool hasMultipleBlocks = op.getBody().getBlocks().size() > 1;
+    if (hasMultipleBlocks) {
+      for (Block &block : op.getBody()) {
+        if (&block == &op.getBody().front())
+          continue; // entry block args are function params
+        std::string label = getBlockName(&block);
+        for (auto arg : block.getArguments()) {
+          std::string argName = label + "_arg" + std::to_string(arg.getArgNumber());
+          indent();
+          if (failed(emitType(arg.getType())))
+            return op.emitError("unsupported block argument type");
+          os << " " << argName << ";\n";
+          setName(arg, argName);
+        }
+      }
+    }
+
+    // Emit all blocks.
+    for (Block &block : op.getBody()) {
+      if (&block != &op.getBody().front()) {
+        // Emit label (unindented relative to body).
+        os << getBlockName(&block) << ":;\n";
+      }
+      if (failed(emitBlock(block)))
+        return failure();
+    }
   }
 
   os << "}\n\n";
