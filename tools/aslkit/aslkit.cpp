@@ -153,6 +153,27 @@ int main(int argc, char **argv) {
       return 1;
     }
 
+    // Always run mem2reg to promote local variables to SSA.
+    {
+      mlir::PassManager pm(&mlirCtx);
+      pm.addPass(mlir::createMem2Reg());
+      if (mlir::failed(pm.run(module))) {
+        errs() << "error: mem2reg failed\n";
+        return 1;
+      }
+      // Verify all local ops were eliminated.
+      bool hasLocals = false;
+      module->walk([&](mlir::Operation *op) {
+        if (mlir::isa<aslkit::asl::AllocLocalOp, aslkit::asl::ReadLocalOp,
+                      aslkit::asl::WriteLocalOp>(op)) {
+          op->emitError("local variable was not promoted by mem2reg");
+          hasLocals = true;
+        }
+      });
+      if (hasLocals)
+        return 1;
+    }
+
     if (optimize) {
       mlir::PassManager pm(&mlirCtx);
       pm.addPass(mlir::createCanonicalizerPass());

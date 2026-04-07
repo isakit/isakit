@@ -17,5 +17,6 @@ add_mlir_dialect_library(ASLASL
   MLIRCallInterfaces
   MLIRControlFlowInterfaces
   MLIRInferTypeOpInterface
+  MLIRMemorySlotInterfaces
   MLIRSideEffectInterfaces
 )

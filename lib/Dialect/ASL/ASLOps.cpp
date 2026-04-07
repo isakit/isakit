@@ -14,6 +14,7 @@
 #include "mlir/Interfaces/FunctionImplementation.h"
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/PatternMatch.h"
+#include "mlir/Interfaces/MemorySlotInterfaces.h"
 #include "llvm/ADT/SmallString.h"
 
 using namespace mlir;
@@ -1561,5 +1562,103 @@ CallOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
                          << "' does not reference a valid function";
 
   return success();
+}
+
+//===----------------------------------------------------------------------===//
+// AllocLocalOp (PromotableAllocationOpInterface)
+//===----------------------------------------------------------------------===//
+
+SmallVector<MemorySlot> AllocLocalOp::getPromotableSlots() {
+  auto refTy = mlir::cast<RefType>(getResult().getType());
+  return {MemorySlot{getResult(), refTy.getElementType()}};
+}
+
+Value AllocLocalOp::getDefaultValue(const MemorySlot &slot,
+                                    OpBuilder &builder) {
+  return ArbitraryOp::create(builder, getLoc(), slot.elemType);
+}
+
+void AllocLocalOp::handleBlockArgument(const MemorySlot &slot,
+                                       BlockArgument argument,
+                                       OpBuilder &builder) {}
+
+std::optional<PromotableAllocationOpInterface>
+AllocLocalOp::handlePromotionComplete(const MemorySlot &slot,
+                                      Value defaultValue,
+                                      OpBuilder &builder) {
+  if (defaultValue && defaultValue.use_empty())
+    defaultValue.getDefiningOp()->erase();
+  erase();
+  return std::nullopt;
+}
+
+//===----------------------------------------------------------------------===//
+// ReadLocalOp (PromotableMemOpInterface)
+//===----------------------------------------------------------------------===//
+
+bool ReadLocalOp::loadsFrom(const MemorySlot &slot) {
+  return getRef() == slot.ptr;
+}
+
+bool ReadLocalOp::storesTo(const MemorySlot &slot) { return false; }
+
+Value ReadLocalOp::getStored(const MemorySlot &slot, OpBuilder &builder,
+                             Value reachingDef,
+                             const DataLayout &dataLayout) {
+  llvm_unreachable("getStored should not be called on ReadLocalOp");
+}
+
+bool ReadLocalOp::canUsesBeRemoved(
+    const MemorySlot &slot,
+    const SmallPtrSetImpl<OpOperand *> &blockingUses,
+    SmallVectorImpl<OpOperand *> &newBlockingUses,
+    const DataLayout &dataLayout) {
+  if (blockingUses.size() != 1)
+    return false;
+  Value blockingUse = (*blockingUses.begin())->get();
+  return blockingUse == slot.ptr && getRef() == slot.ptr;
+}
+
+DeletionKind ReadLocalOp::removeBlockingUses(
+    const MemorySlot &slot,
+    const SmallPtrSetImpl<OpOperand *> &blockingUses, OpBuilder &builder,
+    Value reachingDefinition, const DataLayout &dataLayout) {
+  getResult().replaceAllUsesWith(reachingDefinition);
+  return DeletionKind::Delete;
+}
+
+//===----------------------------------------------------------------------===//
+// WriteLocalOp (PromotableMemOpInterface)
+//===----------------------------------------------------------------------===//
+
+bool WriteLocalOp::loadsFrom(const MemorySlot &slot) { return false; }
+
+bool WriteLocalOp::storesTo(const MemorySlot &slot) {
+  return getRef() == slot.ptr;
+}
+
+Value WriteLocalOp::getStored(const MemorySlot &slot, OpBuilder &builder,
+                              Value reachingDef,
+                              const DataLayout &dataLayout) {
+  return getValue();
+}
+
+bool WriteLocalOp::canUsesBeRemoved(
+    const MemorySlot &slot,
+    const SmallPtrSetImpl<OpOperand *> &blockingUses,
+    SmallVectorImpl<OpOperand *> &newBlockingUses,
+    const DataLayout &dataLayout) {
+  if (blockingUses.size() != 1)
+    return false;
+  Value blockingUse = (*blockingUses.begin())->get();
+  return blockingUse == slot.ptr && getRef() == slot.ptr &&
+         getValue() != slot.ptr;
+}
+
+DeletionKind WriteLocalOp::removeBlockingUses(
+    const MemorySlot &slot,
+    const SmallPtrSetImpl<OpOperand *> &blockingUses, OpBuilder &builder,
+    Value reachingDefinition, const DataLayout &dataLayout) {
+  return DeletionKind::Delete;
 }
 

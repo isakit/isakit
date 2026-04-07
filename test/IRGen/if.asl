@@ -12,13 +12,11 @@ begin
   return x;
 end;
 
-// If/else that mutates a variable -- uses local read/write.
+// If that mutates a variable -- mem2reg promotes to block arguments.
 // CHECK-LABEL: asl.func @MutateVar
-// CHECK:   asl.local : !asl.ref
-// CHECK:   asl.local.write
+// CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
-// CHECK:   asl.local.write
-// CHECK:   asl.local.read
+// CHECK:   cf.br ^{{.*}}(%arg2
 // CHECK:   asl.return
 func MutateVar(c : boolean, a : bits(32), b : bits(32)) => bits(32)
 begin
@@ -31,11 +29,10 @@ end;
 
 // If/else with explicit else branch, both sides mutate.
 // CHECK-LABEL: asl.func @BothMutate
-// CHECK:   asl.local : !asl.ref
+// CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
-// CHECK:   asl.local.write
-// CHECK:   asl.local.write
-// CHECK:   asl.local.read
+// CHECK:   cf.br ^{{.*}}(%arg1
+// CHECK:   cf.br ^{{.*}}(%arg2
 // CHECK:   asl.return
 func BothMutate(c : boolean, a : bits(32), b : bits(32)) => bits(32)
 begin
@@ -48,9 +45,9 @@ begin
   return x;
 end;
 
-// Nested if -- inner if mutates via local write.
+// Nested if -- inner if mutates via block arguments after mem2reg.
 // CHECK-LABEL: asl.func @NestedIf
-// CHECK:   asl.local : !asl.ref
+// CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
 // CHECK:     cf.cond_br
 func NestedIf(c1 : boolean, c2 : boolean, a : bits(32), b : bits(32)) => bits(32)

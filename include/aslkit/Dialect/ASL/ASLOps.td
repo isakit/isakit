@@ -16,6 +16,7 @@ include "mlir/Interfaces/CallInterfaces.td"
 include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/IR/SymbolInterfaces.td"
 include "mlir/IR/RegionKindInterface.td"
+include "mlir/Interfaces/MemorySlotInterfaces.td"
 
 //===----------------------------------------------------------------------===//
 // Base classes for common operation patterns
@@ -874,7 +875,9 @@ def ASL_WriteGlobalOp : ASLOp<"write_global", [MemoryEffects<[MemWrite]>]> {
 // Local variables (3 ops)
 //===----------------------------------------------------------------------===//
 
-def ASL_AllocLocalOp : ASLOp<"local", []> {
+def ASL_AllocLocalOp : ASLOp<"local", [
+    DeclareOpInterfaceMethods<PromotableAllocationOpInterface>
+]> {
   let summary = "Allocate a mutable local variable slot";
   let description = [{
     Allocates a mutable local variable. Returns a reference that can be
@@ -885,14 +888,18 @@ def ASL_AllocLocalOp : ASLOp<"local", []> {
   let assemblyFormat = "attr-dict `:` type($result)";
 }
 
-def ASL_ReadLocalOp : ASLOp<"local.read", [MemoryEffects<[MemRead]>]> {
+def ASL_ReadLocalOp : ASLOp<"local.read", [
+    DeclareOpInterfaceMethods<PromotableMemOpInterface>
+]> {
   let summary = "Read from a local variable slot";
   let arguments = (ins ASL_AnyRef:$ref);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$ref attr-dict `:` type($ref) `->` type($result)";
 }
 
-def ASL_WriteLocalOp : ASLOp<"local.write", [MemoryEffects<[MemWrite]>]> {
+def ASL_WriteLocalOp : ASLOp<"local.write", [
+    DeclareOpInterfaceMethods<PromotableMemOpInterface>
+]> {
   let summary = "Write to a local variable slot";
   let arguments = (ins ASL_AnyRef:$ref, AnyType:$value);
   let assemblyFormat = "$ref `,` $value attr-dict `:` type($ref) `,` type($value)";
