@@ -13,6 +13,7 @@
 #include "mlir/Pass/Pass.h"
 #include "mlir/Support/LogicalResult.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -56,6 +57,8 @@ public:
   LogicalResult emitOp(EqBitsOp op);
   LogicalResult emitOp(SliceWidthOp op);
   LogicalResult emitOp(ConcatOp op);
+  LogicalResult emitOp(ArrayGetOp op);
+  LogicalResult emitOp(ArraySetOp op);
   LogicalResult emitOp(FuncOp op);
   LogicalResult emitOp(ReturnOp op);
 
@@ -77,6 +80,9 @@ private:
   /// Map from SSA values to their C variable names.
   llvm::DenseMap<Value, std::string> valueNames;
 
+  /// Set of array types we've emitted typedefs for.
+  llvm::StringSet<> declaredArrayTypes;
+
   /// Generate a fresh temporary name.
   std::string freshName() { return "v" + std::to_string(nextTempId++); }
 
@@ -85,6 +91,12 @@ private:
 
   /// Assign a specific name to an SSA value.
   void setName(Value val, const std::string &name);
+
+  /// Get the C typedef name for an array type, e.g. "asl_array_31_uint64_t".
+  std::string getArrayTypeName(ArrayType type);
+
+  /// Emit a typedef for an array type if not already emitted.
+  LogicalResult emitArrayTypedef(ArrayType type);
 
   /// Emit current indentation.
   void indent();
@@ -116,6 +128,33 @@ void CEmitter::setName(Value val, const std::string &name) {
   valueNames[val] = name;
 }
 
+std::string CEmitter::getArrayTypeName(ArrayType type) {
+  std::string elemName;
+  llvm::raw_string_ostream elemOs(elemName);
+  // Build a name like "asl_array_31_uint64" from the element type.
+  if (isa<BitsType>(type.getElementType()))
+    elemOs << "uint64";
+  else if (isa<IntType>(type.getElementType()))
+    elemOs << "int64";
+  else if (auto intTy = dyn_cast<IntegerType>(type.getElementType());
+           intTy && intTy.getWidth() == 1)
+    elemOs << "bool";
+  else
+    elemOs << "unsupported";
+  return "asl_array_" + std::to_string(type.getSize()) + "_" + elemName + "_t";
+}
+
+LogicalResult CEmitter::emitArrayTypedef(ArrayType type) {
+  std::string typeName = getArrayTypeName(type);
+  if (!declaredArrayTypes.insert(typeName).second)
+    return success();
+  os << "typedef struct { ";
+  if (failed(emitType(type.getElementType())))
+    return failure();
+  os << " data[" << type.getSize() << "]; } " << typeName << ";\n";
+  return success();
+}
+
 void CEmitter::indent() {
   for (unsigned i = 0; i < indentLevel; ++i)
     os << "  ";
@@ -128,7 +167,8 @@ void CEmitter::indent() {
 LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
-            EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, FuncOp, ReturnOp>(
+            EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, ArrayGetOp,
+            ArraySetOp, FuncOp, ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
         return op->emitError("unsupported op for C emission: ")
@@ -220,6 +260,39 @@ LogicalResult CEmitter::emitOp(SliceWidthOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(ArrayGetOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported array element type");
+  os << " " << name << " = " << getName(op.getArray()) << ".data["
+     << getName(op.getIndex()) << "];\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(ArraySetOp op) {
+  // If the input array has only one use (this op), we can mutate in place.
+  if (op.getArray().hasOneUse()) {
+    indent();
+    os << getName(op.getArray()) << ".data[" << getName(op.getIndex()) << "] = "
+       << getName(op.getValue()) << ";\n";
+    setName(op.getResult(), getName(op.getArray()));
+  } else {
+    // Copy, then mutate.
+    std::string name = freshName();
+    indent();
+    if (failed(emitType(op.getResult().getType())))
+      return op.emitError("unsupported array type");
+    os << " " << name << " = " << getName(op.getArray()) << ";\n";
+    indent();
+    os << name << ".data[" << getName(op.getIndex()) << "] = "
+       << getName(op.getValue()) << ";\n";
+    setName(op.getResult(), name);
+  }
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(ConcatOp op) {
   unsigned hiWidth = cast<BitsType>(op.getHi().getType()).getWidth();
   unsigned loWidth = cast<BitsType>(op.getLo().getType()).getWidth();
@@ -245,6 +318,10 @@ LogicalResult CEmitter::emitType(Type type) {
         if (t.getWidth() > 64)
           return failure();
         os << "uint64_t";
+        return success();
+      })
+      .Case<ArrayType>([&](ArrayType t) {
+        os << getArrayTypeName(t);
         return success();
       })
       .Case<IntegerType>([&](IntegerType t) {
@@ -337,7 +414,29 @@ LogicalResult CEmitter::emitOp(ReturnOp op) {
 //===----------------------------------------------------------------------===//
 
 LogicalResult CEmitter::emitHeader(ModuleOp module) {
-  // TODO: emit #pragma once, #include "aslrt.h", type decls, prototypes.
+  os << "#pragma once\n";
+  os << "#include \"aslrt.h\"\n\n";
+
+  // Discover and emit array typedefs.
+  LogicalResult result = success();
+  module.walk([&](Operation *op) {
+    if (failed(result))
+      return;
+    for (Type type : op->getResultTypes()) {
+      if (auto arrType = dyn_cast<ArrayType>(type))
+        if (failed(emitArrayTypedef(arrType)))
+          result = failure();
+    }
+    for (Type type : op->getOperandTypes()) {
+      if (auto arrType = dyn_cast<ArrayType>(type))
+        if (failed(emitArrayTypedef(arrType)))
+          result = failure();
+    }
+  });
+  if (failed(result))
+    return failure();
+  os << "\n";
+
   return success();
 }
 

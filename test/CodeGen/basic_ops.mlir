@@ -77,3 +77,19 @@ asl.func @test_concat(%a : !asl.bits<16>, %b : !asl.bits<16>) -> !asl.bits<32> {
   %0 = asl.concat %a, %b : !asl.bits<16>, !asl.bits<16> -> !asl.bits<32>
   asl.return %0 : !asl.bits<32>
 }
+
+// CHECK-LABEL: uint64_t test_array_get(asl_array_31_uint64_t arg0, int64_t arg1)
+// CHECK:   uint64_t v0 = arg0.data[arg1];
+// CHECK:   return v0;
+asl.func @test_array_get(%arr : !asl.array<31, !asl.bits<32>>, %i : !asl.int) -> !asl.bits<32> {
+  %0 = asl.array_get %arr, %i : !asl.array<31, !asl.bits<32>>, !asl.int -> !asl.bits<32>
+  asl.return %0 : !asl.bits<32>
+}
+
+// CHECK-LABEL: asl_array_31_uint64_t test_array_set(asl_array_31_uint64_t arg0, int64_t arg1, uint64_t arg2)
+// CHECK:   arg0.data[arg1] = arg2;
+// CHECK:   return arg0;
+asl.func @test_array_set(%arr : !asl.array<31, !asl.bits<32>>, %i : !asl.int, %v : !asl.bits<32>) -> !asl.array<31, !asl.bits<32>> {
+  %0 = asl.array_set %arr, %i, %v : !asl.array<31, !asl.bits<32>>, !asl.int, !asl.bits<32> -> !asl.array<31, !asl.bits<32>>
+  asl.return %0 : !asl.array<31, !asl.bits<32>>
+}
