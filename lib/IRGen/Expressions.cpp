@@ -13,6 +13,12 @@ using namespace aslkit;
 using namespace aslkit::ast;
 using namespace mlir;
 
+Value Context::makeIntConst(int64_t val) {
+  auto intTy = IntegerType::get(mlirCtx, 64);
+  auto attr = IntegerAttr::get(intTy, APInt(64, val, /*isSigned=*/true));
+  return asl::IntConstantOp::create(builder, unknownLoc, attr).getResult();
+}
+
 Value Context::convertLiteral(const Literal &lit, Location loc) {
   if (const auto *i = std::get_if<LitInt>(&lit)) {
     APInt val;
@@ -800,7 +806,156 @@ Value Context::convertExpr(const Expr &expr) {
   if (const auto *atc = std::get_if<EATC>(&expr.desc))
     return convertExpr(*atc->expr);
 
-  // TODO: EGetField, ERecord, ETuple
+  if (const auto *getField = std::get_if<EGetField>(&expr.desc)) {
+    auto record = convertExpr(*getField->expr);
+    if (!record)
+      return {};
+    auto recTy = mlir::dyn_cast<asl::RecordType>(record.getType());
+    if (!recTy) {
+      emitError(loc) << "field access on non-record type";
+      return {};
+    }
+    // Find the field type.
+    for (const auto &fi : recTy.getFields()) {
+      if (fi.name.getValue() == getField->field)
+        return asl::GetFieldOp::create(builder, loc, fi.type, getField->field,
+                                       record)
+            .getResult();
+    }
+    emitError(loc) << "unknown field '" << getField->field << "' in record '"
+                   << recTy.getName() << "'";
+    return {};
+  }
+
+  if (const auto *rec = std::get_if<ERecord>(&expr.desc)) {
+    auto ty = convertType(*rec->ty, currentParams);
+    if (!ty)
+      return {};
+    auto recTy = mlir::dyn_cast<asl::RecordType>(ty);
+    if (!recTy) {
+      emitError(loc) << "ERecord type is not a record";
+      return {};
+    }
+    // Build field values in the order defined by the record type.
+    SmallVector<Value> fieldVals;
+    for (const auto &fi : recTy.getFields()) {
+      Value val;
+      for (const auto &[name, expr] : rec->fields) {
+        if (name == fi.name.getValue()) {
+          val = convertExpr(*expr);
+          break;
+        }
+      }
+      if (!val) {
+        emitError(loc) << "missing field '" << fi.name.getValue()
+                       << "' in record constructor";
+        return {};
+      }
+      fieldVals.push_back(val);
+    }
+    return asl::RecordCreateOp::create(builder, loc, recTy, recTy.getName(),
+                                       fieldVals)
+        .getResult();
+  }
+
+  if (const auto *getFields = std::get_if<EGetCollectionFields>(&expr.desc)) {
+    // Collection fields are syntactic sugar: read the global, extract fields.
+    auto it = globalTypes.find(getFields->name);
+    if (it == globalTypes.end()) {
+      emitError(loc) << "unknown collection '" << getFields->name << "'";
+      return {};
+    }
+    auto recTy = mlir::dyn_cast<asl::RecordType>(it->second);
+    if (!recTy) {
+      emitError(loc) << "collection '" << getFields->name
+                     << "' is not a record type";
+      return {};
+    }
+    auto record =
+        asl::ReadGlobalOp::create(builder, loc, recTy, getFields->name)
+            .getResult();
+    if (getFields->fields.size() == 1) {
+      for (const auto &fi : recTy.getFields()) {
+        if (fi.name.getValue() == getFields->fields[0])
+          return asl::GetFieldOp::create(builder, loc, fi.type,
+                                         getFields->fields[0], record)
+              .getResult();
+      }
+      emitError(loc) << "unknown field '" << getFields->fields[0] << "'";
+      return {};
+    }
+    // Multi-field access on a collection: concatenate bits fields.
+    SmallVector<Value> parts;
+    for (const auto &fname : getFields->fields) {
+      mlir::Type fieldTy;
+      for (const auto &fi : recTy.getFields()) {
+        if (fi.name.getValue() == fname) {
+          fieldTy = fi.type;
+          break;
+        }
+      }
+      if (!fieldTy) {
+        emitError(loc) << "unknown field '" << fname << "'";
+        return {};
+      }
+      parts.push_back(
+          asl::GetFieldOp::create(builder, loc, fieldTy, fname, record)
+              .getResult());
+    }
+    // Concatenate parts left-to-right (first field is MSB).
+    Value result = parts[0];
+    for (size_t i = 1; i < parts.size(); i++) {
+      auto lhsTy = mlir::cast<asl::BitsType>(result.getType());
+      auto rhsTy = mlir::cast<asl::BitsType>(parts[i].getType());
+      auto catTy =
+          asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      result =
+          asl::ConcatOp::create(builder, loc, catTy, result, parts[i])
+              .getResult();
+    }
+    return result;
+  }
+
+  if (const auto *getFields = std::get_if<EGetFields>(&expr.desc)) {
+    auto record = convertExpr(*getFields->expr);
+    if (!record)
+      return {};
+    auto recTy = mlir::dyn_cast<asl::RecordType>(record.getType());
+    if (!recTy) {
+      emitError(loc) << "multi-field access on non-record type";
+      return {};
+    }
+    SmallVector<Value> parts;
+    for (const auto &fname : getFields->fields) {
+      mlir::Type fieldTy;
+      for (const auto &fi : recTy.getFields()) {
+        if (fi.name.getValue() == fname) {
+          fieldTy = fi.type;
+          break;
+        }
+      }
+      if (!fieldTy) {
+        emitError(loc) << "unknown field '" << fname << "'";
+        return {};
+      }
+      parts.push_back(
+          asl::GetFieldOp::create(builder, loc, fieldTy, fname, record)
+              .getResult());
+    }
+    Value result = parts[0];
+    for (size_t i = 1; i < parts.size(); i++) {
+      auto lhsTy = mlir::cast<asl::BitsType>(result.getType());
+      auto rhsTy = mlir::cast<asl::BitsType>(parts[i].getType());
+      auto catTy =
+          asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      result =
+          asl::ConcatOp::create(builder, loc, catTy, result, parts[i])
+              .getResult();
+    }
+    return result;
+  }
+
+  // TODO: ETuple, EGetItem
   emitError(loc) << "unsupported expression";
   return {};
 }

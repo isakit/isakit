@@ -121,6 +121,9 @@ struct Context {
   /// parameterized calls.
   mlir::Value convertCall(const ast::Call &call, mlir::Location loc);
 
+  /// Emit an !asl.int constant.
+  mlir::Value makeIntConst(int64_t val);
+
   /// Convert an ASL literal to an MLIR Value.
   mlir::Value convertLiteral(const ast::Literal &lit, mlir::Location loc);
 

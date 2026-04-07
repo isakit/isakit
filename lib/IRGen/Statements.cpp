@@ -311,8 +311,68 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
     return convertAssign(*setSlice->lexpr, newVal);
   }
 
-  // TODO: LESetField, LESetEnumArray,
-  //       LESetCollectionFields, LEDestructuring
+  if (const auto *setField = std::get_if<LESetField>(&lexpr.desc)) {
+    // Read-modify-write: read current record, set field, write back.
+    auto curVal = convertLExprToValue(*setField->lexpr);
+    if (!curVal)
+      return failure();
+    auto newVal =
+        asl::SetFieldOp::create(builder, loc, setField->field, curVal, rhs)
+            .getResult();
+    return convertAssign(*setField->lexpr, newVal);
+  }
+
+  if (const auto *setCol = std::get_if<LESetCollectionFields>(&lexpr.desc)) {
+    // Collection field assignment: read global, set fields, write back.
+    auto it = globalTypes.find(setCol->name);
+    if (it == globalTypes.end()) {
+      emitError(loc) << "unknown collection '" << setCol->name << "'";
+      return failure();
+    }
+    auto recTy = mlir::dyn_cast<asl::RecordType>(it->second);
+    if (!recTy) {
+      emitError(loc) << "collection '" << setCol->name
+                     << "' is not a record type";
+      return failure();
+    }
+    Value record =
+        asl::ReadGlobalOp::create(builder, loc, recTy, setCol->name)
+            .getResult();
+    if (setCol->fields.size() == 1) {
+      record =
+          asl::SetFieldOp::create(builder, loc, setCol->fields[0], record, rhs)
+              .getResult();
+    } else {
+      // Multi-field assignment: split rhs bits across fields.
+      // Fields are listed MSB-first; extract from LSB upward.
+      unsigned offset = 0;
+      for (int i = setCol->fields.size() - 1; i >= 0; i--) {
+        mlir::Type fieldTy;
+        for (const auto &fi : recTy.getFields()) {
+          if (fi.name.getValue() == setCol->fields[i]) {
+            fieldTy = fi.type;
+            break;
+          }
+        }
+        auto bitsTy = mlir::cast<asl::BitsType>(fieldTy);
+        unsigned w = bitsTy.getWidth();
+        auto lo = makeIntConst(offset);
+        auto width = makeIntConst(w);
+        auto part =
+            asl::SliceWidthOp::create(builder, loc, bitsTy, rhs, lo, width)
+                .getResult();
+        record =
+            asl::SetFieldOp::create(builder, loc, setCol->fields[i], record,
+                                    part)
+                .getResult();
+        offset += w;
+      }
+    }
+    asl::WriteGlobalOp::create(builder, loc, setCol->name, record);
+    return success();
+  }
+
+  // TODO: LESetEnumArray, LESetFields, LEDestructuring
   emitError(loc) << "unsupported l-expression";
   return failure();
 }
