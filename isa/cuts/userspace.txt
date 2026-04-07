@@ -1,0 +1,104 @@
+# Userspace AArch64 instruction cut.
+# One instruction file per line (relative to extracted/instructions/).
+
+# --- Data processing (immediate) ---
+ADD_addsub_imm.asl
+ADDS_addsub_imm.asl
+SUB_addsub_imm.asl
+SUBS_addsub_imm.asl
+AND_log_imm.asl
+ANDS_log_imm.asl
+ORR_log_imm.asl
+EOR_log_imm.asl
+MOVZ.asl
+MOVK.asl
+MOVN.asl
+ADR.asl
+ADRP.asl
+BFM.asl
+SBFM.asl
+UBFM.asl
+EXTR.asl
+
+# --- Data processing (register) ---
+ADD_addsub_shift.asl
+ADDS_addsub_shift.asl
+SUB_addsub_shift.asl
+SUBS_addsub_shift.asl
+ADD_addsub_ext.asl
+ADDS_addsub_ext.asl
+SUB_addsub_ext.asl
+SUBS_addsub_ext.asl
+AND_log_shift.asl
+ANDS_log_shift.asl
+ORR_log_shift.asl
+EOR_log_shift.asl
+LSLV.asl
+LSRV.asl
+ASRV.asl
+CSEL.asl
+CSINC.asl
+CSINV.asl
+CSNEG.asl
+CCMP_imm.asl
+CCMP_reg.asl
+CCMN_imm.asl
+CCMN_reg.asl
+CLZ_int.asl
+RBIT_int.asl
+REV.asl
+REV16_int.asl
+REV32_int.asl
+
+# --- Multiply/divide ---
+MADD.asl
+MSUB.asl
+SMADDL.asl
+SMSUBL.asl
+SMULH.asl
+UMADDL.asl
+UMSUBL.asl
+UMULH.asl
+SDIV.asl
+UDIV.asl
+
+# --- Loads ---
+LDR_imm_gen.asl
+LDR_reg_gen.asl
+LDR_lit_gen.asl
+LDRB_imm.asl
+LDRB_reg.asl
+LDRH_imm.asl
+LDRH_reg.asl
+LDRSB_imm.asl
+LDRSB_reg.asl
+LDRSH_imm.asl
+LDRSH_reg.asl
+LDRSW_imm.asl
+LDRSW_reg.asl
+LDRSW_lit.asl
+LDP_gen.asl
+LDPSW.asl
+
+# --- Stores ---
+STR_imm_gen.asl
+STR_reg_gen.asl
+STRB_imm.asl
+STRB_reg.asl
+STRH_imm.asl
+STRH_reg.asl
+STP_gen.asl
+
+# --- Branches ---
+B_uncond.asl
+B_cond.asl
+BL.asl
+BLR.asl
+BR.asl
+RET.asl
+CBZ.asl
+CBNZ.asl
+
+# --- System ---
+SVC.asl
+NOP.asl

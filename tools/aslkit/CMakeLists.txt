@@ -5,6 +5,7 @@ set(LLVM_LINK_COMPONENTS
 
 add_llvm_executable(aslkit
   aslkit.cpp
+  ASTStats.cpp
 )
 
 target_link_libraries(aslkit PRIVATE

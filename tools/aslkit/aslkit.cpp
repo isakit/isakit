@@ -1,3 +1,4 @@
+#include "ASTStats.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -32,6 +33,9 @@ static cl::opt<bool> semaOnly("sema", cl::desc("Type-check ASL files"),
 static cl::opt<bool> noTypeCheck("no-type-check",
                                  cl::desc("Skip type-checking"),
                                  cl::init(false));
+static cl::opt<bool> dumpASTStats("dump-ast-stats",
+                                  cl::desc("Dump AST construct usage statistics"),
+                                  cl::init(false));
 static cl::opt<bool> emitASLIR("emit-aslir",
                                cl::desc("Emit ASL MLIR dialect output"),
                                cl::init(false));
@@ -159,6 +163,13 @@ int main(int argc, char **argv) {
   }
 
   auto &ast = *astOrErr;
+
+  if (dumpASTStats) {
+    aslkit::ASTStats stats;
+    stats.walk(ast);
+    stats.print(outs());
+    return 0;
+  }
 
   // Buffer output so that -o only produces a file on success.
   std::string outputBuf;
