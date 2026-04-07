@@ -6,33 +6,10 @@
 
 #include "IRGenInternals.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
-#include "llvm/ADT/StringSet.h"
 
 using namespace aslkit;
 using namespace aslkit::ast;
 using namespace mlir;
-
-/// Collect all variable names assigned (not declared) in a statement subtree.
-static void collectModifiedVars(const Stmt &stmt, llvm::StringSet<> &modified) {
-  if (const auto *seq = std::get_if<SSeq>(&stmt.desc)) {
-    collectModifiedVars(*seq->s1, modified);
-    collectModifiedVars(*seq->s2, modified);
-  } else if (const auto *assign = std::get_if<SAssign>(&stmt.desc)) {
-    if (const auto *var = std::get_if<LEVar>(&assign->lexpr->desc))
-      modified.insert(var->name);
-  } else if (const auto *cond = std::get_if<SCond>(&stmt.desc)) {
-    collectModifiedVars(*cond->thenS, modified);
-    collectModifiedVars(*cond->elseS, modified);
-  } else if (const auto *forS = std::get_if<SFor>(&stmt.desc)) {
-    collectModifiedVars(*forS->body, modified);
-  } else if (const auto *whileS = std::get_if<SWhile>(&stmt.desc)) {
-    collectModifiedVars(*whileS->body, modified);
-  } else if (const auto *repeatS = std::get_if<SRepeat>(&stmt.desc)) {
-    collectModifiedVars(*repeatS->body, modified);
-  } else if (const auto *tryS = std::get_if<STry>(&stmt.desc)) {
-    collectModifiedVars(*tryS->body, modified);
-  }
-}
 
 LogicalResult Context::convertStmt(const Stmt &stmt) {
   Location loc = this->loc(stmt.posStart);

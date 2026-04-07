@@ -20,9 +20,9 @@ representations.
    is lowered to unstructured CF (`cf.cond_br` / `cf.br`) so that early
    returns work naturally without restructuring. Expression-level control
    flow (conditional expressions, short-circuit booleans) uses structured
-   `asl.if` with `asl.yield`. Structured loop ops (`asl.for`, `asl.while`)
-   exist in the dialect for use after optimization passes raise from
-   unstructured CF.
+   `scf.if` with `scf.yield`. The built-in `lift-cf-to-scf` pass can
+   raise unstructured loops to `scf.while` / `scf.for` when needed
+   for loop optimization passes.
 
 3. **Local variables via alloc/read/write, SSA via mem2reg.** Mutable
    local variables are represented as `asl.local` / `asl.local.read` /
@@ -386,8 +386,8 @@ Mutable variables are handled through `asl.local` read/write ops rather
 than iter_args/yields.
 
 Expression-level control flow (conditional expressions, short-circuit
-booleans) uses structured `asl.if` with `asl.yield`, since these always
-produce values and never contain early returns.
+booleans) uses `scf.if` with `scf.yield` from the SCF dialect, since
+these always produce values and never contain early returns.
 
 #### If (statement)
 
@@ -411,14 +411,14 @@ through `asl.local.read`, with no need for iter_args or yield.
 
 ```mlir
 // ASL: if x > y then x else y
-%r = asl.if %cond -> (!asl.int) {
-  asl.yield %x : !asl.int
+%r = scf.if %cond -> (!asl.int) {
+  scf.yield %x : !asl.int
 } else {
-  asl.yield %y : !asl.int
+  scf.yield %y : !asl.int
 }
 ```
 
-`asl.if` is used for conditional expressions and short-circuit boolean
+`scf.if` is used for conditional expressions and short-circuit boolean
 desugaring, where a value must be produced.
 
 #### Case
@@ -471,65 +471,29 @@ asl.when [0, 1] {
 
 The `IN` operator (`expr IN {patterns}`) is desugared during IRGen to
 a combination of equality tests, mask-and-compare, and range checks
-chained with `asl.if`, since it is a boolean expression rather than a
-control flow construct.
+chained with `scf.if`.
 
-#### For
+#### Loops
 
-```mlir
-%result = asl.for %i = %lo to %hi iter_args(%acc = %init) -> !asl.bits<32> {
-  // %i : !asl.int is the induction variable (immutable)
-  %new_acc = ...
-  asl.yield %new_acc : !asl.bits<32>
-}
-```
-
-`asl.for` supports both upward (default) and downward iteration via an
-attribute:
+Loops (`for`, `while`, `repeat`) are lowered to unstructured CF:
 
 ```mlir
-asl.for %i = %hi downto %lo { ... }
+// ASL: for i = 0 to n do sum = sum + i; end;
+  cf.br ^header(%lb, %init)
+^header(%i, %sum):
+  %cond = asl.le_int %i, %n
+  cf.cond_br %cond, ^body, ^exit
+^body:
+  %new_sum = asl.add_int %sum, %i
+  %next = asl.add_int %i, %c1
+  cf.br ^header(%next, %new_sum)
+^exit:
+  // %sum is available as the last value passed to ^header
 ```
 
-`iter_args` carries loop-carried state, following the `scf.for` convention.
-ASL `for` loops always have statically-bounded trip counts (the bounds are
-integers), which is critical for the loop unrolling pass.
-
-The index variable is immutable (let-bound in the spec -- assigning to it
-is a type error). Bounds are evaluated once and must be side-effect-free
-(enforced by the typechecker).
-
-An optional `looplimit` attribute caps the number of iterations:
-
-```mlir
-asl.for %i = %lo to %hi looplimit %limit { ... }
-```
-
-Exceeding the limit is a dynamic error.
-
-#### While / Repeat
-
-```mlir
-%result = asl.while iter_args(%acc = %init) -> !asl.bits<32>
-    looplimit %limit {
-  // condition region -- evaluated each iteration
-  %cond = ...
-  asl.condition %cond iter_args(%acc)
-} do {
-  // body region
-  %new_acc = ...
-  asl.yield %new_acc : !asl.bits<32>
-}
-
-asl.repeat looplimit %limit {
-  // body
-} until %cond
-```
-
-All loop ops carry an optional `looplimit` -- an integer expression
-evaluated once before the loop begins (must be side-effect-free). The
-limit is decremented each iteration; reaching zero is a dynamic error.
-Nearly all loops in the AArch64 spec carry looplimits.
+After mem2reg, mutable loop-carried state becomes block arguments on the
+header block. The built-in `lift-cf-to-scf` pass can raise these back to
+`scf.while` / `scf.for` for loop optimization passes if needed.
 
 ### Early Return
 
@@ -732,12 +696,12 @@ behavior is equivalent to `asl.unreachable`.
 
 Boolean values use `i1`. ASL's `&&`, `||`, and `==>` operators are
 short-circuiting: `FALSE && fail()` does not evaluate `fail()`. IRGen
-desugars these to `asl.if` following the spec's semantics:
+desugars these to `scf.if` following the spec's semantics:
 
 ```
-a && b   -->  asl.if a { yield b } else { yield FALSE }
-a || b   -->  asl.if a { yield TRUE } else { yield b }
-a ==> b  -->  asl.if a { yield b } else { yield TRUE }
+a && b   -->  scf.if a { yield b } else { yield FALSE }
+a || b   -->  scf.if a { yield TRUE } else { yield b }
+a ==> b  -->  scf.if a { yield b } else { yield TRUE }
 ```
 
 Boolean NOT uses:
@@ -765,14 +729,14 @@ in the IR:
   getter/setter function names.
 - **Named types**: Erased, replaced with underlying types.
 - **Collection types**: Represented as `!asl.record`.
-- **Boolean short-circuit** (`&&`, `||`, `==>`): Lowered to `asl.if`.
-- **`IN` operator**: Lowered to comparison chains with `asl.if`.
+- **Boolean short-circuit** (`&&`, `||`, `==>`): Lowered to `scf.if`.
+- **`IN` operator**: Lowered to comparison chains with `scf.if`.
 - **Discard patterns** (`- = expr`): Expression is evaluated; result
   is unused in SSA.
 - **Bitvector negation** (`-x` on bitvectors): Lowered to
   `asl.sub_bits(Zeros, x)`.
 - **`if` statements**: Lowered to `cf.cond_br` / `cf.br`. Only
-  conditional expressions use structured `asl.if`.
+  conditional expressions use `scf.if`.
 - **Uninitialized `var` declarations**: The typechecker rewrites
   `var x: bits(32);` to `var x: bits(32) = Zeros(32);` using
   `base_value`. IRGen emits a deterministic constant initializer
@@ -864,8 +828,9 @@ Combines inlining + constant folding + DCE. Given a set of known constants
 
 ### Loop Unrolling
 
-Unroll `asl.for` loops with constant bounds. Required for SMT and Lean
-backends, which cannot represent loops.
+Unroll loops with constant bounds (after raising to `scf.for` via
+`lift-cf-to-scf`). Required for SMT and Lean backends, which cannot
+represent loops.
 
 ### Integer Range Analysis
 
@@ -904,9 +869,9 @@ Lower the ASL dialect to C code linking against `aslrt.h`:
 | `asl.cvt_int_real`       | `mpq_set_si()` or `(double)x`         |
 | `asl.round_down`         | `mpq_floor()` or `floor()`            |
 | `asl.round_up`           | `mpq_ceil()` or `ceil()`              |
-| `asl.if`                 | `if (...) { ... } else { ... }`       |
+| `cf.cond_br`/`scf.if`    | `if (...) { ... } else { ... }`       |
 | `asl.case`               | `switch (...) { case ...: ... }`      |
-| `asl.for`                | `for (int64_t i = ...; ...; i++) { }` |
+| `cf.br`/`cf.cond_br`     | `for`/`while` loops                   |
 | `asl.read_reg "X"`       | `aslrt_X(s, ...)`                    |
 | `asl.write_reg "X"`      | `aslrt_X_set(s, ...)`               |
 
@@ -924,7 +889,7 @@ unrolled.
 | `asl.concat`             | `concat`                               |
 | `asl.zero_extend`        | `((_ zero_extend k) x)`               |
 | `asl.cvt_bits_uint`      | `bv2nat` or `bv2int`                   |
-| `asl.if`                 | `ite`                                  |
+| `scf.if`                 | `ite`                                  |
 | `asl.eq_bits`            | `(= x y)`                             |
 | State ops                | Uninterpreted functions or array theory |
 
@@ -939,7 +904,7 @@ Lower to Lean 4 `BitVec` terms.
 | `asl.add_bits`           | `BitVec.add`                           |
 | `asl.slice`              | `BitVec.extractLsb`                    |
 | `asl.zero_extend`        | `BitVec.zeroExtend`                    |
-| `asl.if`                 | `if ... then ... else ...`             |
+| `scf.if`                 | `if ... then ... else ...`             |
 
 ### To ASL (round-trip)
 
@@ -982,10 +947,10 @@ asl.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
   %is_zero = asl.eq_bits %result, %zeros32 : !asl.bits<32> -> i1
   %bv1 = asl.constant 1 : !asl.bits<1>
   %bv0 = asl.constant 0 : !asl.bits<1>
-  %z_flag = asl.if %is_zero -> !asl.bits<1> {
-    asl.yield %bv1 : !asl.bits<1>
+  %z_flag = scf.if %is_zero -> !asl.bits<1> {
+    scf.yield %bv1 : !asl.bits<1>
   } else {
-    asl.yield %bv0 : !asl.bits<1>
+    scf.yield %bv0 : !asl.bits<1>
   }
 
   %nzcv_nz = asl.concat %n_flag, %z_flag

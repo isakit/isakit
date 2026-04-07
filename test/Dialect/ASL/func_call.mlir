@@ -18,10 +18,10 @@ asl.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
   %is_zero = asl.eq_bits %result, %zeros32 : !asl.bits<32>
   %bv1 = asl.const.bits 1 : !asl.bits<1>
   %bv0 = asl.const.bits 0 : !asl.bits<1>
-  %z_flag = asl.if %is_zero -> (!asl.bits<1>) {
-    asl.yield %bv1 : !asl.bits<1>
+  %z_flag = scf.if %is_zero -> (!asl.bits<1>) {
+    scf.yield %bv1 : !asl.bits<1>
   } else {
-    asl.yield %bv0 : !asl.bits<1>
+    scf.yield %bv0 : !asl.bits<1>
   }
   %nz = asl.concat %n_flag, %z_flag : !asl.bits<1>, !asl.bits<1> -> !asl.bits<2>
   %zeros2 = asl.const.bits 0 : !asl.bits<2>

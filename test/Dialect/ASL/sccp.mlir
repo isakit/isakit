@@ -13,7 +13,7 @@ asl.func @const_chain() -> !asl.int {
   asl.return %1 : !asl.int
 }
 
-// SCCP resolves a known-true condition and propagates the then-branch value.
+// SCCP resolves a known-true scf.if and propagates the then-branch value.
 // CHECK-LABEL: asl.func @const_if_true
 // CHECK:   %[[R:.*]] = asl.const.int 11
 // CHECK:   asl.return %[[R]]
@@ -21,17 +21,17 @@ asl.func @const_if_true() -> !asl.int {
   %true = arith.constant true
   %c1 = asl.const.int 1
   %c2 = asl.const.int 2
-  %0 = asl.if %true -> (!asl.int) {
-    asl.yield %c1 : !asl.int
+  %0 = scf.if %true -> (!asl.int) {
+    scf.yield %c1 : !asl.int
   } else {
-    asl.yield %c2 : !asl.int
+    scf.yield %c2 : !asl.int
   }
   %c10 = asl.const.int 10
   %1 = asl.add_int %0, %c10 : !asl.int
   asl.return %1 : !asl.int
 }
 
-// SCCP resolves a known-false condition and propagates the else-branch value.
+// SCCP resolves a known-false scf.if and propagates the else-branch value.
 // CHECK-LABEL: asl.func @const_if_false
 // CHECK:   %[[R:.*]] = asl.const.bits 255 : !asl.bits<8>
 // CHECK:   asl.return %[[R]]
@@ -39,25 +39,25 @@ asl.func @const_if_false() -> !asl.bits<8> {
   %false = arith.constant false
   %c0 = asl.const.bits 0 : !asl.bits<8>
   %cff = asl.const.bits 255 : !asl.bits<8>
-  %0 = asl.if %false -> (!asl.bits<8>) {
-    asl.yield %c0 : !asl.bits<8>
+  %0 = scf.if %false -> (!asl.bits<8>) {
+    scf.yield %c0 : !asl.bits<8>
   } else {
-    asl.yield %cff : !asl.bits<8>
+    scf.yield %cff : !asl.bits<8>
   }
   asl.return %0 : !asl.bits<8>
 }
 
 // When the condition is unknown, SCCP cannot resolve the if.
 // CHECK-LABEL: asl.func @unknown_cond
-// CHECK:   asl.if
+// CHECK:   scf.if
 // CHECK:   asl.return
 asl.func @unknown_cond(%cond : i1) -> !asl.int {
   %c1 = asl.const.int 1
   %c2 = asl.const.int 2
-  %0 = asl.if %cond -> (!asl.int) {
-    asl.yield %c1 : !asl.int
+  %0 = scf.if %cond -> (!asl.int) {
+    scf.yield %c1 : !asl.int
   } else {
-    asl.yield %c2 : !asl.int
+    scf.yield %c2 : !asl.int
   }
   asl.return %0 : !asl.int
 }

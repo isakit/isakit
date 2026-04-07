@@ -36,18 +36,6 @@ asl.func @bad_truncate(%a : !asl.bits<32>) {
 
 // -----
 
-// Verify that if with results requires else region.
-asl.func @bad_if_no_else(%cond : i1) {
-  // expected-error @+1 {{must have an else region when yielding values}}
-  %r = asl.if %cond -> (!asl.bits<32>) {
-    %z = asl.zeros : !asl.bits<32>
-    asl.yield %z : !asl.bits<32>
-  }
-  asl.return
-}
-
-// -----
-
 // Verify that set_bit value must be bits<1>.
 asl.func @bad_set_bit(%x : !asl.bits<32>, %i : !asl.int, %v : !asl.bits<8>) {
   // expected-error @+1 {{value must be !asl.bits<1>}}

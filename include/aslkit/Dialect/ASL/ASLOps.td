@@ -543,46 +543,17 @@ def ASL_EnumArraySetOp : ASLOp<"enum_array_set", [Pure,
 }
 
 //===----------------------------------------------------------------------===//
-// Control flow (10 ops)
+// Control flow (5 ops)
 //===----------------------------------------------------------------------===//
 
 def ASL_YieldOp : ASLOp<"yield", [Pure, ReturnLike, Terminator]> {
   let summary = "Yield values from a region";
   let description = [{
     Terminates a region and yields values to the parent operation.
-    Used as the normal exit from if/case/for/while/try regions.
+    Used as the normal exit from case/try regions.
   }];
   let arguments = (ins Variadic<AnyType>:$values);
   let assemblyFormat = "($values^ `:` type($values))? attr-dict";
-}
-
-def ASL_IfOp : ASLOp<"if", [RecursiveMemoryEffects,
-                              NoRegionArguments,
-                              DeclareOpInterfaceMethods<RegionBranchOpInterface, [
-                                "getEntrySuccessorRegions",
-                                "getSuccessorInputs",
-                                "getRegionInvocationBounds"]>]> {
-  let summary = "Structured conditional";
-  let description = [{
-    Structured if/else. Both regions terminate with `asl.yield`,
-    `asl.return`, or `asl.throw`. The else region may be empty (absent).
-    When yielding values, both regions must yield the same types.
-  }];
-  let arguments = (ins I1:$condition);
-  let results = (outs Variadic<AnyType>:$results);
-  let regions = (region SizedRegion<1>:$thenRegion,
-                        AnyRegion:$elseRegion);
-  let hasCustomAssemblyFormat = 1;
-  let hasVerifier = 1;
-
-  let builders = [
-    OpBuilder<(ins "mlir::Value":$cond, "bool":$withElseRegion)>
-  ];
-
-  let extraClassDeclaration = [{
-    /// Returns true if the else region is present and non-empty.
-    bool hasElse() { return !getElseRegion().empty(); }
-  }];
 }
 
 def ASL_CaseOp : ASLOp<"case", [RecursiveMemoryEffects]> {
@@ -624,73 +595,6 @@ def ASL_GuardOp : ASLOp<"guard", [HasParent<"WhenOp">]> {
   }];
   let arguments = (ins I1:$condition);
   let assemblyFormat = "$condition attr-dict";
-}
-
-def ASL_ForOp : ASLOp<"for", [RecursiveMemoryEffects]> {
-  let summary = "Structured for loop with integer bounds";
-  let description = [{
-    Bounded for loop. The induction variable is immutable. Supports both
-    upward and downward iteration via the `direction` attribute.
-    `iter_args` carries loop-carried state following the `scf.for` convention.
-  }];
-  let arguments = (ins
-    ASL_IntType:$lowerBound,
-    ASL_IntType:$upperBound,
-    Variadic<AnyType>:$iterArgs,
-    UnitAttr:$downward,
-    OptionalAttr<I64Attr>:$looplimit
-  );
-  let results = (outs Variadic<AnyType>:$results);
-  let regions = (region SizedRegion<1>:$body);
-  let hasCustomAssemblyFormat = 1;
-  let hasVerifier = 1;
-
-  let extraClassDeclaration = [{
-    /// Returns the induction variable (first block argument).
-    mlir::BlockArgument getInductionVar() {
-      return getBody().getArgument(0);
-    }
-    /// Returns the iter_args block arguments (after the induction variable).
-    mlir::Block::BlockArgListType getRegionIterArgs() {
-      return getBody().getArguments().drop_front(1);
-    }
-  }];
-}
-
-def ASL_WhileOp : ASLOp<"while", [RecursiveMemoryEffects]> {
-  let summary = "Structured while loop";
-  let description = [{
-    While loop with a condition region and a body region. The condition
-    region evaluates the loop condition each iteration and terminates with
-    `asl.condition`. The body terminates with `asl.yield`.
-  }];
-  let arguments = (ins
-    Variadic<AnyType>:$iterArgs,
-    OptionalAttr<I64Attr>:$looplimit
-  );
-  let results = (outs Variadic<AnyType>:$results);
-  let regions = (region SizedRegion<1>:$condRegion,
-                        SizedRegion<1>:$bodyRegion);
-  let hasCustomAssemblyFormat = 1;
-  let hasVerifier = 1;
-}
-
-def ASL_ConditionOp : ASLOp<"condition", [Terminator,
-                                           HasParent<"WhileOp">]> {
-  let summary = "While loop condition terminator";
-  let arguments = (ins I1:$condition, Variadic<AnyType>:$args);
-  let assemblyFormat = "$condition ($args^ `:` type($args))? attr-dict";
-}
-
-def ASL_RepeatOp : ASLOp<"repeat", [RecursiveMemoryEffects]> {
-  let summary = "Structured repeat-until loop";
-  let description = [{
-    Repeat loop: executes the body at least once, then checks the condition.
-  }];
-  let arguments = (ins OptionalAttr<I64Attr>:$looplimit);
-  let regions = (region SizedRegion<1>:$body);
-  let hasCustomAssemblyFormat = 1;
-  let hasVerifier = 1;
 }
 
 //===----------------------------------------------------------------------===//
