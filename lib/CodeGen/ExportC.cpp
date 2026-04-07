@@ -59,6 +59,8 @@ public:
   LogicalResult emitOp(ConcatOp op);
   LogicalResult emitOp(ArrayGetOp op);
   LogicalResult emitOp(ArraySetOp op);
+  LogicalResult emitOp(ReadGlobalOp op);
+  LogicalResult emitOp(WriteGlobalOp op);
   LogicalResult emitOp(FuncOp op);
   LogicalResult emitOp(ReturnOp op);
 
@@ -168,7 +170,7 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
             EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, ArrayGetOp,
-            ArraySetOp, FuncOp, ReturnOp>(
+            ArraySetOp, ReadGlobalOp, WriteGlobalOp, FuncOp, ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
         return op->emitError("unsupported op for C emission: ")
@@ -257,6 +259,22 @@ LogicalResult CEmitter::emitOp(SliceWidthOp op) {
   os << "uint64_t " << name << " = bv_slice_width(" << getName(op.getInput())
      << ", " << getName(op.getLo()) << ", " << getName(op.getWidth()) << ");\n";
   setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(ReadGlobalOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported global type");
+  os << " " << name << " = " << op.getGlobalName() << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(WriteGlobalOp op) {
+  indent();
+  os << op.getGlobalName() << " = " << getName(op.getValue()) << ";\n";
   return success();
 }
 
@@ -435,6 +453,20 @@ LogicalResult CEmitter::emitHeader(ModuleOp module) {
   });
   if (failed(result))
     return failure();
+
+  // Discover and emit global variable declarations.
+  llvm::StringMap<Type> globals;
+  module.walk([&](ReadGlobalOp op) {
+    globals.try_emplace(op.getGlobalName(), op.getResult().getType());
+  });
+  module.walk([&](WriteGlobalOp op) {
+    globals.try_emplace(op.getGlobalName(), op.getValue().getType());
+  });
+  for (auto &[name, type] : globals) {
+    if (failed(emitType(type)))
+      return failure();
+    os << " " << name << ";\n";
+  }
   os << "\n";
 
   return success();

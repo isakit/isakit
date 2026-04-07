@@ -1,5 +1,8 @@
 // RUN: %asl-opt --export-c %s 2>&1 | FileCheck %s
 
+// CHECK-DAG: uint64_t _PC;
+// CHECK-DAG: asl_array_31_uint64_t _R;
+
 // CHECK-LABEL: void test_int_const(void)
 // CHECK:   int64_t v0 = 42LL;
 // CHECK:   int64_t v1 = -1LL;
@@ -76,6 +79,19 @@ asl.func @test_slice_width(%a : !asl.bits<32>) -> !asl.bits<8> {
 asl.func @test_concat(%a : !asl.bits<16>, %b : !asl.bits<16>) -> !asl.bits<32> {
   %0 = asl.concat %a, %b : !asl.bits<16>, !asl.bits<16> -> !asl.bits<32>
   asl.return %0 : !asl.bits<32>
+}
+
+// CHECK-LABEL: void test_globals(void)
+// CHECK:   uint64_t v0 = _PC;
+// CHECK:   _PC = v0;
+// CHECK:   asl_array_31_uint64_t v1 = _R;
+// CHECK:   _R = v1;
+asl.func @test_globals() {
+  %0 = asl.read_global "_PC" : !asl.bits<32>
+  asl.write_global "_PC", %0 : !asl.bits<32>
+  %1 = asl.read_global "_R" : !asl.array<31, !asl.bits<32>>
+  asl.write_global "_R", %1 : !asl.array<31, !asl.bits<32>>
+  asl.return
 }
 
 // CHECK-LABEL: uint64_t test_array_get(asl_array_31_uint64_t arg0, int64_t arg1)
