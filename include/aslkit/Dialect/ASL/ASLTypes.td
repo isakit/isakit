@@ -131,6 +131,18 @@ def ASL_EnumArrayType : ASL_Type<"EnumArray"> {
   let assemblyFormat = "`<` $enumName `,` $elementType `>`";
 }
 
+def ASL_RefType : ASL_Type<"Ref"> {
+  let mnemonic = "ref";
+  let summary = "Reference to a mutable local variable";
+  let description = [{
+    A reference to a mutable local variable of the given element type.
+    Created by `asl.local`, read by `asl.local.read`, written by
+    `asl.local.write`. Promoted to SSA values by the mem2reg pass.
+  }];
+  let parameters = (ins "::mlir::Type":$elementType);
+  let assemblyFormat = "`<` $elementType `>`";
+}
+
 //===----------------------------------------------------------------------===//
 // Type constraints for use in Op definitions
 //===----------------------------------------------------------------------===//
@@ -171,5 +183,10 @@ def ASL_AnyArray : Type<
 def ASL_AnyEnumArray : Type<
   CPred<"::mlir::isa<::aslkit::asl::EnumArrayType>($_self)">,
   "ASL enum array type">;
+
+// Any ASL reference type.
+def ASL_AnyRef : Type<
+  CPred<"::mlir::isa<::aslkit::asl::RefType>($_self)">,
+  "ASL reference type">;
 
 #endif // ASLKIT_DIALECT_ASL_ASLTYPES

@@ -871,6 +871,34 @@ def ASL_WriteGlobalOp : ASLOp<"write_global", [MemoryEffects<[MemWrite]>]> {
 }
 
 //===----------------------------------------------------------------------===//
+// Local variables (3 ops)
+//===----------------------------------------------------------------------===//
+
+def ASL_AllocLocalOp : ASLOp<"local", []> {
+  let summary = "Allocate a mutable local variable slot";
+  let description = [{
+    Allocates a mutable local variable. Returns a reference that can be
+    read with `asl.local.read` and written with `asl.local.write`.
+    Promoted to SSA values by the mem2reg pass.
+  }];
+  let results = (outs ASL_AnyRef:$result);
+  let assemblyFormat = "attr-dict `:` type($result)";
+}
+
+def ASL_ReadLocalOp : ASLOp<"local.read", [MemoryEffects<[MemRead]>]> {
+  let summary = "Read from a local variable slot";
+  let arguments = (ins ASL_AnyRef:$ref);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$ref attr-dict `:` type($ref) `->` type($result)";
+}
+
+def ASL_WriteLocalOp : ASLOp<"local.write", [MemoryEffects<[MemWrite]>]> {
+  let summary = "Write to a local variable slot";
+  let arguments = (ins ASL_AnyRef:$ref, AnyType:$value);
+  let assemblyFormat = "$ref `,` $value attr-dict `:` type($ref) `,` type($value)";
+}
+
+//===----------------------------------------------------------------------===//
 // Records (3 ops)
 //===----------------------------------------------------------------------===//
 

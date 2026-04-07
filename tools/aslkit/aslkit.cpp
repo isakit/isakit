@@ -5,6 +5,7 @@
 #include "aslkit/Frontend/MsgPackReader.h"
 #include "aslkit/IRGen/IRGen.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
@@ -136,6 +137,7 @@ int main(int argc, char **argv) {
     mlir::MLIRContext mlirCtx;
     mlirCtx.getOrLoadDialect<aslkit::asl::ASLDialect>();
     mlirCtx.getOrLoadDialect<mlir::arith::ArithDialect>();
+    mlirCtx.getOrLoadDialect<mlir::cf::ControlFlowDialect>();
     mlir::DiagnosticEngine &diagEngine = mlirCtx.getDiagEngine();
     diagEngine.registerHandler([](mlir::Diagnostic &diag) {
       if (auto fileLoc =

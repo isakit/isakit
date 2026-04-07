@@ -5,6 +5,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "IRGenInternals.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "llvm/ADT/StringSet.h"
 
 using namespace aslkit;
@@ -54,7 +55,16 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       auto val = convertExpr(**decl->init);
       if (!val)
         return failure();
-      valueSymbols.insert(var->name, val);
+      if (decl->keyword == DeclKeyword::Var) {
+        // Mutable variable: allocate a local slot and store the initial value.
+        auto refTy = asl::RefType::get(mlirCtx, val.getType());
+        auto ref = asl::AllocLocalOp::create(builder, loc, refTy).getResult();
+        asl::WriteLocalOp::create(builder, loc, ref, val);
+        valueSymbols.insert(var->name, ref);
+      } else {
+        // Immutable let binding: bind the SSA value directly.
+        valueSymbols.insert(var->name, val);
+      }
       return success();
     }
     // TODO: LDITuple
@@ -89,91 +99,44 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
     if (!condVal)
       return failure();
 
-    // Pre-scan both branches for modified variables.
-    llvm::StringSet<> modSet;
-    collectModifiedVars(*cond->thenS, modSet);
-    collectModifiedVars(*cond->elseS, modSet);
-
-    // Filter to variables that exist in the current scope and collect
-    // their types and pre-branch values.
-    SmallVector<std::string> modNames;
-    SmallVector<Value> preValues;
-    SmallVector<Type> yieldTypes;
-    for (const auto &entry : modSet) {
-      auto val = valueSymbols.lookup(entry.first());
-      if (val) {
-        modNames.push_back(entry.first().str());
-        preValues.push_back(val);
-        yieldTypes.push_back(val.getType());
-      }
-    }
-
     bool hasElse = !std::holds_alternative<SPass>(cond->elseS->desc);
-    // If variables are modified, we always need an else branch to yield
-    // the unmodified values.
-    bool needsElse = hasElse || !modNames.empty();
 
-    // Create IfOp with result types for modified variables.
-    auto ifOp = asl::IfOp::create(builder, loc, condVal, needsElse);
-    if (!yieldTypes.empty()) {
-      // Recreate with result types — the builder doesn't support them,
-      // so we set them manually.
-      ifOp->erase();
-      OperationState state(loc, asl::IfOp::getOperationName());
-      state.addOperands(condVal);
-      state.addTypes(yieldTypes);
-      auto *thenRegion = state.addRegion();
-      thenRegion->emplaceBlock();
-      auto *elseRegion = state.addRegion();
-      if (needsElse)
-        elseRegion->emplaceBlock();
-      ifOp = cast<asl::IfOp>(builder.create(state));
-    }
+    // Create blocks for then, else (optional), and merge.
+    Block *thenBlock = new Block();
+    Block *elseBlock = hasElse ? new Block() : nullptr;
+    Block *mergeBlock = new Block();
 
-    // Convert then branch.
-    {
-      ValueScope thenScope(valueSymbols);
-      builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
-      if (failed(convertStmt(*cond->thenS)))
+    Region *parentRegion = builder.getInsertionBlock()->getParent();
+    if (hasElse)
+      cf::CondBranchOp::create(builder, loc, condVal, thenBlock, elseBlock);
+    else
+      cf::CondBranchOp::create(builder, loc, condVal, thenBlock, mergeBlock);
+
+    // Then block.
+    parentRegion->push_back(thenBlock);
+    builder.setInsertionPointToStart(thenBlock);
+    if (failed(convertStmt(*cond->thenS)))
+      return failure();
+    // Branch to merge if the block isn't already terminated (e.g. by return).
+    if (builder.getInsertionBlock()->empty() ||
+        !builder.getInsertionBlock()->back().hasTrait<OpTrait::IsTerminator>())
+      cf::BranchOp::create(builder, loc, mergeBlock);
+
+    // Else block.
+    if (hasElse) {
+      parentRegion->push_back(elseBlock);
+      builder.setInsertionPointToStart(elseBlock);
+      if (failed(convertStmt(*cond->elseS)))
         return failure();
-      // Yield modified variable values (or pre-values if unmodified in
-      // this branch).
-      SmallVector<Value> thenYields;
-      for (const auto &name : modNames) {
-        auto val = valueSymbols.lookup(name);
-        thenYields.push_back(val ? val : Value());
-      }
-      auto &thenBlock = ifOp.getThenRegion().front();
-      if (thenBlock.empty() ||
-          !thenBlock.back().hasTrait<OpTrait::IsTerminator>())
-        asl::YieldOp::create(builder, loc, thenYields);
+      if (builder.getInsertionBlock()->empty() ||
+          !builder.getInsertionBlock()
+               ->back()
+               .hasTrait<OpTrait::IsTerminator>())
+        cf::BranchOp::create(builder, loc, mergeBlock);
     }
 
-    // Convert else branch.
-    if (needsElse) {
-      ValueScope elseScope(valueSymbols);
-      builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
-      if (hasElse) {
-        if (failed(convertStmt(*cond->elseS)))
-          return failure();
-      }
-      SmallVector<Value> elseYields;
-      for (size_t i = 0; i < modNames.size(); i++) {
-        auto val = valueSymbols.lookup(modNames[i]);
-        // If not modified in else, use the pre-branch value.
-        elseYields.push_back(val ? val : preValues[i]);
-      }
-      auto &elseBlock = ifOp.getElseRegion().front();
-      if (elseBlock.empty() ||
-          !elseBlock.back().hasTrait<OpTrait::IsTerminator>())
-        asl::YieldOp::create(builder, loc, elseYields);
-    }
-
-    // Update symbol table with if op results.
-    for (size_t i = 0; i < modNames.size(); i++)
-      valueSymbols.insert(modNames[i], ifOp.getResult(i));
-
-    builder.setInsertionPointAfter(ifOp);
+    parentRegion->push_back(mergeBlock);
+    builder.setInsertionPointToStart(mergeBlock);
     return success();
   }
 
@@ -220,7 +183,17 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
       asl::WriteGlobalOp::create(builder, loc, var->name, rhs);
       return success();
     }
-    valueSymbols.insert(var->name, rhs);
+    auto ref = valueSymbols.lookup(var->name);
+    if (!ref) {
+      emitError(loc) << "unknown variable '" << var->name << "'";
+      return failure();
+    }
+    if (!mlir::isa<asl::RefType>(ref.getType())) {
+      emitError(loc) << "assignment to immutable variable '" << var->name
+                     << "'";
+      return failure();
+    }
+    asl::WriteLocalOp::create(builder, loc, ref, rhs);
     return success();
   }
 
@@ -250,8 +223,13 @@ Value Context::convertLExprToValue(const ast::LExpr &lexpr) {
   Location loc = this->loc(lexpr.posStart);
   if (const auto *var = std::get_if<LEVar>(&lexpr.desc)) {
     auto val = valueSymbols.lookup(var->name);
-    if (val)
+    if (val) {
+      if (auto refTy = mlir::dyn_cast<asl::RefType>(val.getType()))
+        return asl::ReadLocalOp::create(builder, loc, refTy.getElementType(),
+                                        val)
+            .getResult();
       return val;
+    }
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
       return asl::ReadGlobalOp::create(builder, loc, it->second, var->name)

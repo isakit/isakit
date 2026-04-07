@@ -18,7 +18,7 @@ end;
 // case/when desugars to nested if/else with pattern matching.
 // CHECK-LABEL: asl.func @SimpleCase
 // CHECK:   asl.eq_bits
-// CHECK:   asl.if
+// CHECK:   cf.cond_br
 // CHECK:     asl.call @A
 func SimpleCase(x : bits(4))
 begin
@@ -31,7 +31,7 @@ end;
 // case/when with otherwise.
 // CHECK-LABEL: asl.func @CaseOtherwise
 // CHECK:   asl.eq_bits
-// CHECK:   asl.if
+// CHECK:   cf.cond_br
 // CHECK:     asl.call @A
 // CHECK:     asl.call @B
 func CaseOtherwise(x : bits(4))

@@ -14,18 +14,23 @@ representations.
    immediately lowering to generic integer or memory operations. This keeps
    the IR close to the spec and makes it natural to lower to any target.
 
-2. **AST-level structured control flow.** ASL has no `goto`. All control
-   flow is structured (if/case/for/while/repeat) with early return. The
-   IR uses MLIR regions to represent this directly as an AST-level
-   dialect -- structured ops accept both `asl.yield` and `asl.return` as
-   terminators, unlike `scf` which enforces single-exit regions. A
-   restructuring pass eliminates early returns before lowering to
-   backends or applying analyses that require `RegionBranchOpInterface`.
+2. **Unstructured CF for statements, structured ops for expressions.**
+   ASL has no `goto`, but has early returns and exceptions that can exit
+   from any nesting depth. Statement-level control flow (if/for/while)
+   is lowered to unstructured CF (`cf.cond_br` / `cf.br`) so that early
+   returns work naturally without restructuring. Expression-level control
+   flow (conditional expressions, short-circuit booleans) uses structured
+   `asl.if` with `asl.yield`. Structured loop ops (`asl.for`, `asl.while`)
+   exist in the dialect for use after optimization passes raise from
+   unstructured CF.
 
-3. **SSA for locals, side effects for state.** Local variables become SSA
-   values. Global state (registers, memory, global variables) is accessed
-   through side-effecting operations. This matches the natural split in ASL
-   between pure computation and architectural state mutation.
+3. **Local variables via alloc/read/write, SSA via mem2reg.** Mutable
+   local variables are represented as `asl.local` / `asl.local.read` /
+   `asl.local.write` operations, similar to LLVM's alloca/load/store
+   pattern. MLIR's `mem2reg` pass promotes these to SSA with block
+   arguments. Immutable `let` bindings are SSA values directly. Global
+   state (registers, memory, global variables) is accessed through
+   separate side-effecting operations.
 
 4. **Monomorphization.** ASL requires bitvector widths to be symbolically
    evaluable, and type parameters are always supplied as concrete values at
@@ -102,6 +107,13 @@ Array indexed by enumeration labels rather than integers. Corresponds to
 ASL's `array [[EnumName]] of T`. The size is determined by the number of
 labels in the enumeration. Lowered to C arrays (with enum-to-int index),
 SMT arrays, or Lean functions.
+
+### `!asl.ref<T>`
+
+Reference to a mutable local variable of element type `T`. Created by
+`asl.local`, read by `asl.local.read`, written by `asl.local.write`.
+These are promoted to SSA values (block arguments) by MLIR's `mem2reg`
+pass. After mem2reg, no `!asl.ref` values remain in the IR.
 
 ### Tuples
 
@@ -367,27 +379,47 @@ real-number usage in the AArch64 spec is confined to FP helper functions
 
 ### Control Flow
 
-ASL has exclusively structured control flow. The IR preserves this using
-regions, following the `scf` dialect's approach but with ASL-specific
-semantics.
+Statement-level control flow is lowered to unstructured CF using
+`cf.cond_br` and `cf.br` from the `cf` dialect. This allows early
+returns and exceptions to work naturally without restructuring passes.
+Mutable variables are handled through `asl.local` read/write ops rather
+than iter_args/yields.
 
-#### If
+Expression-level control flow (conditional expressions, short-circuit
+booleans) uses structured `asl.if` with `asl.yield`, since these always
+produce values and never contain early returns.
+
+#### If (statement)
 
 ```mlir
-%results:2 = asl.if %cond -> (!asl.bits<32>, !asl.bits<4>) {
-  // then region
-  asl.yield %v1, %v2 : !asl.bits<32>, !asl.bits<4>
+// ASL: if cond then A(); else B(); end;
+  cf.cond_br %cond, ^then, ^else
+^then:
+  asl.call @A() : () -> ()
+  cf.br ^merge
+^else:
+  asl.call @B() : () -> ()
+  cf.br ^merge
+^merge:
+  // continues here
+```
+
+Mutations to local variables in either branch are visible after the merge
+through `asl.local.read`, with no need for iter_args or yield.
+
+#### If (expression)
+
+```mlir
+// ASL: if x > y then x else y
+%r = asl.if %cond -> (!asl.int) {
+  asl.yield %x : !asl.int
 } else {
-  // else region
-  asl.yield %v3, %v4 : !asl.bits<32>, !asl.bits<4>
+  asl.yield %y : !asl.int
 }
 ```
 
-`asl.if` can optionally yield values (for conditional expressions, for
-forwarding mutated variables across branches in SSA, and for short-circuit
-boolean desugaring). ASL's conditional expression `if e then a else b` lowers
-to the same `asl.if` op with yields. When no values are yielded, the `else`
-region may be omitted.
+`asl.if` is used for conditional expressions and short-circuit boolean
+desugaring, where a value must be produced.
 
 #### Case
 
@@ -501,30 +533,17 @@ Nearly all loops in the AArch64 spec carry looplimits.
 
 ### Early Return
 
-`asl.return` can appear at any nesting depth inside structured control
-flow (inside loops, conditionals, case arms). In the spec, this produces
-a `Returning` result configuration that propagates upward through all
-enclosing structured ops without executing further statements.
+Because statement-level control flow uses unstructured CF (`cf.cond_br` /
+`cf.br`), early returns work naturally. An `asl.return` inside an if branch
+or loop body simply terminates its block -- no restructuring is needed.
 
-The ASL dialect is an AST-level dialect: its structured ops (`asl.if`,
-`asl.for`, etc.) do not use `SingleBlockImplicitTerminator` and do not
-implement `RegionBranchOpInterface`. Instead, each region accepts
-`asl.yield`, `asl.return`, or `asl.throw` as its terminator, enforced
-by a custom verifier. This allows early return and throw to appear
-naturally inside any structured op, matching ASL's semantics directly.
-
-When lowering to backends, a restructuring pass eliminates early returns:
-
-- **Inside `if`/`case`:** Remaining statements move into an `else`
-  branch, converting early returns to tail returns.
-- **Inside loops:** A boolean flag and return-value variable are
-  introduced. The flag guards subsequent iterations and code after
-  the loop.
-
-This follows the standard MLIR pattern used by ClangIR and Flang/FIR:
-keep a high-level AST dialect that mirrors the source language, then
-progressively lower through restructuring passes. The restructuring
-pass runs before any analysis that requires `RegionBranchOpInterface`.
+```mlir
+  cf.cond_br %cond, ^then, ^else
+^then:
+  asl.return %val : !asl.bits<32>   // early return, no branch to merge
+^else:
+  // ... continues ...
+```
 
 ### Functions
 
@@ -572,6 +591,28 @@ asl.func @Walk(...) -> ...
 return), getters, and setters. Getters/setters are produced by accessor
 desugaring at the frontend. `noreturn` means the body may only terminate
 via `asl.throw` or `asl.unreachable`.
+
+### Local Variables
+
+Mutable local variables (`var` declarations) are represented as
+alloc/read/write operations on local variable slots. Immutable `let`
+bindings remain direct SSA values.
+
+```mlir
+// var x : bits(32) = init_val;
+%x = asl.local : !asl.ref<!asl.bits<32>>
+asl.local.write %x, %init_val : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+
+// reading x
+%v = asl.local.read %x : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
+
+// x = new_val;
+asl.local.write %x, %new_val : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+```
+
+This follows the same pattern as LLVM's `alloca` / `load` / `store`.
+MLIR's built-in `mem2reg` pass promotes these to SSA values with block
+arguments, eliminating all `!asl.ref` types from the IR.
 
 ### State Access
 
@@ -730,6 +771,8 @@ in the IR:
   is unused in SSA.
 - **Bitvector negation** (`-x` on bitvectors): Lowered to
   `asl.sub_bits(Zeros, x)`.
+- **`if` statements**: Lowered to `cf.cond_br` / `cf.br`. Only
+  conditional expressions use structured `asl.if`.
 - **Uninitialized `var` declarations**: The typechecker rewrites
   `var x: bits(32);` to `var x: bits(32) = Zeros(32);` using
   `base_value`. IRGen emits a deterministic constant initializer
@@ -738,46 +781,49 @@ in the IR:
 
 ## SSA Construction and Mutability
 
-ASL has mutable local variables. The IRGen pass converts these to SSA form:
+ASL has mutable local variables. IRGen handles these in two stages:
 
-**Straight-line code:** Track the current SSA value for each variable in a
-symbol table. An assignment `x = expr` simply updates the table entry. A
-use of `x` reads the current entry.
+**IRGen output:** Mutable variables (`var` declarations) use
+`asl.local` / `asl.local.read` / `asl.local.write` ops. Immutable
+variables (`let` bindings and function arguments) are direct SSA values.
+Control flow uses `cf.cond_br` / `cf.br`, so variable mutations across
+branches are handled naturally through reads and writes to the same
+local slot.
 
-**Slice assignment:** `x[hi:lo] = val` becomes:
 ```mlir
-%x_new = asl.set_slice %x_old, %hi, %lo, %val
-// symbol table: x -> %x_new
+// ASL: var x = a; if cond then x = b; end; return x;
+%ref = asl.local : !asl.ref<!asl.bits<32>>
+asl.local.write %ref, %a : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+cf.cond_br %cond, ^then, ^merge
+^then:
+  asl.local.write %ref, %b : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+  cf.br ^merge
+^merge:
+  %x = asl.local.read %ref : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
+  asl.return %x : !asl.bits<32>
 ```
 
-**Nested LHS assignment:** `x.fld[3:0] = val` is a read-modify-write
-chain:
+**After mem2reg:** MLIR's `mem2reg` pass promotes locals to SSA with
+block arguments, eliminating all `!asl.ref` types:
+
 ```mlir
-%old_fld = asl.get_field "fld" %x_old
-%new_fld = asl.set_slice %old_fld, %hi, %lo, %val
-%x_new = asl.set_field "fld" %x_old, %new_fld
-// symbol table: x -> %x_new
+cf.cond_br %cond, ^then, ^merge(%a)
+^then:
+  cf.br ^merge(%b)
+^merge(%x : !asl.bits<32>):
+  asl.return %x : !asl.bits<32>
+```
+
+**Slice assignment:** `x[hi:lo] = val` is a read-modify-write:
+```mlir
+%x_old = asl.local.read %x_ref ...
+%x_new = asl.set_slice %x_old, %hi, %lo, %val ...
+asl.local.write %x_ref, %x_new ...
 ```
 
 This pattern extends to arbitrary nesting depth (field of array element
 of slice, etc.). Each layer reads the current value, modifies the inner
-part, and writes back a new value.
-
-**Structured control flow with mutations:** When a variable is modified
-inside an `asl.if` or `asl.for`, the operation yields the modified value:
-
-```mlir
-// ASL: if cond then x = a; else x = b;
-%x_new = asl.if %cond -> !asl.bits<32> {
-  asl.yield %a : !asl.bits<32>
-} else {
-  asl.yield %b : !asl.bits<32>
-}
-```
-
-This is the same approach used by `scf.if` and `scf.for`. Because ASL's
-control flow is always structured, we never need explicit phi nodes or
-block arguments for local variables.
+part, and writes back.
 
 ## Transforms
 
@@ -796,21 +842,16 @@ Fold operations with constant operands: `asl.add_int(3, 4)` -> `7`,
 `asl.slice` with constant indices -> narrower constant, etc. Each operation
 implements the `fold` method.
 
-### Early Return Restructuring
+### Mem2Reg
 
-Eliminates `asl.return` and `asl.throw` from inside structured ops by
-converting early returns to tail-position returns (nesting subsequent
-code into `else` branches) and introducing flag variables for loops.
-After this pass, all regions terminate with `asl.yield`, and structured
-ops can implement `RegionBranchOpInterface` to enable standard MLIR
-analyses.
+MLIR's built-in `mem2reg` pass. Promotes `asl.local` / `asl.local.read` /
+`asl.local.write` operations to SSA values with block arguments,
+eliminating all `!asl.ref` types from the IR.
 
 ### Dead Code Elimination
 
-MLIR's built-in DCE, enabled after the restructuring pass adds
-`RegionBranchOpInterface` to structured ops. After partial evaluation,
-many branches become dead (e.g., feature checks for AArch32 in a
-userspace-only context).
+MLIR's built-in DCE. After partial evaluation, many branches become dead
+(e.g., feature checks for AArch32 in a userspace-only context).
 
 ### Partial Evaluation
 

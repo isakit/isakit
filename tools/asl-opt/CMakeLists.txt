@@ -13,6 +13,7 @@ target_link_libraries(asl-opt PRIVATE
   ASLASL
   MLIRIR
   MLIRArithDialect
+  MLIRControlFlowDialect
   MLIRParser
   MLIRPass
   MLIROptLib

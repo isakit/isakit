@@ -580,8 +580,13 @@ Value Context::convertExpr(const Expr &expr) {
 
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
     auto val = valueSymbols.lookup(var->name);
-    if (val)
+    if (val) {
+      if (auto refTy = mlir::dyn_cast<asl::RefType>(val.getType()))
+        return asl::ReadLocalOp::create(builder, loc, refTy.getElementType(),
+                                        val)
+            .getResult();
       return val;
+    }
     // Check if it's a type parameter (e.g. N in a monomorphized function).
     auto paramIt = currentParams.find(var->name);
     if (paramIt != currentParams.end()) {

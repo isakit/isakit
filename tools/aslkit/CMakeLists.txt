@@ -11,6 +11,7 @@ target_link_libraries(aslkit PRIVATE
   ASLFrontend
   ASLIRGen
   ASLASL
+  MLIRControlFlowDialect
   MLIRPass
   MLIRTransforms
 )
