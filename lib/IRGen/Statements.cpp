@@ -443,6 +443,33 @@ Value Context::convertLExprToValue(const ast::LExpr &lexpr) {
     emitError(loc) << "unknown variable '" << var->name << "'";
     return {};
   }
+  if (const auto *setField = std::get_if<LESetField>(&lexpr.desc)) {
+    auto record = convertLExprToValue(*setField->lexpr);
+    if (!record)
+      return {};
+    auto recTy = mlir::dyn_cast<asl::RecordType>(record.getType());
+    if (!recTy) {
+      emitError(loc) << "field access on non-record type in l-expression";
+      return {};
+    }
+    for (const auto &fi : recTy.getFields()) {
+      if (fi.name.getValue() == setField->field)
+        return asl::GetFieldOp::create(builder, loc, fi.type, setField->field,
+                                       record)
+            .getResult();
+    }
+    emitError(loc) << "unknown field '" << setField->field << "'";
+    return {};
+  }
+
+  if (const auto *setSlice = std::get_if<LESlice>(&lexpr.desc)) {
+    return convertLExprToValue(*setSlice->lexpr);
+  }
+
+  if (const auto *setArr = std::get_if<LESetArray>(&lexpr.desc)) {
+    return convertLExprToValue(*setArr->lexpr);
+  }
+
   emitError(loc) << "unsupported l-expression in read";
   return {};
 }

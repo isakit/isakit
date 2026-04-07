@@ -26,6 +26,19 @@ LogicalResult Context::registerTypes(const ast::AST &ast) {
       funcTable[func->name] = func;
     if (const auto *gs = std::get_if<GlobalStorage>(&decl.desc)) {
       if (gs->ty) {
+        // Inline collections on globals: synthesize a uniquely-named
+        // record type to avoid bare TCollection errors.
+        if (const auto *col = std::get_if<TCollection>(&(*gs->ty)->desc)) {
+          auto fields = convertFields(col->fields);
+          if (fields) {
+            std::string typeName = "__collection_" + gs->name + "_" +
+                                   std::to_string(anonTypeCounter++);
+            auto recTy = asl::RecordType::get(mlirCtx, typeName, *fields);
+            typeTable[typeName] = recTy;
+            globalTypes[gs->name] = recTy;
+          }
+          continue;
+        }
         auto ty = convertType(**gs->ty);
         if (ty)
           globalTypes[gs->name] = ty;

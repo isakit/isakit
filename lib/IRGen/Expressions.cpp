@@ -495,6 +495,11 @@ Value Context::convertCall(const Call &call, Location loc) {
       .getResult();
 }
 
+// TODO: convertExprType does not cover all expression types. It currently
+// handles: ELiteral, EVar, ECond, EBinop, EUnop, EATC, ECall, ESlice,
+// EGetField, EGetArray, EPattern, EArbitrary.
+// Missing: ETuple, EGetItem, ERecord, EGetFields, EGetCollectionFields,
+// EGetEnumArray, EArray, EEnumArray.
 Type Context::convertExprType(const Expr &expr) {
   if (const auto *lit = std::get_if<ELiteral>(&expr.desc)) {
     if (std::holds_alternative<LitInt>(lit->value))
@@ -521,10 +526,22 @@ Type Context::convertExprType(const Expr &expr) {
   }
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
     auto val = valueSymbols.lookup(var->name);
-    return val ? val.getType() : Type();
+    if (val) {
+      if (auto refTy = mlir::dyn_cast<asl::RefType>(val.getType()))
+        return refTy.getElementType();
+      return val.getType();
+    }
+    auto it = globalTypes.find(var->name);
+    if (it != globalTypes.end())
+      return it->second;
+    return {};
   }
-  if (const auto *condE = std::get_if<ECond>(&expr.desc))
-    return convertExprType(*condE->thenE);
+  if (const auto *condE = std::get_if<ECond>(&expr.desc)) {
+    auto ty = convertExprType(*condE->thenE);
+    if (ty)
+      return ty;
+    return convertExprType(*condE->elseE);
+  }
   if (const auto *binop = std::get_if<EBinop>(&expr.desc)) {
     // Comparisons always return i1.
     switch (binop->op) {
@@ -540,6 +557,30 @@ Type Context::convertExprType(const Expr &expr) {
       return convertExprType(*binop->lhs);
     }
   }
+  if (const auto *unop = std::get_if<EUnop>(&expr.desc))
+    return convertExprType(*unop->expr);
+  if (const auto *atc = std::get_if<EATC>(&expr.desc))
+    return convertExprType(*atc->expr);
+  if (const auto *getField = std::get_if<EGetField>(&expr.desc)) {
+    auto recTy = convertExprType(*getField->expr);
+    if (auto rec = mlir::dyn_cast_or_null<asl::RecordType>(recTy)) {
+      for (const auto &fi : rec.getFields()) {
+        if (fi.name.getValue() == getField->field)
+          return fi.type;
+      }
+    }
+    return {};
+  }
+  if (const auto *getArr = std::get_if<EGetArray>(&expr.desc)) {
+    auto arrTy = convertExprType(*getArr->base);
+    if (auto arr = mlir::dyn_cast_or_null<asl::ArrayType>(arrTy))
+      return arr.getElementType();
+    return {};
+  }
+  if (std::holds_alternative<EPattern>(expr.desc))
+    return IntegerType::get(mlirCtx, 1);
+  if (const auto *arb = std::get_if<EArbitrary>(&expr.desc))
+    return convertType(*arb->ty, currentParams);
   if (const auto *call = std::get_if<ECall>(&expr.desc)) {
     auto it = funcTable.find(call->call.name);
     if (it != funcTable.end() && it->second->returnType) {

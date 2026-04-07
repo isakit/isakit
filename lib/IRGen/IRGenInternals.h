@@ -74,6 +74,9 @@ struct Context {
   /// convertExpr to resolve parameter references like E_Var("N").
   ParamBindings currentParams;
 
+  /// Counter for generating unique anonymous type names.
+  unsigned anonTypeCounter = 0;
+
   // -----------------------------------------------------------------------
   // Construction
   // -----------------------------------------------------------------------

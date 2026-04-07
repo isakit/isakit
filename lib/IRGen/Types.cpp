@@ -105,13 +105,19 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     return {};
   }
 
-  if (std::holds_alternative<TRecord>(ty.desc)) {
-    emitError(loc) << "bare TRecord without enclosing TypeDecl";
-    return {};
+  if (const auto *rec = std::get_if<TRecord>(&ty.desc)) {
+    auto fields = convertFields(rec->fields, params);
+    if (!fields)
+      return {};
+    std::string name = "__record_" + std::to_string(anonTypeCounter++);
+    return asl::RecordType::get(mlirCtx, name, *fields);
   }
-  if (std::holds_alternative<TException>(ty.desc)) {
-    emitError(loc) << "bare TException without enclosing TypeDecl";
-    return {};
+  if (const auto *exc = std::get_if<TException>(&ty.desc)) {
+    auto fields = convertFields(exc->fields, params);
+    if (!fields)
+      return {};
+    std::string name = "__exception_" + std::to_string(anonTypeCounter++);
+    return asl::ExceptionType::get(mlirCtx, name, *fields);
   }
 
   if (const auto *tup = std::get_if<TTuple>(&ty.desc)) {
@@ -143,10 +149,12 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     return {};
   }
 
-  // TCollection is desugared to record.
-  if (std::holds_alternative<TCollection>(ty.desc)) {
-    emitError(loc) << "bare TCollection without enclosing TypeDecl";
-    return {};
+  if (const auto *col = std::get_if<TCollection>(&ty.desc)) {
+    auto fields = convertFields(col->fields, params);
+    if (!fields)
+      return {};
+    std::string name = "__collection_" + std::to_string(anonTypeCounter++);
+    return asl::RecordType::get(mlirCtx, name, *fields);
   }
 
   emitError(loc) << "unsupported ASL type";

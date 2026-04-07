@@ -1,6 +1,8 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
+type Inner of record { a : bits(8), b : bits(8) };
 type MyRec of record { x : bits(32), y : bits(16) };
+type Nested of record { inner : Inner, flag : bits(1) };
 
 var _G : MyRec;
 
@@ -42,4 +44,35 @@ end;
 func SetGlobalField(v : bits(16))
 begin
   _G.y = v;
+end;
+
+// Nested field access: r.inner.a
+// CHECK-LABEL: func.func private @NestedGet
+// CHECK:   asl.get_field "inner"
+// CHECK:   asl.get_field "a"
+func NestedGet(r : Nested) => bits(8)
+begin
+  return r.inner.a;
+end;
+
+// Nested field assignment: r.inner.b = v
+// CHECK-LABEL: func.func private @NestedSet
+// CHECK:   asl.get_field "inner"
+// CHECK:   asl.set_field "b"
+// CHECK:   asl.set_field "inner"
+func NestedSet(r : Nested, v : bits(8)) => Nested
+begin
+  var s = r;
+  s.inner.b = v;
+  return s;
+end;
+
+// Conditional expression with field access on a branch.
+// CHECK-LABEL: func.func private @CondField
+// CHECK:   scf.if
+// CHECK:     asl.get_field "x"
+// CHECK:     scf.yield
+func CondField(r : MyRec, cond : boolean) => bits(32)
+begin
+  return if cond then r.x else '00000000000000000000000000000000';
 end;
