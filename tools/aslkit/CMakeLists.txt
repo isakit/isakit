@@ -11,6 +11,7 @@ add_llvm_executable(aslkit
 target_link_libraries(aslkit PRIVATE
   ASLFrontend
   ASLIRGen
+  ASLCodeGen
   ASLASL
   MLIRControlFlowDialect
   MLIRControlFlowToSCF

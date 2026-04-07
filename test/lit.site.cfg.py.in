@@ -9,7 +9,6 @@ config.test_exec_root = "@ASLKIT_BINARY_DIR@/test"
 
 config.substitutions.append(('%aslkit', '@ASLKIT_BINARY_DIR@/bin/aslkit'))
 config.substitutions.append(('%asl-opt', '@ASLKIT_BINARY_DIR@/bin/asl-opt'))
-config.substitutions.append(('%asl-translate', '@ASLKIT_BINARY_DIR@/bin/asl-translate'))
 config.substitutions.append(('%cc', '@CMAKE_C_COMPILER@'))
 config.substitutions.append(('%runtime', '@ASLKIT_SOURCE_DIR@/runtime'))
 config.substitutions.append(('%features', '@ASLKIT_SOURCE_DIR@/isa/extracted/features.asl'))

@@ -1,4 +1,5 @@
 #include "ASTStats.h"
+#include "aslkit/CodeGen/ExportC.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -15,11 +16,13 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Support/FileUtilities.h"
 #include "mlir/Transforms/Passes.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Program.h"
+#include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 #include <string>
 #include <vector>
@@ -39,6 +42,14 @@ static cl::opt<bool> dumpASTStats("dump-ast-stats",
 static cl::opt<bool> emitASLIR("emit-aslir",
                                cl::desc("Emit ASL MLIR dialect output"),
                                cl::init(false));
+static cl::opt<bool> emitC("emit-c", cl::desc("Emit C code"), cl::init(false));
+static cl::opt<unsigned>
+    splitCount("split", cl::desc("Number of files to split C output into"),
+               cl::value_desc("N"), cl::init(1));
+static cl::opt<std::string>
+    outputDir("output-dir",
+              cl::desc("Output directory for split files (used with --split)"),
+              cl::value_desc("dir"), cl::init("."));
 static cl::opt<bool> optimize("O", cl::desc("Run optimizations"),
                               cl::init(false));
 
@@ -271,6 +282,51 @@ int main(int argc, char **argv) {
 
     if (mlir::failed(mlir::verify(module)))
       return 1;
+
+    if (emitC) {
+      // Split-file mode.
+      if (splitCount > 1) {
+        std::string hdrFile = outputDir.getValue() + "/aslgen.h";
+        std::string errorMessage;
+        auto hdrOutput = mlir::openOutputFile(hdrFile, &errorMessage);
+        if (!hdrOutput) {
+          errs() << errorMessage << "\n";
+          return 1;
+        }
+        if (mlir::failed(aslkit::exportCHeader(module, hdrOutput->os())))
+          return 1;
+        hdrOutput->keep();
+
+        aslkit::ExportCOptions options;
+        options.splitCount = splitCount;
+        SmallVector<std::unique_ptr<llvm::ToolOutputFile>> files;
+        if (mlir::failed(aslkit::exportC(
+                module,
+                [&](unsigned idx) -> raw_ostream & {
+                  std::string name = outputDir.getValue() + "/aslgen_" +
+                                     std::to_string(idx) + ".c";
+                  std::string err;
+                  auto f = mlir::openOutputFile(name, &err);
+                  if (!f) {
+                    errs() << err << "\n";
+                    return errs();
+                  }
+                  auto &stream = f->os();
+                  f->keep();
+                  files.push_back(std::move(f));
+                  return stream;
+                },
+                options)))
+          return 1;
+        return 0;
+      }
+
+      // Single-file mode.
+      if (mlir::failed(aslkit::exportC(module, *os)))
+        return 1;
+      return writeOutput();
+    }
+
     module->print(*os);
     *os << "\n";
     return writeOutput();
