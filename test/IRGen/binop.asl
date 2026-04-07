@@ -51,6 +51,13 @@ begin
   return x * y;
 end;
 
+// CHECK-LABEL: asl.func @RealPow
+// CHECK:   asl.exp_real
+func RealPow(x : real, n : integer) => real
+begin
+  return x ^ n;
+end;
+
 // CHECK: asl.func @BvConcat
 // CHECK:   asl.concat
 func BvConcat(x : bits(16), y : bits(16)) => bits(32)

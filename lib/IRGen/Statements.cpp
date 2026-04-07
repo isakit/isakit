@@ -263,7 +263,54 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
     return convertAssign(*setArr->lexpr, newArr);
   }
 
-  // TODO: LESlice, LESetField, LESetEnumArray,
+  if (const auto *setSlice = std::get_if<LESlice>(&lexpr.desc)) {
+    if (setSlice->slices.size() != 1) {
+      emitError(loc) << "unsupported multi-slice l-expression";
+      return failure();
+    }
+    auto curVal = convertLExprToValue(*setSlice->lexpr);
+    if (!curVal)
+      return failure();
+    const auto &s = setSlice->slices[0];
+    Value newVal;
+    if (const auto *range = std::get_if<SliceRange>(&s)) {
+      auto hi = convertExpr(*range->hi);
+      auto lo = convertExpr(*range->lo);
+      if (!hi || !lo)
+        return failure();
+      newVal = asl::SetSliceOp::create(builder, loc, curVal, hi, lo, rhs)
+                   .getResult();
+    } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+      auto lo = convertExpr(*len->start);
+      auto width = convertExpr(*len->length);
+      if (!lo || !width)
+        return failure();
+      newVal = asl::SetSliceWidthOp::create(builder, loc, curVal, lo, width, rhs)
+                   .getResult();
+    } else if (const auto *single = std::get_if<SliceSingle>(&s)) {
+      auto idx = convertExpr(*single->index);
+      if (!idx)
+        return failure();
+      newVal =
+          asl::SetBitOp::create(builder, loc, curVal, idx, rhs).getResult();
+    } else if (const auto *star = std::get_if<SliceStar>(&s)) {
+      // Desugar [factor *: width] to [factor * width +: width].
+      auto factor = convertExpr(*star->factor);
+      auto width = convertExpr(*star->length);
+      if (!factor || !width)
+        return failure();
+      auto lo =
+          asl::MulIntOp::create(builder, loc, factor, width).getResult();
+      newVal = asl::SetSliceWidthOp::create(builder, loc, curVal, lo, width, rhs)
+                   .getResult();
+    } else {
+      emitError(loc) << "unsupported slice l-expression";
+      return failure();
+    }
+    return convertAssign(*setSlice->lexpr, newVal);
+  }
+
+  // TODO: LESetField, LESetEnumArray,
   //       LESetCollectionFields, LEDestructuring
   emitError(loc) << "unsupported l-expression";
   return failure();

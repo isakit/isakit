@@ -166,6 +166,8 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
       return createBinop<asl::MulRealOp>(builder, loc, lhs, rhs);
     case BinOp::RDIV:
       return createBinop<asl::DivRealOp>(builder, loc, lhs, rhs);
+    case BinOp::POW:
+      return asl::ExpRealOp::create(builder, loc, lhs, rhs).getResult();
     case BinOp::EQ:
       return createBinop<asl::EqRealOp>(builder, loc, lhs, rhs);
     case BinOp::NE:
