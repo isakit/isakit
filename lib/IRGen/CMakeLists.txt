@@ -1,6 +1,7 @@
 add_llvm_library(ASLIRGen
   IRGen.cpp
   Types.cpp
+  ConstEval.cpp
   Expressions.cpp
   Statements.cpp
   Declarations.cpp

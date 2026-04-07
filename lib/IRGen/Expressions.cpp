@@ -537,7 +537,7 @@ Type Context::convertExprType(const Expr &expr) {
       const Func *callee = it->second;
       for (size_t i = 0;
            i < call->call.params.size() && i < callee->parameters.size(); i++) {
-        auto val = evalConstUInt(*call->call.params[i]);
+        auto val = evalConstUInt(*call->call.params[i], currentParams);
         if (val)
           params[callee->parameters[i].first] = APInt(64, *val);
       }
@@ -549,20 +549,20 @@ Type Context::convertExprType(const Expr &expr) {
     if (slice->slices.size() == 1) {
       const auto &s = slice->slices[0];
       if (const auto *range = std::get_if<SliceRange>(&s)) {
-        auto hi = evalConstUInt(*range->hi);
-        auto lo = evalConstUInt(*range->lo);
+        auto hi = evalConstUInt(*range->hi, currentParams);
+        auto lo = evalConstUInt(*range->lo, currentParams);
         if (hi && lo)
           return asl::BitsType::get(mlirCtx, *hi - *lo + 1);
       }
       if (const auto *len = std::get_if<SliceLength>(&s)) {
-        auto w = evalConstUInt(*len->length);
+        auto w = evalConstUInt(*len->length, currentParams);
         if (w)
           return asl::BitsType::get(mlirCtx, *w);
       }
       if (std::holds_alternative<SliceSingle>(s))
         return asl::BitsType::get(mlirCtx, 1);
       if (const auto *star = std::get_if<SliceStar>(&s)) {
-        auto w = evalConstUInt(*star->length);
+        auto w = evalConstUInt(*star->length, currentParams);
         if (w)
           return asl::BitsType::get(mlirCtx, *w);
       }
@@ -616,8 +616,8 @@ Value Context::convertExpr(const Expr &expr) {
         auto lo = convertExpr(*range->lo);
         if (!hi || !lo)
           return {};
-        auto hiVal = evalConstUInt(*range->hi);
-        auto loVal = evalConstUInt(*range->lo);
+        auto hiVal = evalConstUInt(*range->hi, currentParams);
+        auto loVal = evalConstUInt(*range->lo, currentParams);
         if (!hiVal || !loVal) {
           emitError(loc) << "non-constant slice range";
           return {};
@@ -631,7 +631,7 @@ Value Context::convertExpr(const Expr &expr) {
         auto width = convertExpr(*len->length);
         if (!lo || !width)
           return {};
-        auto widthVal = evalConstUInt(*len->length);
+        auto widthVal = evalConstUInt(*len->length, currentParams);
         if (!widthVal) {
           emitError(loc) << "non-constant slice width";
           return {};
@@ -653,7 +653,7 @@ Value Context::convertExpr(const Expr &expr) {
         auto width = convertExpr(*star->length);
         if (!factor || !width)
           return {};
-        auto widthVal = evalConstUInt(*star->length);
+        auto widthVal = evalConstUInt(*star->length, currentParams);
         if (!widthVal) {
           emitError(loc) << "non-constant slice_elem width";
           return {};

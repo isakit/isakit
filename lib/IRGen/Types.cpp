@@ -11,22 +11,6 @@ using namespace aslkit;
 using namespace aslkit::ast;
 using namespace mlir;
 
-std::optional<unsigned> Context::evalConstUInt(const Expr &expr,
-                                               const ParamBindings &params) {
-  if (const auto *lit = std::get_if<ELiteral>(&expr.desc))
-    if (const auto *i = std::get_if<LitInt>(&lit->value)) {
-      unsigned val;
-      if (!llvm::StringRef(i->value).getAsInteger(10, val))
-        return val;
-    }
-  // Handle parameterized variables (e.g. N in bits(N)).
-  if (const auto *var = std::get_if<EVar>(&expr.desc)) {
-    auto it = params.find(var->name);
-    if (it != params.end())
-      return static_cast<unsigned>(it->second.getZExtValue());
-  }
-  return std::nullopt;
-}
 
 std::optional<SmallVector<asl::FieldInfo>>
 Context::convertFields(const std::vector<Field> &fields,
