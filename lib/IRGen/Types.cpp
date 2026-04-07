@@ -22,7 +22,7 @@ std::optional<unsigned> Context::evalConstUInt(const Expr &expr,
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
     auto it = params.find(var->name);
     if (it != params.end())
-      return static_cast<unsigned>(it->second);
+      return static_cast<unsigned>(it->second.getZExtValue());
   }
   return std::nullopt;
 }

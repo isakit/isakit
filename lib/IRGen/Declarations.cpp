@@ -57,7 +57,7 @@ LogicalResult Context::convertDecl(const Decl &decl) {
 
 LogicalResult Context::convertFunc(const Func &func, Location loc,
                                    StringRef nameOverride,
-                                   const llvm::StringMap<int64_t> &params) {
+                                   const ParamBindings &params) {
   // Skip generic functions unless we're instantiating with concrete params.
   if (!func.parameters.empty() && params.empty())
     return success();
@@ -105,8 +105,10 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   auto &entryBlock = *funcOp.addEntryBlock();
   builder.setInsertionPointToStart(&entryBlock);
 
-  // Bind argument names in the symbol table.
+  // Bind argument names and set parameter bindings.
   ValueScope scope(valueSymbols);
+  auto savedParams = std::move(currentParams);
+  currentParams = params;
   for (size_t i = 0; i < func.args.size(); i++)
     valueSymbols.insert(func.args[i].first, entryBlock.getArgument(i));
 
@@ -123,6 +125,7 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
       !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
     asl::ReturnOp::create(builder, loc, ValueRange{});
 
+  currentParams = std::move(savedParams);
   return success();
 }
 

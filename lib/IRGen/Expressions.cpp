@@ -108,9 +108,16 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
 
   // Bitvector operations.
   if (mlir::isa<asl::BitsType>(ty)) {
+    Type rhsTy = rhs.getType();
     switch (op) {
-    case BinOp::ADD:  return createBinop<asl::AddBitsOp>(builder, loc, lhs, rhs);
-    case BinOp::SUB:  return createBinop<asl::SubBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::ADD:
+      if (mlir::isa<asl::IntType>(rhsTy))
+        return asl::AddBitsIntOp::create(builder, loc, lhs, rhs).getResult();
+      return createBinop<asl::AddBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::SUB:
+      if (mlir::isa<asl::IntType>(rhsTy))
+        return asl::SubBitsIntOp::create(builder, loc, lhs, rhs).getResult();
+      return createBinop<asl::SubBitsOp>(builder, loc, lhs, rhs);
     case BinOp::AND:  return createBinop<asl::AndBitsOp>(builder, loc, lhs, rhs);
     case BinOp::OR:   return createBinop<asl::OrBitsOp>(builder, loc, lhs, rhs);
     case BinOp::XOR:  return createBinop<asl::XorBitsOp>(builder, loc, lhs, rhs);
@@ -367,14 +374,14 @@ Value Context::convertCall(const Call &call, Location loc) {
   ParamBindings params;
   std::string mangledName = call.name;
   for (size_t i = 0; i < call.params.size(); i++) {
-    auto val = evalConstUInt(*call.params[i]);
+    auto val = evalConstUInt(*call.params[i], currentParams);
     if (!val) {
       emitError(loc) << "non-constant type parameter in call to '"
                      << call.name << "'";
       return {};
     }
     if (i < callee->parameters.size())
-      params[callee->parameters[i].first] = *val;
+      params[callee->parameters[i].first] = APInt(64, *val);
     mangledName += "_" + std::to_string(*val);
   }
 
@@ -475,7 +482,7 @@ Type Context::convertExprType(const Expr &expr) {
       for (size_t i = 0; i < call->call.params.size() && i < callee->parameters.size(); i++) {
         auto val = evalConstUInt(*call->call.params[i]);
         if (val)
-          params[callee->parameters[i].first] = *val;
+          params[callee->parameters[i].first] = APInt(64, *val);
       }
       return convertType(**callee->returnType, params);
     }
@@ -514,6 +521,17 @@ Value Context::convertExpr(const Expr &expr) {
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
     auto val = valueSymbols.lookup(var->name);
     if (val) return val;
+    // Check if it's a type parameter (e.g. N in a monomorphized function).
+    auto paramIt = currentParams.find(var->name);
+    if (paramIt != currentParams.end()) {
+      APInt apVal = paramIt->second;
+      unsigned width = std::max(apVal.getBitWidth(), 64u);
+      if (width > apVal.getBitWidth())
+        apVal = apVal.sext(width);
+      auto intTy = IntegerType::get(mlirCtx, width);
+      auto attr = IntegerAttr::get(intTy, apVal);
+      return asl::IntConstantOp::create(builder, loc, attr).getResult();
+    }
     // Check if it's a global variable.
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
@@ -674,7 +692,13 @@ Value Context::convertExpr(const Expr &expr) {
   if (const auto *pat = std::get_if<EPattern>(&expr.desc))
     return convertPattern(*pat->expr, *pat->pattern);
 
-  // TODO: EGetField, ERecord, ETuple, EATC, EArbitrary
+  if (const auto *arb = std::get_if<EArbitrary>(&expr.desc)) {
+    auto ty = convertType(*arb->ty, currentParams);
+    if (!ty) return {};
+    return asl::ArbitraryOp::create(builder, loc, ty).getResult();
+  }
+
+  // TODO: EGetField, ERecord, ETuple, EATC
   emitError(loc) << "unsupported expression";
   return {};
 }

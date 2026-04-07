@@ -7,6 +7,7 @@
 #include "aslkit/IRGen/IRGen.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/Verifier.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
@@ -146,8 +147,11 @@ int main(int argc, char **argv) {
       return 1;
     }
 
+    bool verifyFailed = mlir::failed(mlir::verify(module));
     module->print(*os);
     *os << "\n";
+    if (verifyFailed)
+      return 1;
     return 0;
   }
 

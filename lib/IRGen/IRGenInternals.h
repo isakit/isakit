@@ -69,7 +69,11 @@ struct Context {
 
   /// Parameter bindings for monomorphization. Maps parameter names (e.g. "N")
   /// to concrete integer values (e.g. 32).
-  using ParamBindings = llvm::StringMap<int64_t>;
+  using ParamBindings = llvm::StringMap<llvm::APInt>;
+
+  /// Current function's parameter bindings. Set by convertFunc, used by
+  /// convertExpr to resolve parameter references like E_Var("N").
+  ParamBindings currentParams;
 
   // -----------------------------------------------------------------------
   // Construction
@@ -180,7 +184,7 @@ struct Context {
   mlir::LogicalResult
   convertFunc(const ast::Func &func, mlir::Location loc,
               llvm::StringRef nameOverride = {},
-              const llvm::StringMap<int64_t> &params = {});
+              const ParamBindings &params = {});
 
   /// Convert a type declaration.
   mlir::LogicalResult convertTypeDecl(const ast::TypeDecl &td,

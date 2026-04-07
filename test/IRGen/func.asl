@@ -36,3 +36,21 @@ begin
   Nop();
   return;
 end;
+
+// Parameterized function that uses its parameter as a value.
+impdef func Prim{N}(x : bits(N)) => bits(N)
+begin
+  return ARBITRARY : bits(N);
+end;
+
+func UseParam{N}(x : bits(N)) => bits(N)
+begin
+  return Prim{N}(x);
+end;
+
+// CHECK-DAG: asl.func @UseParam_16(%arg0: !asl.bits<16>) -> !asl.bits<16>
+// CHECK-DAG: asl.call @Prim_16
+func CallUseParam(x : bits(16)) => bits(16)
+begin
+  return UseParam{16}(x);
+end;
