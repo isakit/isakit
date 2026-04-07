@@ -59,8 +59,8 @@ begin
 end;
 
 // CHECK-LABEL: asl.func @ShortAnd
-// CHECK:   asl.if %arg0 -> (i1)
-// CHECK:     asl.yield %arg1
+// CHECK:   scf.if %arg0 -> (i1)
+// CHECK:     scf.yield %arg1
 // CHECK:   } else {
 // CHECK:     arith.constant false
 func ShortAnd(a : boolean, b : boolean) => boolean
@@ -69,10 +69,10 @@ begin
 end;
 
 // CHECK-LABEL: asl.func @ShortOr
-// CHECK:   asl.if %arg0 -> (i1)
+// CHECK:   scf.if %arg0 -> (i1)
 // CHECK:     arith.constant true
 // CHECK:   } else {
-// CHECK:     asl.yield %arg1
+// CHECK:     scf.yield %arg1
 func ShortOr(a : boolean, b : boolean) => boolean
 begin
   return a || b;

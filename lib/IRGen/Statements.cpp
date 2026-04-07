@@ -153,24 +153,97 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
     return success();
   }
 
-  // TODO: implement statement conversion for each StmtDesc variant.
-  // Switch on stmt.desc and emit the corresponding MLIR ops:
-  //   SPass        -> no-op
-  //   SSeq         -> convert s1, then s2
-  //   SDecl        -> convert init expr, bind in valueSymbols
-  //   SAssign      -> convert RHS, then convertAssign for LHS
-  //   SCall        -> asl.call (as statement, ignore results)
-  //   SReturn      -> asl.return
-  //   SCond        -> asl.if (with yield for mutated variables)
-  //   SAssert      -> asl.assert
-  //   SFor         -> asl.for with iter_args for mutated variables
-  //   SWhile       -> asl.while
-  //   SRepeat      -> asl.repeat
-  //   SThrow       -> asl.throw
-  //   STry         -> asl.try with catch regions
-  //   SPrint       -> asl.print
-  //   SUnreachable -> asl.unreachable
-  //   SPragma      -> ignored or asl.pragma
+  if (const auto *forS = std::get_if<SFor>(&stmt.desc)) {
+    auto lb = convertExpr(*forS->startE);
+    auto ub = convertExpr(*forS->endE);
+    if (!lb || !ub)
+      return failure();
+
+    auto intTy = asl::IntType::get(mlirCtx);
+    auto c1 = asl::IntConstantOp::create(
+                  builder, loc,
+                  IntegerAttr::get(IntegerType::get(mlirCtx, 64), 1))
+                  .getResult();
+
+    Region *parentRegion = builder.getInsertionBlock()->getParent();
+
+    // header: check induction var against bound.
+    Block *headerBlock = new Block();
+    headerBlock->addArgument(intTy, loc); // induction variable
+    Block *bodyBlock = new Block();
+    Block *exitBlock = new Block();
+
+    // Branch from current block to header with initial value.
+    cf::BranchOp::create(builder, loc, headerBlock, ValueRange{lb});
+
+    // Header block: compare and branch.
+    parentRegion->push_back(headerBlock);
+    builder.setInsertionPointToStart(headerBlock);
+    Value iv = headerBlock->getArgument(0);
+    Value cond;
+    if (forS->dir == ForDirection::Down)
+      cond = asl::GeIntOp::create(builder, loc, iv, ub).getResult();
+    else
+      cond = asl::LeIntOp::create(builder, loc, iv, ub).getResult();
+    cf::CondBranchOp::create(builder, loc, cond, bodyBlock, exitBlock);
+
+    // Body block.
+    parentRegion->push_back(bodyBlock);
+    builder.setInsertionPointToStart(bodyBlock);
+    // Bind induction variable as an immutable let.
+    valueSymbols.insert(forS->indexName, iv);
+    if (failed(convertStmt(*forS->body)))
+      return failure();
+    // Increment/decrement and branch back to header.
+    if (builder.getInsertionBlock()->empty() ||
+        !builder.getInsertionBlock()->back().hasTrait<OpTrait::IsTerminator>()) {
+      Value next;
+      if (forS->dir == ForDirection::Down)
+        next = asl::SubIntOp::create(builder, loc, iv, c1).getResult();
+      else
+        next = asl::AddIntOp::create(builder, loc, iv, c1).getResult();
+      cf::BranchOp::create(builder, loc, headerBlock, ValueRange{next});
+    }
+
+    // Exit block.
+    parentRegion->push_back(exitBlock);
+    builder.setInsertionPointToStart(exitBlock);
+    return success();
+  }
+
+  if (const auto *whileS = std::get_if<SWhile>(&stmt.desc)) {
+    Region *parentRegion = builder.getInsertionBlock()->getParent();
+
+    Block *headerBlock = new Block();
+    Block *bodyBlock = new Block();
+    Block *exitBlock = new Block();
+
+    cf::BranchOp::create(builder, loc, headerBlock);
+
+    // Header: evaluate condition.
+    parentRegion->push_back(headerBlock);
+    builder.setInsertionPointToStart(headerBlock);
+    auto condVal = convertExpr(*whileS->cond);
+    if (!condVal)
+      return failure();
+    cf::CondBranchOp::create(builder, loc, condVal, bodyBlock, exitBlock);
+
+    // Body.
+    parentRegion->push_back(bodyBlock);
+    builder.setInsertionPointToStart(bodyBlock);
+    if (failed(convertStmt(*whileS->body)))
+      return failure();
+    if (builder.getInsertionBlock()->empty() ||
+        !builder.getInsertionBlock()->back().hasTrait<OpTrait::IsTerminator>())
+      cf::BranchOp::create(builder, loc, headerBlock);
+
+    // Exit.
+    parentRegion->push_back(exitBlock);
+    builder.setInsertionPointToStart(exitBlock);
+    return success();
+  }
+
+  // TODO: SRepeat, SThrow, STry, SPrint, SPragma
   emitError(loc) << "unsupported statement";
   return failure();
 }

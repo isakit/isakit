@@ -18,6 +18,7 @@ add_llvm_library(ASLIRGen
   MLIRIR
   MLIRArithDialect
   MLIRControlFlowDialect
+  MLIRSCFDialect
   MLIRFunctionInterfaces
   LLVMSupport
 )

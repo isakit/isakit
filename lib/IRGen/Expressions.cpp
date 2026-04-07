@@ -6,6 +6,7 @@
 
 #include "IRGenInternals.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 
 using namespace aslkit;
 using namespace aslkit::ast;
@@ -380,13 +381,9 @@ Value Context::convertShortCircuit(Value cond, const Expr &rhsExpr,
                                    bool thenIsConst, bool constVal,
                                    Location loc) {
   auto i1Ty = IntegerType::get(mlirCtx, 1);
-
-  OperationState state(loc, asl::IfOp::getOperationName());
-  state.addOperands(cond);
-  state.addTypes(i1Ty);
-  state.addRegion()->emplaceBlock(); // then
-  state.addRegion()->emplaceBlock(); // else
-  auto ifOp = cast<asl::IfOp>(builder.create(state));
+  auto ifOp =
+      scf::IfOp::create(builder, loc, TypeRange{i1Ty}, cond,
+                         /*withElseRegion=*/true);
 
   auto emitConst = [&] {
     auto attr = IntegerAttr::get(i1Ty, constVal ? 1 : 0);
@@ -400,14 +397,14 @@ Value Context::convertShortCircuit(Value cond, const Expr &rhsExpr,
   Value thenVal = thenIsConst ? emitConst() : emitRHS();
   if (!thenVal)
     return {};
-  asl::YieldOp::create(builder, loc, ValueRange{thenVal});
+  scf::YieldOp::create(builder, loc, ValueRange{thenVal});
 
   // Else region.
   builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
   Value elseVal = thenIsConst ? emitRHS() : emitConst();
   if (!elseVal)
     return {};
-  asl::YieldOp::create(builder, loc, ValueRange{elseVal});
+  scf::YieldOp::create(builder, loc, ValueRange{elseVal});
 
   builder.setInsertionPointAfter(ifOp);
   return ifOp.getResult(0);
@@ -720,26 +717,20 @@ Value Context::convertExpr(const Expr &expr) {
       return {};
     }
 
-    OperationState state(loc, asl::IfOp::getOperationName());
-    state.addOperands(condVal);
-    state.addTypes(resTy);
-    auto *thenRegion = state.addRegion();
-    thenRegion->emplaceBlock();
-    auto *elseRegion = state.addRegion();
-    elseRegion->emplaceBlock();
-    auto ifOp = cast<asl::IfOp>(builder.create(state));
+    auto ifOp = scf::IfOp::create(builder, loc, TypeRange{resTy}, condVal,
+                                   /*withElseRegion=*/true);
 
     builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
     auto thenVal = convertExpr(*condE->thenE);
     if (!thenVal)
       return {};
-    asl::YieldOp::create(builder, loc, ValueRange{thenVal});
+    scf::YieldOp::create(builder, loc, ValueRange{thenVal});
 
     builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
     auto elseVal = convertExpr(*condE->elseE);
     if (!elseVal)
       return {};
-    asl::YieldOp::create(builder, loc, ValueRange{elseVal});
+    scf::YieldOp::create(builder, loc, ValueRange{elseVal});
 
     builder.setInsertionPointAfter(ifOp);
     return ifOp.getResult(0);

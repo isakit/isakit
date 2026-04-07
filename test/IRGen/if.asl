@@ -74,12 +74,12 @@ begin
   return x;
 end;
 
-// Conditional expression -- still uses structured asl.if with yields.
+// Conditional expression uses structured scf.if with yields.
 // CHECK-LABEL: asl.func @CondExpr
-// CHECK:   asl.if %{{.*}} -> (!asl.int)
-// CHECK:     asl.yield %arg0
+// CHECK:   scf.if %{{.*}} -> (!asl.int)
+// CHECK:     scf.yield %arg0
 // CHECK:   } else {
-// CHECK:     asl.yield %arg1
+// CHECK:     scf.yield %arg1
 func CondExpr(x : integer, y : integer) => integer
 begin
   return if x > y then x else y;
