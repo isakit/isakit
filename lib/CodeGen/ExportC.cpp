@@ -61,6 +61,7 @@ public:
   LogicalResult emitOp(ArraySetOp op);
   LogicalResult emitOp(ReadGlobalOp op);
   LogicalResult emitOp(WriteGlobalOp op);
+  LogicalResult emitOp(CallOp op);
   LogicalResult emitOp(FuncOp op);
   LogicalResult emitOp(ReturnOp op);
 
@@ -170,7 +171,8 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
             EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, ArrayGetOp,
-            ArraySetOp, ReadGlobalOp, WriteGlobalOp, FuncOp, ReturnOp>(
+            ArraySetOp, ReadGlobalOp, WriteGlobalOp, CallOp, FuncOp,
+            ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
         return op->emitError("unsupported op for C emission: ")
@@ -275,6 +277,30 @@ LogicalResult CEmitter::emitOp(ReadGlobalOp op) {
 LogicalResult CEmitter::emitOp(WriteGlobalOp op) {
   indent();
   os << op.getGlobalName() << " = " << getName(op.getValue()) << ";\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(CallOp op) {
+  unsigned numResults = op.getNumResults();
+  if (numResults > 1)
+    return op.emitError("multi-return calls not yet supported");
+
+  indent();
+  if (numResults == 1) {
+    std::string name = freshName();
+    if (failed(emitType(op.getResult(0).getType())))
+      return op.emitError("unsupported call result type");
+    os << " " << name << " = ";
+    setName(op.getResult(0), name);
+  }
+
+  os << op.getCallee() << "(";
+  for (unsigned i = 0; i < op.getNumOperands(); ++i) {
+    if (i > 0)
+      os << ", ";
+    os << getName(op.getOperand(i));
+  }
+  os << ");\n";
   return success();
 }
 
@@ -453,6 +479,30 @@ LogicalResult CEmitter::emitHeader(ModuleOp module) {
   });
   if (failed(result))
     return failure();
+
+  // Emit function forward declarations.
+  for (auto func : module.getOps<FuncOp>()) {
+    auto funcType = func.getFunctionType();
+    if (funcType.getNumResults() == 0) {
+      os << "void";
+    } else if (funcType.getNumResults() == 1) {
+      if (failed(emitType(funcType.getResult(0))))
+        return failure();
+    } else {
+      continue; // skip multi-return for now
+    }
+    os << " " << func.getName() << "(";
+    for (unsigned i = 0; i < funcType.getNumInputs(); ++i) {
+      if (i > 0)
+        os << ", ";
+      if (failed(emitType(funcType.getInput(i))))
+        return failure();
+    }
+    if (funcType.getNumInputs() == 0)
+      os << "void";
+    os << ");\n";
+  }
+  os << "\n";
 
   // Discover and emit global variable declarations.
   llvm::StringMap<Type> globals;
