@@ -8,6 +8,7 @@
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
@@ -69,6 +70,10 @@ public:
   LogicalResult emitOp(func::CallOp op);
   LogicalResult emitOp(UnreachableOp op);
   LogicalResult emitOp(ArbitraryOp op);
+  LogicalResult emitOp(arith::ConstantOp op);
+  LogicalResult emitOp(arith::XOrIOp op);
+  LogicalResult emitOp(arith::ExtUIOp op);
+  LogicalResult emitOp(arith::IndexCastUIOp op);
   LogicalResult emitOp(func::FuncOp op);
   LogicalResult emitOp(func::ReturnOp op);
 
@@ -180,7 +185,9 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
             SubIntOp, EqIntOp, LeIntOp, EqBitsOp, NotBitsOp, CvtIntBitsOp,
             SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
-            UnreachableOp, ArbitraryOp, func::FuncOp, func::ReturnOp>(
+            UnreachableOp, ArbitraryOp, arith::ConstantOp, arith::XOrIOp,
+            arith::ExtUIOp, arith::IndexCastUIOp, func::FuncOp,
+            func::ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
         return op->emitError("unsupported op for C emission: ")
@@ -366,6 +373,63 @@ LogicalResult CEmitter::emitOp(ArbitraryOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(arith::ConstantOp op) {
+  std::string name = freshName();
+  auto attr = op.getValue();
+  indent();
+  if (auto intAttr = dyn_cast<IntegerAttr>(attr)) {
+    auto type = intAttr.getType();
+    if (auto intTy = dyn_cast<IntegerType>(type); intTy && intTy.getWidth() == 1) {
+      os << "bool " << name << " = " << (intAttr.getValue().getBoolValue() ? "true" : "false") << ";\n";
+    } else {
+      if (failed(emitType(type)))
+        return op.emitError("unsupported arith.constant type");
+      os << " " << name << " = " << intAttr.getValue().getSExtValue() << ";\n";
+    }
+  } else {
+    return op.emitError("unsupported arith.constant attribute kind");
+  }
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(arith::XOrIOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported xori result type");
+  os << " " << name << " = " << getName(op.getLhs()) << " ^ "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(arith::ExtUIOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported extui result type");
+  os << " " << name << " = (";
+  if (failed(emitType(op.getResult().getType())))
+    return failure();
+  os << ")" << getName(op.getIn()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(arith::IndexCastUIOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported index_castui result type");
+  os << " " << name << " = (";
+  if (failed(emitType(op.getResult().getType())))
+    return failure();
+  os << ")" << getName(op.getIn()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(ArrayGetOp op) {
   std::string name = freshName();
   indent();
@@ -435,7 +499,19 @@ LogicalResult CEmitter::emitType(Type type) {
           os << "bool";
           return success();
         }
+        if (t.getWidth() <= 32) {
+          os << "int32_t";
+          return success();
+        }
+        if (t.getWidth() <= 64) {
+          os << "int64_t";
+          return success();
+        }
         return failure();
+      })
+      .Case<IndexType>([&](IndexType) {
+        os << "int64_t";
+        return success();
       })
       .Default([&](Type) { return failure(); });
 }

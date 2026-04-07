@@ -102,6 +102,33 @@ func.func @test_slice_width(%a : !asl.bits<32>) -> !asl.bits<8> {
   return %0 : !asl.bits<8>
 }
 
+// CHECK-LABEL: void test_arith_constant(void) {
+// CHECK:   bool v0 = true;
+// CHECK:   int32_t v1 = 42;
+func.func @test_arith_constant() {
+  %true = arith.constant true
+  %c42 = arith.constant 42 : i32
+  return
+}
+
+// CHECK-LABEL: bool test_arith_xori(bool arg0) {
+// CHECK:   bool v0 = true;
+// CHECK:   bool v1 = arg0 ^ v0;
+// CHECK:   return v1;
+func.func @test_arith_xori(%x : i1) -> i1 {
+  %true = arith.constant true
+  %0 = arith.xori %x, %true : i1
+  return %0 : i1
+}
+
+// CHECK-LABEL: int32_t test_arith_extui(bool arg0) {
+// CHECK:   int32_t v0 = (int32_t)arg0;
+// CHECK:   return v0;
+func.func @test_arith_extui(%x : i1) -> i32 {
+  %0 = arith.extui %x : i1 to i32
+  return %0 : i32
+}
+
 // CHECK-LABEL: uint64_t test_concat(uint64_t arg0, uint64_t arg1) {
 // CHECK:   uint64_t v0 = bv_concat(arg0, 16, arg1, 16);
 // CHECK:   return v0;
