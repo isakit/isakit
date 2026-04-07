@@ -88,7 +88,7 @@ func readDiagram(reg *xmlNode) Diagram {
 func fieldToPattern(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return "_"
+		return "-"
 	}
 	if strings.HasPrefix(text, "!= ") {
 		return "!{'" + text[3:] + "'}"
@@ -119,7 +119,7 @@ func readDecode(d *xmlNode, columns []DiagramField) []string {
 		if pat, ok := values[col.Lo]; ok {
 			result[i] = pat
 		} else {
-			result[i] = "_"
+			result[i] = "-"
 		}
 	}
 	return result
@@ -373,23 +373,31 @@ func writeGroup(w io.Writer, group *DecodeGroup, classes map[string]*ITable, enc
 	}
 
 	fmt.Fprintf(w, "%s// %s\n", ind, group.Label)
-	fmt.Fprintf(w, "%scase (%s) of\n", ind, strings.Join(slices, ", "))
+	caseExpr := strings.Join(slices, ", ")
+	if len(slices) > 1 {
+		caseExpr = "(" + caseExpr + ")"
+	}
+	fmt.Fprintf(w, "%scase %s of\n", ind, caseExpr)
 
 	for _, child := range group.Children {
 		pats := strings.Join(child.Patterns, ", ")
+		whenPat := pats
+		if len(child.Patterns) > 1 {
+			whenPat = "(" + pats + ")"
+		}
 
 		if child.IsGroup {
-			fmt.Fprintf(w, "%s    when (%s) =>\n", ind, pats)
+			fmt.Fprintf(w, "%s    when %s =>\n", ind, whenPat)
 			writeGroup(w, child.Group, classes, encMap, level+2)
 		} else {
 			leaf := child.Leaf
 			if leaf.Allocated && leaf.Predictable {
-				fmt.Fprintf(w, "%s    when (%s) =>\n", ind, pats)
+				fmt.Fprintf(w, "%s    when %s =>\n", ind, whenPat)
 				writeITable(w, leaf.Label, classes, encMap, level+2)
 			} else if !leaf.Allocated {
-				fmt.Fprintf(w, "%s    when (%s) => UNDEFINED(); // %s\n", ind, pats, leaf.Label)
+				fmt.Fprintf(w, "%s    when %s => UNDEFINED(); // %s\n", ind, whenPat, leaf.Label)
 			} else {
-				fmt.Fprintf(w, "%s    when (%s) => UNPREDICTABLE(); // %s\n", ind, pats, leaf.Label)
+				fmt.Fprintf(w, "%s    when %s => UNPREDICTABLE(); // %s\n", ind, whenPat, leaf.Label)
 			}
 		}
 	}
@@ -432,22 +440,30 @@ func writeITable(w io.Writer, iclassID string, classes map[string]*ITable, encMa
 		}
 	}
 
-	fmt.Fprintf(w, "%scase (%s) of\n", ind, strings.Join(slices, ", "))
+	caseExpr := strings.Join(slices, ", ")
+	if len(slices) > 1 {
+		caseExpr = "(" + caseExpr + ")"
+	}
+	fmt.Fprintf(w, "%scase %s of\n", ind, caseExpr)
 
 	for _, row := range table.Rows {
 		pats := strings.Join(row.Patterns, ", ")
+		whenPat := pats
+		if len(row.Patterns) > 1 {
+			whenPat = "(" + pats + ")"
+		}
 		if row.Undef {
-			fmt.Fprintf(w, "%s    when (%s) => UNDEFINED();\n", ind, pats)
+			fmt.Fprintf(w, "%s    when %s => UNDEFINED();\n", ind, whenPat)
 		} else if row.Unpred {
-			fmt.Fprintf(w, "%s    when (%s) => UNPREDICTABLE();\n", ind, pats)
+			fmt.Fprintf(w, "%s    when %s => UNPREDICTABLE();\n", ind, whenPat)
 		} else if row.Nop {
-			fmt.Fprintf(w, "%s    when (%s) => NOP();\n", ind, pats)
+			fmt.Fprintf(w, "%s    when %s => NOP();\n", ind, whenPat)
 		} else {
 			funcName := encMap[row.EncName]
 			if funcName == "" {
-				fmt.Fprintf(w, "%s    when (%s) => // unresolved: %s\n", ind, pats, row.EncName)
+				fmt.Fprintf(w, "%s    when %s => // unresolved: %s\n", ind, whenPat, row.EncName)
 			} else {
-				fmt.Fprintf(w, "%s    when (%s) => %s(instruction);\n", ind, pats, funcName)
+				fmt.Fprintf(w, "%s    when %s => %s(instruction);\n", ind, whenPat, funcName)
 			}
 		}
 	}
