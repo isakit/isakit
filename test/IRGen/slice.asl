@@ -61,3 +61,12 @@ begin
   r[i *: 8] = v;
   return r;
 end;
+
+// Slicing an integer inserts a cvt_int_bits conversion.
+// CHECK-LABEL: func.func private @IntSlice
+// CHECK:   asl.cvt_int_bits {{.*}} : !asl.int -> !asl.bits<8>
+// CHECK:   asl.slice_width
+func IntSlice(x : integer) => bits(8)
+begin
+  return x[7:0];
+end;

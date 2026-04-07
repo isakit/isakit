@@ -613,6 +613,30 @@ Value Context::convertExpr(const Expr &expr) {
     auto input = convertExpr(*slice->expr);
     if (!input)
       return {};
+    // If slicing an integer, convert to bitvector first.
+    if (mlir::isa<asl::IntType>(input.getType())) {
+      // Determine the required bitvector width from the slice.
+      unsigned width = 0;
+      const auto &s0 = slice->slices[0];
+      if (const auto *range = std::get_if<SliceRange>(&s0)) {
+        auto hiVal = evalConstUInt(*range->hi, currentParams);
+        if (hiVal)
+          width = *hiVal + 1;
+      } else if (const auto *len = std::get_if<SliceLength>(&s0)) {
+        auto wVal = evalConstUInt(*len->length, currentParams);
+        // start + width is an upper bound; just use width for cvt.
+        if (wVal)
+          width = *wVal;
+      } else if (std::holds_alternative<SliceSingle>(s0)) {
+        width = 1;
+      }
+      if (width == 0) {
+        emitError(loc) << "cannot determine width for integer slice";
+        return {};
+      }
+      auto bvTy = asl::BitsType::get(mlirCtx, width);
+      input = asl::CvtIntBitsOp::create(builder, loc, bvTy, input).getResult();
+    }
     if (slice->slices.size() == 1) {
       const auto &s = slice->slices[0];
       if (const auto *range = std::get_if<SliceRange>(&s)) {
@@ -770,7 +794,13 @@ Value Context::convertExpr(const Expr &expr) {
     return asl::ArbitraryOp::create(builder, loc, ty).getResult();
   }
 
-  // TODO: EGetField, ERecord, ETuple, EATC
+  // Asserting type conversion (expr as ty). Integer constraints are erased
+  // at the IR level, so this is currently a no-op.
+  // TODO: emit runtime assertions for ATC constraint checks.
+  if (const auto *atc = std::get_if<EATC>(&expr.desc))
+    return convertExpr(*atc->expr);
+
+  // TODO: EGetField, ERecord, ETuple
   emitError(loc) << "unsupported expression";
   return {};
 }

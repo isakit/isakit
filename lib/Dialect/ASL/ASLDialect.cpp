@@ -18,27 +18,6 @@ using namespace aslkit::asl;
 // Inliner interface
 //===----------------------------------------------------------------------===//
 
-namespace {
-struct ASLInlinerInterface : public mlir::DialectInlinerInterface {
-  using mlir::DialectInlinerInterface::DialectInlinerInterface;
-
-  bool isLegalToInline(mlir::Operation *call, mlir::Operation *callable,
-                       bool wouldBeCloned) const final {
-    return true;
-  }
-
-  bool isLegalToInline(mlir::Operation *, mlir::Region *, bool,
-                       mlir::IRMapping &) const final {
-    return true;
-  }
-
-  bool isLegalToInline(mlir::Region *, mlir::Region *, bool,
-                       mlir::IRMapping &) const final {
-    return true;
-  }
-};
-} // namespace
-
 //===----------------------------------------------------------------------===//
 // Dialect specification.
 //===----------------------------------------------------------------------===//
@@ -58,8 +37,6 @@ void ASLDialect::initialize() {
 #define GET_OP_LIST
 #include "aslkit/Dialect/ASL/ASL.cpp.inc"
       >();
-
-  addInterfaces<ASLInlinerInterface>();
 }
 
 //===----------------------------------------------------------------------===//

@@ -1,4 +1,4 @@
-// RUN: %aslkit --emit-aslir -O --entry=Public1,Public2 -Wa,--no-stdlib %s | FileCheck %s
+// RUN: %aslkit --emit-aslir -O --gc-functions --entry=Public1,Public2 -Wa,--no-stdlib %s | FileCheck %s
 
 // CHECK: func.func @Public1
 func Public1() => integer

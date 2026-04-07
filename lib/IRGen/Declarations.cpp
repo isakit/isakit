@@ -122,7 +122,16 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
     return failure();
   }
 
-  // Add implicit return if the block has no terminator.
+  // Erase unreachable trailing blocks (e.g. merge blocks after all
+  // branches return).
+  while (funcOp.getBody().getBlocks().size() > 1) {
+    auto &last = funcOp.getBody().back();
+    if (!last.hasNoPredecessors())
+      break;
+    last.erase();
+  }
+
+  // Add implicit void return for procedures.
   auto &lastBlock = funcOp.getBody().back();
   if (lastBlock.empty() || !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
     func::ReturnOp::create(builder, loc, ValueRange{});

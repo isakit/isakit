@@ -43,6 +43,10 @@ static cl::list<std::string>
                 cl::desc("Entry point functions (public visibility)"),
                 cl::value_desc("name"));
 
+static cl::opt<bool> gcFunctions("gc-functions",
+                                 cl::desc("Remove unused functions"),
+                                 cl::init(false));
+
 static cl::list<std::string>
     inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
 
@@ -204,7 +208,8 @@ int main(int argc, char **argv) {
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
       pm.addPass(mlir::createSCCPPass());
-      pm.addPass(mlir::createSymbolDCEPass());
+      if (gcFunctions)
+        pm.addPass(mlir::createSymbolDCEPass());
       if (mlir::failed(pm.run(module))) {
         errs() << "error: optimization failed\n";
         return 1;
