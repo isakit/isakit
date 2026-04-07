@@ -178,6 +178,13 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
     return success();
   }
 
+  if (const auto *assert = std::get_if<SAssert>(&stmt.desc)) {
+    auto cond = convertExpr(*assert->expr);
+    if (!cond) return failure();
+    asl::AssertOp::create(builder, loc, cond, "");
+    return success();
+  }
+
   if (std::holds_alternative<SUnreachable>(stmt.desc)) {
     asl::UnreachableOp::create(builder, loc);
     return success();

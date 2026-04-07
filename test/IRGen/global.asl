@@ -2,17 +2,15 @@
 
 var _PC : bits(32);
 
-// CHECK: sym_name = "ReadPC"
-// CHECK: asl.read_global
-// CHECK-SAME: "_PC"
+// CHECK-LABEL: asl.func @ReadPC
+// CHECK:   asl.read_global "_PC" : !asl.bits<32>
 func ReadPC() => bits(32)
 begin
   return _PC;
 end;
 
-// CHECK: sym_name = "WritePC"
-// CHECK: asl.write_global
-// CHECK-SAME: "_PC"
+// CHECK-LABEL: asl.func @WritePC
+// CHECK:   asl.write_global "_PC", %arg0 : !asl.bits<32>
 func WritePC(v : bits(32))
 begin
   _PC = v;

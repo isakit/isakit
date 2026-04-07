@@ -117,6 +117,12 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
     return failure();
   }
 
+  // Add implicit return if the block has no terminator.
+  auto &lastBlock = funcOp.getBody().back();
+  if (lastBlock.empty() ||
+      !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
+    asl::ReturnOp::create(builder, loc, ValueRange{});
+
   return success();
 }
 
