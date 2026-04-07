@@ -48,6 +48,11 @@ static cl::opt<bool> gcFunctions("gc-functions",
                                  cl::init(false));
 
 static cl::list<std::string>
+    externFuncs("extern", cl::CommaSeparated,
+                cl::desc("Externally provided functions (emit as declarations)"),
+                cl::value_desc("name"));
+
+static cl::list<std::string>
     inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
 
 static cl::list<std::string>
@@ -175,6 +180,13 @@ int main(int argc, char **argv) {
     for (const auto &name : entryPoints) {
       if (auto fn = module.lookupSymbol<mlir::func::FuncOp>(name))
         fn.setPublic();
+    }
+
+    // Strip bodies from externally provided functions.
+    for (const auto &name : externFuncs) {
+      if (auto fn = module.lookupSymbol<mlir::func::FuncOp>(name)) {
+        fn.getBody().getBlocks().clear();
+      }
     }
 
     // Always run mem2reg to promote local variables to SSA.
