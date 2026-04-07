@@ -395,8 +395,17 @@ Value Context::convertExpr(const Expr &expr) {
   if (const auto *lit = std::get_if<ELiteral>(&expr.desc))
     return convertLiteral(lit->value);
 
-  if (const auto *var = std::get_if<EVar>(&expr.desc))
-    return valueSymbols.lookup(var->name);
+  if (const auto *var = std::get_if<EVar>(&expr.desc)) {
+    auto val = valueSymbols.lookup(var->name);
+    if (val) return val;
+    // Check if it's a global variable.
+    auto it = globalTypes.find(var->name);
+    if (it != globalTypes.end())
+      return asl::ReadGlobalOp::create(builder, unknownLoc, it->second,
+                                        var->name).getResult();
+    emitError(unknownLoc) << "unknown variable '" << var->name << "'";
+    return {};
+  }
 
   if (const auto *call = std::get_if<ECall>(&expr.desc))
     return convertCall(call->call);

@@ -200,6 +200,11 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
 
 LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
   if (const auto *var = std::get_if<LEVar>(&lexpr.desc)) {
+    // Check if it's a global variable.
+    if (globalTypes.count(var->name)) {
+      asl::WriteGlobalOp::create(builder, unknownLoc, var->name, rhs);
+      return success();
+    }
     valueSymbols.insert(var->name, rhs);
     return success();
   }

@@ -61,6 +61,9 @@ struct Context {
   /// enum -> integer conversion and enum_array sizing.
   llvm::StringMap<llvm::SmallVector<std::string>> enumLabels;
 
+  /// Maps global variable names to their MLIR types.
+  llvm::StringMap<mlir::Type> globalTypes;
+
   /// Maps generic function names to their AST declarations. Built during
   /// registerTypes, used for monomorphization.
   llvm::StringMap<const ast::Func *> funcTable;
@@ -160,9 +163,6 @@ struct Context {
   mlir::LogicalResult
   convertFunc(const ast::Func &func, llvm::StringRef nameOverride = {},
               const llvm::StringMap<int64_t> &params = {});
-
-  /// Convert a global storage declaration.
-  mlir::LogicalResult convertGlobalStorage(const ast::GlobalStorage &gs);
 
   /// Convert a type declaration.
   mlir::LogicalResult convertTypeDecl(const ast::TypeDecl &td);

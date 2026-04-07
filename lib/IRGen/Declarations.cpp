@@ -23,6 +23,13 @@ LogicalResult Context::registerTypes(const ast::AST &ast) {
     }
     if (const auto *func = std::get_if<Func>(&decl))
       funcTable[func->name] = func;
+    if (const auto *gs = std::get_if<GlobalStorage>(&decl)) {
+      if (gs->ty) {
+        auto ty = convertType(**gs->ty);
+        if (ty)
+          globalTypes[gs->name] = ty;
+      }
+    }
   }
   return success();
 }
@@ -38,8 +45,8 @@ LogicalResult Context::convertDecls(const ast::AST &ast) {
 LogicalResult Context::convertDecl(const Decl &decl) {
   if (const auto *func = std::get_if<Func>(&decl))
     return convertFunc(*func);
-  if (const auto *gs = std::get_if<GlobalStorage>(&decl))
-    return convertGlobalStorage(*gs);
+  if (std::holds_alternative<GlobalStorage>(decl))
+    return success(); // registered in first pass
   if (const auto *td = std::get_if<TypeDecl>(&decl))
     return convertTypeDecl(*td);
   if (std::holds_alternative<Pragma>(decl))
@@ -111,18 +118,6 @@ LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
   return success();
 }
 
-LogicalResult Context::convertGlobalStorage(const GlobalStorage &gs) {
-  // TODO: implement global storage conversion.
-  //
-  // GDK_Constant / GDK_Config / GDK_Let with initial value:
-  //   If the value is a constant, emit a global constant.
-  //   Otherwise, emit asl.read_global / asl.write_global ops.
-  //
-  // GDK_Var:
-  //   Emit a global variable declaration. Access through
-  //   asl.read_global / asl.write_global.
-  return success();
-}
 
 LogicalResult Context::convertTypeDecl(const TypeDecl &td) {
   // TODO: implement type declaration conversion.
