@@ -545,7 +545,7 @@ def ASL_EnumArraySetOp : ASLOp<"enum_array_set", [Pure,
 // Control flow (10 ops)
 //===----------------------------------------------------------------------===//
 
-def ASL_YieldOp : ASLOp<"yield", [Pure, Terminator]> {
+def ASL_YieldOp : ASLOp<"yield", [Pure, ReturnLike, Terminator]> {
   let summary = "Yield values from a region";
   let description = [{
     Terminates a region and yields values to the parent operation.
@@ -556,7 +556,11 @@ def ASL_YieldOp : ASLOp<"yield", [Pure, Terminator]> {
 }
 
 def ASL_IfOp : ASLOp<"if", [RecursiveMemoryEffects,
-                              NoRegionArguments]> {
+                              NoRegionArguments,
+                              DeclareOpInterfaceMethods<RegionBranchOpInterface, [
+                                "getEntrySuccessorRegions",
+                                "getSuccessorInputs",
+                                "getRegionInvocationBounds"]>]> {
   let summary = "Structured conditional";
   let description = [{
     Structured if/else. Both regions terminate with `asl.yield`,
@@ -797,7 +801,7 @@ def ASL_CallOp : ASLOp<"call", [
   }];
 }
 
-def ASL_ReturnOp : ASLOp<"return", [Pure, Terminator]> {
+def ASL_ReturnOp : ASLOp<"return", [Terminator]> {
   let summary = "Return from an ASL function";
   let description = [{
     Returns values from an `asl.func`. Can appear at any nesting depth
@@ -924,7 +928,7 @@ def ASL_PrintOp : ASLOp<"print", []> {
   let assemblyFormat = "attr-dict (`(` $values^ `)` `:` type($values))?";
 }
 
-def ASL_ArbitraryOp : ASLOp<"arbitrary", [Pure]> {
+def ASL_ArbitraryOp : ASLOp<"arbitrary", []> {
   let summary = "Produce an implementation-defined value";
   let results = (outs AnyType:$result);
   let assemblyFormat = "attr-dict `:` type($result)";
@@ -968,7 +972,7 @@ def ASL_ThrowOp : ASLOp<"throw", [Terminator]> {
 // Type assertion (1 op)
 //===----------------------------------------------------------------------===//
 
-def ASL_AssertTypeOp : ASLOp<"assert_type", [Pure]> {
+def ASL_AssertTypeOp : ASLOp<"assert_type", []> {
   let summary = "Runtime-checked type narrowing";
   let description = [{
     ASL's `expr as ty` -- runtime-checked type narrowing. Throws a dynamic

@@ -931,6 +931,55 @@ LogicalResult IfOp::verify() {
   return success();
 }
 
+void IfOp::getSuccessorRegions(RegionBranchPoint point,
+                               SmallVectorImpl<RegionSuccessor> &regions) {
+  // From then/else regions, branch back to parent.
+  if (!point.isParent()) {
+    regions.push_back(RegionSuccessor::parent());
+    return;
+  }
+  // From parent, branch to then and else (or parent if no else).
+  regions.push_back(RegionSuccessor(&getThenRegion()));
+  if (hasElse())
+    regions.push_back(RegionSuccessor(&getElseRegion()));
+  else
+    regions.push_back(RegionSuccessor::parent());
+}
+
+ValueRange IfOp::getSuccessorInputs(RegionSuccessor successor) {
+  return successor.isParent() ? ValueRange(getResults()) : ValueRange();
+}
+
+void IfOp::getEntrySuccessorRegions(
+    ArrayRef<Attribute> operands,
+    SmallVectorImpl<RegionSuccessor> &regions) {
+  FoldAdaptor adaptor(operands, *this);
+  auto boolAttr = mlir::dyn_cast_or_null<BoolAttr>(adaptor.getCondition());
+  // If condition is unknown or true, then region is reachable.
+  if (!boolAttr || boolAttr.getValue())
+    regions.emplace_back(&getThenRegion());
+  // If condition is unknown or false, else region (or parent) is reachable.
+  if (!boolAttr || !boolAttr.getValue()) {
+    if (hasElse())
+      regions.emplace_back(&getElseRegion());
+    else
+      regions.emplace_back(RegionSuccessor::parent());
+  }
+}
+
+void IfOp::getRegionInvocationBounds(
+    ArrayRef<Attribute> operands,
+    SmallVectorImpl<InvocationBounds> &invocationBounds) {
+  auto cond = mlir::dyn_cast_or_null<BoolAttr>(operands[0]);
+  if (cond) {
+    // Known condition: one region runs once, the other zero times.
+    invocationBounds.emplace_back(0, cond.getValue() ? 1 : 0);
+    invocationBounds.emplace_back(0, cond.getValue() ? 0 : 1);
+  } else {
+    invocationBounds.assign(2, {0, 1});
+  }
+}
+
 //===----------------------------------------------------------------------===//
 // CaseOp
 //===----------------------------------------------------------------------===//

@@ -10,8 +10,55 @@
 #include "aslkit/Dialect/ASL/ASLTypes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
+#include "mlir/Transforms/InliningUtils.h"
 
 using namespace aslkit::asl;
+
+//===----------------------------------------------------------------------===//
+// Inliner interface
+//===----------------------------------------------------------------------===//
+
+namespace {
+struct ASLInlinerInterface : public mlir::DialectInlinerInterface {
+  using mlir::DialectInlinerInterface::DialectInlinerInterface;
+
+  bool isLegalToInline(mlir::Operation *call, mlir::Operation *callable,
+                       bool wouldBeCloned) const final {
+    // Don't inline functions with early returns (multiple asl.return ops).
+    // The inliner can't handle return ops nested inside structured control
+    // flow regions.
+    if (auto funcOp = mlir::dyn_cast<FuncOp>(callable)) {
+      if (auto *region = funcOp.getCallableRegion()) {
+        unsigned returnCount = 0;
+        region->walk([&](ReturnOp) { ++returnCount; });
+        if (returnCount > 1)
+          return false;
+      }
+    }
+    return true;
+  }
+
+  bool isLegalToInline(mlir::Operation *, mlir::Region *, bool,
+                       mlir::IRMapping &) const final {
+    return true;
+  }
+
+  bool isLegalToInline(mlir::Region *, mlir::Region *, bool,
+                       mlir::IRMapping &) const final {
+    return true;
+  }
+
+  void handleTerminator(mlir::Operation *op,
+                        mlir::ValueRange valuesToRepl) const final {
+    // Only handle asl.return; other terminators (asl.yield) are left as-is.
+    auto returnOp = mlir::dyn_cast<ReturnOp>(op);
+    if (!returnOp)
+      return;
+    for (const auto &it : llvm::enumerate(returnOp.getOperands()))
+      valuesToRepl[it.index()].replaceAllUsesWith(it.value());
+  }
+};
+} // namespace
 
 //===----------------------------------------------------------------------===//
 // Dialect specification.
@@ -32,6 +79,8 @@ void ASLDialect::initialize() {
 #define GET_OP_LIST
 #include "aslkit/Dialect/ASL/ASL.cpp.inc"
       >();
+
+  addInterfaces<ASLInlinerInterface>();
 }
 
 //===----------------------------------------------------------------------===//
