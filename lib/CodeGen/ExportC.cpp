@@ -53,9 +53,13 @@ public:
   LogicalResult emitOp(BitsConstantOp op);
   LogicalResult emitOp(AddBitsOp op);
   LogicalResult emitOp(AddBitsIntOp op);
+  LogicalResult emitOp(AddIntOp op);
   LogicalResult emitOp(SubIntOp op);
   LogicalResult emitOp(EqIntOp op);
+  LogicalResult emitOp(LeIntOp op);
   LogicalResult emitOp(EqBitsOp op);
+  LogicalResult emitOp(NotBitsOp op);
+  LogicalResult emitOp(CvtIntBitsOp op);
   LogicalResult emitOp(SliceWidthOp op);
   LogicalResult emitOp(ConcatOp op);
   LogicalResult emitOp(ArrayGetOp op);
@@ -172,8 +176,9 @@ void CEmitter::indent() {
 
 LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
-      .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, SubIntOp,
-            EqIntOp, EqBitsOp, SliceWidthOp, ConcatOp, ArrayGetOp,
+      .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, AddIntOp,
+            SubIntOp, EqIntOp, LeIntOp, EqBitsOp, NotBitsOp, CvtIntBitsOp,
+            SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
             UnreachableOp, ArbitraryOp, func::FuncOp, func::ReturnOp>(
           [&](auto op) { return emitOp(op); })
@@ -231,6 +236,15 @@ LogicalResult CEmitter::emitOp(AddBitsIntOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(AddIntOp op) {
+  std::string name = freshName();
+  indent();
+  os << "int64_t " << name << " = " << getName(op.getLhs()) << " + "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(SubIntOp op) {
   std::string name = freshName();
   indent();
@@ -249,11 +263,40 @@ LogicalResult CEmitter::emitOp(EqIntOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(LeIntOp op) {
+  std::string name = freshName();
+  indent();
+  os << "bool " << name << " = " << getName(op.getLhs()) << " <= "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(EqBitsOp op) {
   std::string name = freshName();
   indent();
   os << "bool " << name << " = " << getName(op.getLhs()) << " == "
      << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(NotBitsOp op) {
+  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = bv_not(" << getName(op.getInput()) << ", "
+     << width << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(CvtIntBitsOp op) {
+  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
+  std::string name = freshName();
+  indent();
+  os << "uint64_t " << name << " = (uint64_t)" << getName(op.getInput())
+     << " & BV_MASK(" << width << ");\n";
   setName(op.getResult(), name);
   return success();
 }

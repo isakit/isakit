@@ -34,6 +34,14 @@ func.func @test_add_bits_int(%a : !asl.bits<32>, %b : !asl.int) -> !asl.bits<32>
   return %0 : !asl.bits<32>
 }
 
+// CHECK-LABEL: int64_t test_add_int(int64_t arg0, int64_t arg1) {
+// CHECK:   int64_t v0 = arg0 + arg1;
+// CHECK:   return v0;
+func.func @test_add_int(%a : !asl.int, %b : !asl.int) -> !asl.int {
+  %0 = asl.add_int %a, %b : !asl.int
+  return %0 : !asl.int
+}
+
 // CHECK-LABEL: int64_t test_sub_int(int64_t arg0, int64_t arg1) {
 // CHECK:   int64_t v0 = arg0 - arg1;
 // CHECK:   return v0;
@@ -50,12 +58,36 @@ func.func @test_eq_int(%a : !asl.int, %b : !asl.int) -> i1 {
   return %0 : i1
 }
 
+// CHECK-LABEL: bool test_le_int(int64_t arg0, int64_t arg1) {
+// CHECK:   bool v0 = arg0 <= arg1;
+// CHECK:   return v0;
+func.func @test_le_int(%a : !asl.int, %b : !asl.int) -> i1 {
+  %0 = asl.le_int %a, %b : !asl.int
+  return %0 : i1
+}
+
 // CHECK-LABEL: bool test_eq_bits(uint64_t arg0, uint64_t arg1) {
 // CHECK:   bool v0 = arg0 == arg1;
 // CHECK:   return v0;
 func.func @test_eq_bits(%a : !asl.bits<32>, %b : !asl.bits<32>) -> i1 {
   %0 = asl.eq_bits %a, %b : !asl.bits<32>
   return %0 : i1
+}
+
+// CHECK-LABEL: uint64_t test_not_bits(uint64_t arg0) {
+// CHECK:   uint64_t v0 = bv_not(arg0, 32);
+// CHECK:   return v0;
+func.func @test_not_bits(%a : !asl.bits<32>) -> !asl.bits<32> {
+  %0 = asl.not_bits %a : !asl.bits<32>
+  return %0 : !asl.bits<32>
+}
+
+// CHECK-LABEL: uint64_t test_cvt_int_bits(int64_t arg0) {
+// CHECK:   uint64_t v0 = (uint64_t)arg0 & BV_MASK(16);
+// CHECK:   return v0;
+func.func @test_cvt_int_bits(%a : !asl.int) -> !asl.bits<16> {
+  %0 = asl.cvt_int_bits %a : !asl.int -> !asl.bits<16>
+  return %0 : !asl.bits<16>
 }
 
 // CHECK-LABEL: uint64_t test_slice_width(uint64_t arg0) {
