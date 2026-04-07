@@ -85,7 +85,7 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
       emitError(loc) << "in function '" << funcName << "'";
       return failure();
     }
-    if (auto tup = mlir::dyn_cast<TupleType>(retTy)) {
+    if (auto tup = mlir::dyn_cast<asl::TupleType>(retTy)) {
       resultTypes.append(tup.getTypes().begin(), tup.getTypes().end());
     } else {
       resultTypes.push_back(retTy);

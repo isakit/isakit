@@ -865,6 +865,25 @@ LogicalResult RecordCreateOp::verify() {
 }
 
 //===----------------------------------------------------------------------===//
+// TupleCreateOp / TupleGetOp
+//===----------------------------------------------------------------------===//
+
+OpFoldResult TupleCreateOp::fold(FoldAdaptor) {
+  // No constant fold; canonicalization handles tuple.get(tuple(...)).
+  return {};
+}
+
+OpFoldResult TupleGetOp::fold(FoldAdaptor) {
+  // tuple.get(tuple(a, b, c), i) -> elements[i]
+  if (auto create = getTuple().getDefiningOp<TupleCreateOp>()) {
+    auto idx = getIndex();
+    if (idx < create.getElements().size())
+      return create.getElements()[idx];
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
 // CaseOp
 //===----------------------------------------------------------------------===//
 

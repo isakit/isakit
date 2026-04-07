@@ -725,6 +725,28 @@ def ASL_SetFieldOp : ASLOp<"set_field", [Pure,
 }
 
 //===----------------------------------------------------------------------===//
+// Tuples (2 ops)
+//===----------------------------------------------------------------------===//
+
+def ASL_TupleCreateOp : ASLOp<"tuple", [Pure]> {
+  let summary = "Construct a tuple from values";
+  let arguments = (ins Variadic<AnyType>:$elements);
+  let results = (outs ASL_AnyType:$result);
+  let assemblyFormat =
+    "`(` $elements `)` attr-dict `:` functional-type($elements, $result)";
+  let hasFolder = 1;
+}
+
+def ASL_TupleGetOp : ASLOp<"tuple.get", [Pure]> {
+  let summary = "Extract an element from a tuple by index";
+  let arguments = (ins ASL_AnyType:$tuple, I64Attr:$index);
+  let results = (outs AnyType:$result);
+  let assemblyFormat =
+    "$tuple `[` $index `]` attr-dict `:` type($tuple) `->` type($result)";
+  let hasFolder = 1;
+}
+
+//===----------------------------------------------------------------------===//
 // Miscellaneous (4 ops)
 //===----------------------------------------------------------------------===//
 

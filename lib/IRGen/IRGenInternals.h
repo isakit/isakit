@@ -112,7 +112,11 @@ struct Context {
   // -----------------------------------------------------------------------
 
   /// Convert an ASL expression to an MLIR Value (rvalue).
+  /// For tuple-producing expressions, returns the first element only.
   mlir::Value convertExpr(const ast::Expr &expr);
+
+  /// Convert an ASL expression, returning multiple values for tuples.
+  llvm::SmallVector<mlir::Value> convertExprMulti(const ast::Expr &expr);
 
   /// Return the MLIR type of an AST expression without emitting any ops.
   mlir::Type convertExprType(const ast::Expr &expr);

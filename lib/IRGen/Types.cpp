@@ -122,7 +122,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
         return {};
       elts.push_back(ct);
     }
-    return TupleType::get(mlirCtx, elts);
+    return asl::TupleType::get(mlirCtx, elts);
   }
 
   if (const auto *arr = std::get_if<TArray>(&ty.desc)) {

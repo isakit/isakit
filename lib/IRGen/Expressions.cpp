@@ -457,14 +457,17 @@ Value Context::convertCall(const Call &call, Location loc) {
 
   // Derive result types from the callee's return type.
   SmallVector<Type> resultTypes;
+  asl::TupleType tupRetTy;
   if (callee->returnType) {
     auto retTy = convertType(**callee->returnType, params);
     if (!retTy)
       return {};
-    if (auto tup = mlir::dyn_cast<TupleType>(retTy))
+    if (auto tup = mlir::dyn_cast<asl::TupleType>(retTy)) {
       resultTypes.append(tup.getTypes().begin(), tup.getTypes().end());
-    else
+      tupRetTy = tup;
+    } else {
       resultTypes.push_back(retTy);
+    }
   }
 
   // Convert arguments.
@@ -486,8 +489,10 @@ Value Context::convertCall(const Call &call, Location loc) {
     return {};
   if (callOp.getNumResults() == 1)
     return callOp.getResult(0);
-  // TODO: handle multiple results (tuples)
-  return callOp.getResult(0);
+  // Pack multiple results into an asl.tuple.
+  SmallVector<Value> results(callOp.getResults());
+  return asl::TupleCreateOp::create(builder, loc, tupRetTy, results)
+      .getResult();
 }
 
 Type Context::convertExprType(const Expr &expr) {
@@ -955,7 +960,57 @@ Value Context::convertExpr(const Expr &expr) {
     return result;
   }
 
-  // TODO: ETuple, EGetItem
+  if (const auto *tup = std::get_if<ETuple>(&expr.desc)) {
+    SmallVector<Value> elts;
+    SmallVector<Type> eltTypes;
+    for (const auto &e : tup->exprs) {
+      auto val = convertExpr(*e);
+      if (!val)
+        return {};
+      elts.push_back(val);
+      eltTypes.push_back(val.getType());
+    }
+    auto tupTy = asl::TupleType::get(mlirCtx, eltTypes);
+    return asl::TupleCreateOp::create(builder, loc, tupTy, elts).getResult();
+  }
+
+  if (const auto *item = std::get_if<EGetItem>(&expr.desc)) {
+    auto tup = convertExpr(*item->expr);
+    if (!tup)
+      return {};
+    auto tupTy = mlir::dyn_cast<asl::TupleType>(tup.getType());
+    if (!tupTy) {
+      emitError(loc) << "tuple element access on non-tuple type";
+      return {};
+    }
+    if (item->index < 0 ||
+        static_cast<size_t>(item->index) >= tupTy.getTypes().size()) {
+      emitError(loc) << "tuple index " << item->index << " out of range";
+      return {};
+    }
+    auto resultTy = tupTy.getTypes()[item->index];
+    return asl::TupleGetOp::create(builder, loc, resultTy, tup, item->index)
+        .getResult();
+  }
+
   emitError(loc) << "unsupported expression";
   return {};
+}
+
+SmallVector<Value> Context::convertExprMulti(const Expr &expr) {
+  auto val = convertExpr(expr);
+  if (!val)
+    return {};
+  // If the expression produced a tuple, unpack it.
+  if (auto tupTy = mlir::dyn_cast<asl::TupleType>(val.getType())) {
+    SmallVector<Value> results;
+    Location loc = this->loc(expr.posStart);
+    for (size_t i = 0; i < tupTy.getTypes().size(); i++) {
+      results.push_back(
+          asl::TupleGetOp::create(builder, loc, tupTy.getTypes()[i], val, i)
+              .getResult());
+    }
+    return results;
+  }
+  return {val};
 }

@@ -115,11 +115,24 @@ Reference to a mutable local variable of element type `T`. Created by
 These are promoted to SSA values (block arguments) by MLIR's `mem2reg`
 pass. After mem2reg, no `!asl.ref` values remain in the IR.
 
-### Tuples
+### `!asl.tuple<T1, T2, ...>`
 
-ASL tuples (used for multiple return values) are represented as multiple
-SSA results on the defining operation, following standard MLIR convention.
-No separate tuple type is needed.
+Tuple type for multiple return values and destructuring. Tuples are
+constructed with `asl.tuple` and elements are extracted with
+`asl.tuple.get`. At function boundaries, tuple return types are expanded
+to multiple results on `func.func` / `func.call`; the tuple is packed
+from call results and unpacked at `return` statements.
+
+```mlir
+// Construct a tuple
+%t = asl.tuple(%a, %b) : !asl.tuple<!asl.bits<32>, !asl.bits<4>>
+
+// Extract an element
+%x = asl.tuple.get %t[0] : !asl.tuple<!asl.bits<32>, !asl.bits<4>> -> !asl.bits<32>
+```
+
+A canonicalization fold eliminates `tuple.get(tuple(...))` by forwarding
+the operand directly.
 
 ## Operations
 

@@ -45,7 +45,34 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       }
       return success();
     }
-    // TODO: LDITuple
+    if (const auto *tup = std::get_if<LDITuple>(&decl->item)) {
+      if (!decl->init) {
+        emitError(loc) << "uninitialized tuple declaration";
+        return failure();
+      }
+      auto vals = convertExprMulti(**decl->init);
+      if (vals.empty())
+        return failure();
+      if (vals.size() != tup->names.size()) {
+        emitError(loc) << "tuple destructuring size mismatch: expected "
+                       << tup->names.size() << " but got " << vals.size();
+        return failure();
+      }
+      for (size_t i = 0; i < tup->names.size(); i++) {
+        if (tup->names[i] == "-")
+          continue; // discard
+        if (decl->keyword == DeclKeyword::Var) {
+          auto refTy = asl::RefType::get(mlirCtx, vals[i].getType());
+          auto ref =
+              asl::AllocLocalOp::create(builder, loc, refTy).getResult();
+          asl::WriteLocalOp::create(builder, loc, ref, vals[i]);
+          valueSymbols.insert(tup->names[i], ref);
+        } else {
+          valueSymbols.insert(tup->names[i], vals[i]);
+        }
+      }
+      return success();
+    }
     return success();
   }
 
@@ -64,9 +91,10 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
   if (const auto *ret = std::get_if<SReturn>(&stmt.desc)) {
     SmallVector<Value> operands;
     if (ret->expr) {
-      auto val = convertExpr(**ret->expr);
-      if (val)
-        operands.push_back(val);
+      auto vals = convertExprMulti(**ret->expr);
+      if (vals.empty() && ret->expr)
+        return failure();
+      operands = std::move(vals);
     }
     func::ReturnOp::create(builder, loc, operands);
     return success();
@@ -372,7 +400,27 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
     return success();
   }
 
-  // TODO: LESetEnumArray, LESetFields, LEDestructuring
+  if (const auto *destr = std::get_if<LEDestructuring>(&lexpr.desc)) {
+    auto tupTy = mlir::dyn_cast<asl::TupleType>(rhs.getType());
+    if (!tupTy) {
+      emitError(loc) << "destructuring assignment requires tuple value";
+      return failure();
+    }
+    if (destr->lexprs.size() != tupTy.getTypes().size()) {
+      emitError(loc) << "destructuring size mismatch";
+      return failure();
+    }
+    for (size_t i = 0; i < destr->lexprs.size(); i++) {
+      auto elem =
+          asl::TupleGetOp::create(builder, loc, tupTy.getTypes()[i], rhs, i)
+              .getResult();
+      if (failed(convertAssign(*destr->lexprs[i], elem)))
+        return failure();
+    }
+    return success();
+  }
+
+  // TODO: LESetEnumArray, LESetFields
   emitError(loc) << "unsupported l-expression";
   return failure();
 }
