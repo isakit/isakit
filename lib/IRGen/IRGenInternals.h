@@ -34,8 +34,7 @@ struct Context {
   /// The MLIR op builder, positioned at the current insertion point.
   mlir::OpBuilder builder;
 
-  /// Location to use when no source location is available (positions are
-  /// stripped in the msgpack format).
+  /// Location to use when no source location is available.
   mlir::Location unknownLoc;
 
   // -----------------------------------------------------------------------
@@ -80,6 +79,14 @@ struct Context {
       : mlirCtx(module.getContext()), module(module), builder(module),
         unknownLoc(mlir::UnknownLoc::get(module.getContext())) {}
 
+  /// Convert an AST source position to an MLIR FileLineColLoc.
+  mlir::Location loc(const ast::Position &pos) {
+    if (pos.filename.empty())
+      return unknownLoc;
+    return mlir::FileLineColLoc::get(
+        mlir::StringAttr::get(mlirCtx, pos.filename), pos.line, pos.col);
+  }
+
   // -----------------------------------------------------------------------
   // Type conversion
   // -----------------------------------------------------------------------
@@ -110,20 +117,27 @@ struct Context {
 
   /// Convert an ASL call expression. Handles monomorphization for
   /// parameterized calls.
-  mlir::Value convertCall(const ast::Call &call);
+  mlir::Value convertCall(const ast::Call &call, mlir::Location loc);
 
   /// Convert an ASL literal to an MLIR Value.
-  mlir::Value convertLiteral(const ast::Literal &lit);
+  mlir::Value convertLiteral(const ast::Literal &lit, mlir::Location loc);
 
   /// Convert an ASL binary operation to an MLIR Value.
-  mlir::Value convertBinop(ast::BinOp op, mlir::Value lhs, mlir::Value rhs);
-  mlir::Value convertUnop(ast::UnOp op, mlir::Value operand);
+  mlir::Value convertBinop(ast::BinOp op, mlir::Value lhs, mlir::Value rhs,
+                           mlir::Location loc);
+  mlir::Value convertUnop(ast::UnOp op, mlir::Value operand,
+                          mlir::Location loc);
 
   /// Emit a short-circuit boolean: one branch evaluates rhsExpr, the other
   /// yields constVal. If thenIsConst is true, then branch gets the constant
   /// and else branch gets rhsExpr; otherwise reversed.
   mlir::Value convertShortCircuit(mlir::Value cond, const ast::Expr &rhsExpr,
-                                  bool thenIsConst, bool constVal);
+                                  bool thenIsConst, bool constVal,
+                                  mlir::Location loc);
+
+  /// Convert an EPattern expression to a boolean (i1) value.
+  mlir::Value convertPattern(const ast::Expr &scrutinee,
+                              const ast::Pattern &pattern);
 
   // -----------------------------------------------------------------------
   // Statement conversion
@@ -164,11 +178,13 @@ struct Context {
   /// Convert a function declaration to an asl.func op. For monomorphized
   /// instances, pass the mangled name and concrete parameter bindings.
   mlir::LogicalResult
-  convertFunc(const ast::Func &func, llvm::StringRef nameOverride = {},
+  convertFunc(const ast::Func &func, mlir::Location loc,
+              llvm::StringRef nameOverride = {},
               const llvm::StringMap<int64_t> &params = {});
 
   /// Convert a type declaration.
-  mlir::LogicalResult convertTypeDecl(const ast::TypeDecl &td);
+  mlir::LogicalResult convertTypeDecl(const ast::TypeDecl &td,
+                                      mlir::Location loc);
 };
 
 } // namespace aslkit

@@ -42,6 +42,7 @@ Context::convertFields(const std::vector<Field> &fields,
 }
 
 Type Context::convertType(const Ty &ty, const ParamBindings &params) {
+  Location loc = this->loc(ty.posStart);
   if (std::holds_alternative<TInt>(ty.desc))
     return asl::IntType::get(mlirCtx);
   if (std::holds_alternative<TBool>(ty.desc))
@@ -54,7 +55,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
   if (const auto *bits = std::get_if<TBits>(&ty.desc)) {
     auto width = evalConstUInt(*bits->width, params);
     if (!width) {
-      emitError(unknownLoc) << "non-constant bitvector width";
+      emitError(loc) << "non-constant bitvector width";
       return {};
     }
     return asl::BitsType::get(mlirCtx, *width);
@@ -68,7 +69,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     // Look up the TypeDecl and convert its underlying type.
     auto declIt = typeDeclTable.find(named->name);
     if (declIt == typeDeclTable.end()) {
-      emitError(unknownLoc) << "unknown type name '" << named->name << "'";
+      emitError(loc) << "unknown type name '" << named->name << "'";
       return {};
     }
     const TypeDecl *td = declIt->second;
@@ -116,16 +117,16 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
   }
 
   if (std::holds_alternative<TEnum>(ty.desc)) {
-    emitError(unknownLoc) << "bare TEnum without enclosing TypeDecl";
+    emitError(loc) << "bare TEnum without enclosing TypeDecl";
     return {};
   }
 
   if (std::holds_alternative<TRecord>(ty.desc)) {
-    emitError(unknownLoc) << "bare TRecord without enclosing TypeDecl";
+    emitError(loc) << "bare TRecord without enclosing TypeDecl";
     return {};
   }
   if (std::holds_alternative<TException>(ty.desc)) {
-    emitError(unknownLoc) << "bare TException without enclosing TypeDecl";
+    emitError(loc) << "bare TException without enclosing TypeDecl";
     return {};
   }
 
@@ -147,7 +148,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     if (const auto *lenExpr = std::get_if<ArrayLengthExpr>(&arr->index)) {
       auto len = evalConstUInt(*lenExpr->length, params);
       if (!len) {
-        emitError(unknownLoc) << "non-constant array length";
+        emitError(loc) << "non-constant array length";
         return {};
       }
       return asl::ArrayType::get(mlirCtx, static_cast<uint64_t>(*len), elemTy);
@@ -160,10 +161,10 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
 
   // TCollection is desugared to record.
   if (std::holds_alternative<TCollection>(ty.desc)) {
-    emitError(unknownLoc) << "bare TCollection without enclosing TypeDecl";
+    emitError(loc) << "bare TCollection without enclosing TypeDecl";
     return {};
   }
 
-  emitError(unknownLoc) << "unsupported ASL type";
+  emitError(loc) << "unsupported ASL type";
   return {};
 }

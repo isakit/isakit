@@ -35,6 +35,8 @@ static void collectModifiedVars(const Stmt &stmt,
 }
 
 LogicalResult Context::convertStmt(const Stmt &stmt) {
+  Location loc = this->loc(stmt.posStart);
+
   if (std::holds_alternative<SPass>(stmt.desc))
     return success();
 
@@ -47,7 +49,7 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
   if (const auto *decl = std::get_if<SDecl>(&stmt.desc)) {
     if (const auto *var = std::get_if<LDIVar>(&decl->item)) {
       if (!decl->init) {
-        emitError(unknownLoc) << "uninitialized declaration '" << var->name << "'";
+        emitError(loc) << "uninitialized declaration '" << var->name << "'";
         return failure();
       }
       auto val = convertExpr(**decl->init);
@@ -68,7 +70,7 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
   }
 
   if (const auto *call = std::get_if<SCall>(&stmt.desc)) {
-    convertCall(call->call);
+    convertCall(call->call, loc);
     return success();
   }
 
@@ -79,7 +81,7 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       if (val)
         operands.push_back(val);
     }
-    asl::ReturnOp::create(builder, unknownLoc, operands);
+    asl::ReturnOp::create(builder, loc, operands);
     return success();
   }
 
@@ -113,12 +115,12 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
     bool needsElse = hasElse || !modNames.empty();
 
     // Create IfOp with result types for modified variables.
-    auto ifOp = asl::IfOp::create(builder, unknownLoc, condVal, needsElse);
+    auto ifOp = asl::IfOp::create(builder, loc, condVal, needsElse);
     if (!yieldTypes.empty()) {
       // Recreate with result types — the builder doesn't support them,
       // so we set them manually.
       ifOp->erase();
-      OperationState state(unknownLoc, asl::IfOp::getOperationName());
+      OperationState state(loc, asl::IfOp::getOperationName());
       state.addOperands(condVal);
       state.addTypes(yieldTypes);
       auto *thenRegion = state.addRegion();
@@ -145,7 +147,7 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       auto &thenBlock = ifOp.getThenRegion().front();
       if (thenBlock.empty() ||
           !thenBlock.back().hasTrait<OpTrait::IsTerminator>())
-        asl::YieldOp::create(builder, unknownLoc, thenYields);
+        asl::YieldOp::create(builder, loc, thenYields);
     }
 
     // Convert else branch.
@@ -165,7 +167,7 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       auto &elseBlock = ifOp.getElseRegion().front();
       if (elseBlock.empty() ||
           !elseBlock.back().hasTrait<OpTrait::IsTerminator>())
-        asl::YieldOp::create(builder, unknownLoc, elseYields);
+        asl::YieldOp::create(builder, loc, elseYields);
     }
 
     // Update symbol table with if op results.
@@ -173,6 +175,11 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       valueSymbols.insert(modNames[i], ifOp.getResult(i));
 
     builder.setInsertionPointAfter(ifOp);
+    return success();
+  }
+
+  if (std::holds_alternative<SUnreachable>(stmt.desc)) {
+    asl::UnreachableOp::create(builder, loc);
     return success();
   }
 
@@ -194,15 +201,16 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
   //   SPrint       -> asl.print
   //   SUnreachable -> asl.unreachable
   //   SPragma      -> ignored or asl.pragma
-  emitError(unknownLoc) << "unsupported statement";
+  emitError(loc) << "unsupported statement";
   return failure();
 }
 
 LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
+  Location loc = this->loc(lexpr.posStart);
   if (const auto *var = std::get_if<LEVar>(&lexpr.desc)) {
     // Check if it's a global variable.
     if (globalTypes.count(var->name)) {
-      asl::WriteGlobalOp::create(builder, unknownLoc, var->name, rhs);
+      asl::WriteGlobalOp::create(builder, loc, var->name, rhs);
       return success();
     }
     valueSymbols.insert(var->name, rhs);
@@ -218,28 +226,29 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
     // Read current array, update element, write back.
     auto arrVal = convertLExprToValue(*setArr->lexpr);
     if (!arrVal) return failure();
-    auto newArr = asl::ArraySetOp::create(builder, unknownLoc, arrVal, idx, rhs)
+    auto newArr = asl::ArraySetOp::create(builder, loc, arrVal, idx, rhs)
         .getResult();
     return convertAssign(*setArr->lexpr, newArr);
   }
 
   // TODO: LESlice, LESetField, LESetEnumArray,
   //       LESetCollectionFields, LEDestructuring
-  emitError(unknownLoc) << "unsupported l-expression";
+  emitError(loc) << "unsupported l-expression";
   return failure();
 }
 
 Value Context::convertLExprToValue(const ast::LExpr &lexpr) {
+  Location loc = this->loc(lexpr.posStart);
   if (const auto *var = std::get_if<LEVar>(&lexpr.desc)) {
     auto val = valueSymbols.lookup(var->name);
     if (val) return val;
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
-      return asl::ReadGlobalOp::create(builder, unknownLoc, it->second,
+      return asl::ReadGlobalOp::create(builder, loc, it->second,
                                         var->name).getResult();
-    emitError(unknownLoc) << "unknown variable '" << var->name << "'";
+    emitError(loc) << "unknown variable '" << var->name << "'";
     return {};
   }
-  emitError(unknownLoc) << "unsupported l-expression in read";
+  emitError(loc) << "unsupported l-expression in read";
   return {};
 }

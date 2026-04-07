@@ -13,7 +13,7 @@ using namespace mlir;
 
 LogicalResult Context::registerTypes(const ast::AST &ast) {
   for (const auto &decl : ast) {
-    if (const auto *td = std::get_if<TypeDecl>(&decl)) {
+    if (const auto *td = std::get_if<TypeDecl>(&decl.desc)) {
       typeDeclTable[td->name] = td;
       if (const auto *e = std::get_if<TEnum>(&td->ty->desc)) {
         llvm::SmallVector<std::string> labels(e->labels.begin(),
@@ -21,9 +21,9 @@ LogicalResult Context::registerTypes(const ast::AST &ast) {
         enumLabels[td->name] = std::move(labels);
       }
     }
-    if (const auto *func = std::get_if<Func>(&decl))
+    if (const auto *func = std::get_if<Func>(&decl.desc))
       funcTable[func->name] = func;
-    if (const auto *gs = std::get_if<GlobalStorage>(&decl)) {
+    if (const auto *gs = std::get_if<GlobalStorage>(&decl.desc)) {
       if (gs->ty) {
         auto ty = convertType(**gs->ty);
         if (ty)
@@ -43,18 +43,20 @@ LogicalResult Context::convertDecls(const ast::AST &ast) {
 }
 
 LogicalResult Context::convertDecl(const Decl &decl) {
-  if (const auto *func = std::get_if<Func>(&decl))
-    return convertFunc(*func);
-  if (std::holds_alternative<GlobalStorage>(decl))
+  Location declLoc = loc(decl.posStart);
+  if (const auto *func = std::get_if<Func>(&decl.desc))
+    return convertFunc(*func, declLoc);
+  if (std::holds_alternative<GlobalStorage>(decl.desc))
     return success(); // registered in first pass
-  if (const auto *td = std::get_if<TypeDecl>(&decl))
-    return convertTypeDecl(*td);
-  if (std::holds_alternative<Pragma>(decl))
+  if (const auto *td = std::get_if<TypeDecl>(&decl.desc))
+    return convertTypeDecl(*td, declLoc);
+  if (std::holds_alternative<Pragma>(decl.desc))
     return success(); // pragmas ignored for now
   return success();
 }
 
-LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
+LogicalResult Context::convertFunc(const Func &func, Location loc,
+                                   StringRef nameOverride,
                                    const llvm::StringMap<int64_t> &params) {
   // Skip generic functions unless we're instantiating with concrete params.
   if (!func.parameters.empty() && params.empty())
@@ -67,7 +69,7 @@ LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
   for (const auto &[name, ty] : func.args) {
     auto t = convertType(*ty, params);
     if (!t) {
-      emitError(unknownLoc) << "in function '" << funcName << "'";
+      emitError(loc) << "in function '" << funcName << "'";
       return failure();
     }
     argTypes.push_back(t);
@@ -78,7 +80,7 @@ LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
   if (func.returnType) {
     auto retTy = convertType(**func.returnType, params);
     if (!retTy) {
-      emitError(unknownLoc) << "in function '" << funcName << "'";
+      emitError(loc) << "in function '" << funcName << "'";
       return failure();
     }
     if (auto tup = mlir::dyn_cast<TupleType>(retTy)) {
@@ -92,7 +94,7 @@ LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
   auto funcType = FunctionType::get(mlirCtx, argTypes, resultTypes);
   auto savedIP = builder.saveInsertionPoint();
   builder.setInsertionPointToEnd(module.getBody());
-  auto funcOp = asl::FuncOp::create(builder, unknownLoc, funcName, funcType);
+  auto funcOp = asl::FuncOp::create(builder, loc, funcName, funcType);
   builder.restoreInsertionPoint(savedIP);
 
   // Primitives have no body.
@@ -111,7 +113,7 @@ LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
   // Convert the body.
   const auto &bodyASL = std::get<SubprogramBodyASL>(func.body);
   if (failed(convertStmt(*bodyASL.body))) {
-    emitError(unknownLoc) << "in function '" << funcName << "'";
+    emitError(loc) << "in function '" << funcName << "'";
     return failure();
   }
 
@@ -119,7 +121,7 @@ LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
 }
 
 
-LogicalResult Context::convertTypeDecl(const TypeDecl &td) {
+LogicalResult Context::convertTypeDecl(const TypeDecl &td, Location loc) {
   // TODO: implement type declaration conversion.
   //
   // Most type declarations are already handled in registerTypes().

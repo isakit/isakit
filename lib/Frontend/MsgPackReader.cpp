@@ -64,6 +64,41 @@ class ASTReader {
     return obj->Length;
   }
 
+  // Read the 5 position fields from an annotated wrapper
+  // (called after the 6-element array header has been consumed).
+  Expected<std::pair<Position, Position>> readPositionFields() {
+    auto fname = readString();
+    if (!fname) return fname.takeError();
+    auto sl = readInt(); if (!sl) return sl.takeError();
+    auto sc = readInt(); if (!sc) return sc.takeError();
+    auto el = readInt(); if (!el) return el.takeError();
+    auto ec = readInt(); if (!ec) return ec.takeError();
+    Position posEnd{*fname, static_cast<int>(*el), static_cast<int>(*ec)};
+    Position posStart{std::move(*fname), static_cast<int>(*sl),
+                      static_cast<int>(*sc)};
+    return std::make_pair(std::move(posStart), std::move(posEnd));
+  }
+
+  // Read an annotated node wrapper: [fname, sl, sc, el, ec, desc].
+  // Returns the positions; the stream is left positioned at desc.
+  Expected<std::pair<Position, Position>> readPositionWrapper() {
+    auto len = readArrayHeader();
+    if (!len) return len.takeError();
+    if (*len != 6)
+      return make_error<StringError>("expected 6-element annotated node",
+                                     inconvertibleErrorCode());
+    return readPositionFields();
+  }
+
+  // Like readPositionWrapper but the array header was already read as obj.
+  Expected<std::pair<Position, Position>>
+  readPositionWrapperFrom(const msgpack::Object &obj) {
+    if (obj.Kind != msgpack::Type::Array || obj.Length != 6)
+      return make_error<StringError>("expected 6-element annotated node",
+                                     inconvertibleErrorCode());
+    return readPositionFields();
+  }
+
   // Read a tagged value: an array whose first element is an int tag.
   // Returns (tag, remaining_count). For tag-only values (array len=1),
   // remaining_count is 0.
@@ -322,22 +357,28 @@ private:
   // -----------------------------------------------------------------------
 
   Expected<ExprPtr> readExpr() {
+    auto pos = readPositionWrapper();
+    if (!pos) return pos.takeError();
     auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readExprWithTag(tag);
+    return readExprWithTag(tag, std::move(pos->first), std::move(pos->second));
   }
 
   Expected<ExprPtr> readExprFrom(const msgpack::Object &obj) {
-    auto tag_info = readTagFrom(obj);
+    auto pos = readPositionWrapperFrom(obj);
+    if (!pos) return pos.takeError();
+    auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readExprWithTag(tag);
+    return readExprWithTag(tag, std::move(pos->first), std::move(pos->second));
   }
 
-  Expected<ExprPtr> readExprWithTag(int tag) {
-    auto mk = [](ExprDesc d) -> ExprPtr {
-      return std::make_unique<Expr>(Expr{std::move(d)});
+  Expected<ExprPtr> readExprWithTag(int tag, Position posStart,
+                                    Position posEnd) {
+    auto mk = [&](ExprDesc d) -> ExprPtr {
+      return std::make_unique<Expr>(
+          Expr{std::move(posStart), std::move(posEnd), std::move(d)});
     };
     switch (tag) {
     case 0: { // E_Literal
@@ -460,15 +501,20 @@ private:
   // -----------------------------------------------------------------------
 
   Expected<PatternPtr> readPattern() {
+    auto pos = readPositionWrapper();
+    if (!pos) return pos.takeError();
     auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readPatternWithTag(tag);
+    return readPatternWithTag(tag, std::move(pos->first),
+                              std::move(pos->second));
   }
 
-  Expected<PatternPtr> readPatternWithTag(int tag) {
-    auto mk = [](PatternDesc d) -> PatternPtr {
-      return std::make_unique<Pattern>(Pattern{std::move(d)});
+  Expected<PatternPtr> readPatternWithTag(int tag, Position posStart,
+                                          Position posEnd) {
+    auto mk = [&](PatternDesc d) -> PatternPtr {
+      return std::make_unique<Pattern>(
+          Pattern{std::move(posStart), std::move(posEnd), std::move(d)});
     };
     switch (tag) {
     case 0: return mk(PatAll{});
@@ -552,22 +598,27 @@ private:
   // -----------------------------------------------------------------------
 
   Expected<TyPtr> readTy() {
+    auto pos = readPositionWrapper();
+    if (!pos) return pos.takeError();
     auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readTyWithTag(tag);
+    return readTyWithTag(tag, std::move(pos->first), std::move(pos->second));
   }
 
   Expected<TyPtr> readTyFrom(const msgpack::Object &obj) {
-    auto tag_info = readTagFrom(obj);
+    auto pos = readPositionWrapperFrom(obj);
+    if (!pos) return pos.takeError();
+    auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readTyWithTag(tag);
+    return readTyWithTag(tag, std::move(pos->first), std::move(pos->second));
   }
 
-  Expected<TyPtr> readTyWithTag(int tag) {
-    auto mk = [](TypeDesc d) -> TyPtr {
-      return std::make_unique<Ty>(Ty{std::move(d)});
+  Expected<TyPtr> readTyWithTag(int tag, Position posStart, Position posEnd) {
+    auto mk = [&](TypeDesc d) -> TyPtr {
+      return std::make_unique<Ty>(
+          Ty{std::move(posStart), std::move(posEnd), std::move(d)});
     };
     switch (tag) {
     case 0: { // T_Int
@@ -736,11 +787,14 @@ private:
   // -----------------------------------------------------------------------
 
   Expected<LExprPtr> readLExpr() {
+    auto pos = readPositionWrapper();
+    if (!pos) return pos.takeError();
     auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    auto mk = [](LExprDesc d) -> LExprPtr {
-      return std::make_unique<LExpr>(LExpr{std::move(d)});
+    auto mk = [&](LExprDesc d) -> LExprPtr {
+      return std::make_unique<LExpr>(
+          LExpr{std::move(pos->first), std::move(pos->second), std::move(d)});
     };
     switch (tag) {
     case 0: return mk(LEDiscard{});
@@ -809,22 +863,28 @@ private:
   // -----------------------------------------------------------------------
 
   Expected<StmtPtr> readStmt() {
+    auto pos = readPositionWrapper();
+    if (!pos) return pos.takeError();
     auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readStmtWithTag(tag);
+    return readStmtWithTag(tag, std::move(pos->first), std::move(pos->second));
   }
 
   Expected<StmtPtr> readStmtFrom(const msgpack::Object &obj) {
-    auto tag_info = readTagFrom(obj);
+    auto pos = readPositionWrapperFrom(obj);
+    if (!pos) return pos.takeError();
+    auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
-    return readStmtWithTag(tag);
+    return readStmtWithTag(tag, std::move(pos->first), std::move(pos->second));
   }
 
-  Expected<StmtPtr> readStmtWithTag(int tag) {
-    auto mk = [](StmtDesc d) -> StmtPtr {
-      return std::make_unique<Stmt>(Stmt{std::move(d)});
+  Expected<StmtPtr> readStmtWithTag(int tag, Position posStart,
+                                    Position posEnd) {
+    auto mk = [&](StmtDesc d) -> StmtPtr {
+      return std::make_unique<Stmt>(
+          Stmt{std::move(posStart), std::move(posEnd), std::move(d)});
     };
     switch (tag) {
     case 0: return mk(SPass{});
@@ -975,9 +1035,17 @@ private:
   }
 
   Expected<Decl> readDeclFrom(const msgpack::Object &obj) {
-    auto tag_info = readTagFrom(obj);
+    auto pos = readPositionWrapperFrom(obj);
+    if (!pos) return pos.takeError();
+    auto [posStart, posEnd] = std::move(*pos);
+
+    auto tag_info = readTag();
     if (!tag_info) return tag_info.takeError();
     auto [tag, n] = *tag_info;
+
+    auto mkDecl = [&](DeclDesc d) -> Decl {
+      return Decl{std::move(posStart), std::move(posEnd), std::move(d)};
+    };
 
     switch (tag) {
     case 0: { // D_Func
@@ -1027,19 +1095,19 @@ private:
 
       auto builtin = readBool(); if (!builtin) return builtin.takeError();
 
-      return Decl(Func{std::move(*name), std::move(*params), std::move(*args),
-                        std::move(*body), std::move(*retTy),
-                        static_cast<SubprogramType>(*st), std::move(*rl),
-                        qual, ovr, *builtin});
+      return mkDecl(Func{std::move(*name), std::move(*params), std::move(*args),
+                         std::move(*body), std::move(*retTy),
+                         static_cast<SubprogramType>(*st), std::move(*rl),
+                         qual, ovr, *builtin});
     }
     case 1: { // D_GlobalStorage
       auto kw = readInt(); if (!kw) return kw.takeError();
       auto name = readString(); if (!name) return name.takeError();
       auto ty = readOptTy(); if (!ty) return ty.takeError();
       auto init = readOptExpr(); if (!init) return init.takeError();
-      return Decl(GlobalStorage{static_cast<GlobalDeclKeyword>(*kw),
-                                 std::move(*name), std::move(*ty),
-                                 std::move(*init)});
+      return mkDecl(GlobalStorage{static_cast<GlobalDeclKeyword>(*kw),
+                                  std::move(*name), std::move(*ty),
+                                  std::move(*init)});
     }
     case 2: { // D_TypeDecl
       auto name = readString(); if (!name) return name.takeError();
@@ -1057,13 +1125,14 @@ private:
         auto fields = readFieldList(); if (!fields) return fields.takeError();
         subtype = std::make_pair(std::move(*sname), std::move(*fields));
       }
-      return Decl(TypeDecl{std::move(*name), std::move(*ty), std::move(subtype)});
+      return mkDecl(TypeDecl{std::move(*name), std::move(*ty),
+                             std::move(subtype)});
     }
     case 3: { // D_Pragma
       auto name = readString(); if (!name) return name.takeError();
       auto es = readList<ExprPtr>([&] { return readExpr(); });
       if (!es) return es.takeError();
-      return Decl(ast::Pragma{std::move(*name), std::move(*es)});
+      return mkDecl(ast::Pragma{std::move(*name), std::move(*es)});
     }
     default:
       return make_error<StringError>(

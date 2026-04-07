@@ -11,7 +11,6 @@
 #include <vector>
 
 /// C++ AST types mirroring the OCaml AST from aslref (herdtools7).
-/// Position information is stripped during serialization.
 
 namespace aslkit {
 namespace ast {
@@ -21,6 +20,16 @@ struct Expr;
 struct Ty;
 struct Stmt;
 struct Pattern;
+
+// ---------------------------------------------------------------------------
+// Source positions
+// ---------------------------------------------------------------------------
+
+struct Position {
+  std::string filename;
+  int line = 0;
+  int col = 0;
+};
 
 using ExprPtr = std::unique_ptr<Expr>;
 using TyPtr = std::unique_ptr<Ty>;
@@ -84,6 +93,7 @@ using PatternDesc =
                  PatSingle, PatTuple>;
 
 struct Pattern {
+  Position posStart, posEnd;
   PatternDesc desc;
 };
 
@@ -130,6 +140,7 @@ using ExprDesc =
                  EEnumArray, EArbitrary, EPattern>;
 
 struct Expr {
+  Position posStart, posEnd;
   ExprDesc desc;
 };
 
@@ -182,6 +193,7 @@ using TypeDesc =
                  TRecord, TException, TCollection, TNamed>;
 
 struct Ty {
+  Position posStart, posEnd;
   TypeDesc desc;
 };
 
@@ -210,6 +222,7 @@ using LExprDesc =
                  LEDestructuring>;
 
 struct LExpr {
+  Position posStart, posEnd;
   LExprDesc desc;
 };
 
@@ -262,6 +275,7 @@ using StmtDesc =
                  SPragma>;
 
 struct Stmt {
+  Position posStart, posEnd;
   StmtDesc desc;
 };
 
@@ -308,7 +322,12 @@ struct Pragma {
   std::vector<ExprPtr> args;
 };
 
-using Decl = std::variant<Func, GlobalStorage, TypeDecl, Pragma>;
+using DeclDesc = std::variant<Func, GlobalStorage, TypeDecl, Pragma>;
+
+struct Decl {
+  Position posStart, posEnd;
+  DeclDesc desc;
+};
 
 /// A complete ASL program is a list of declarations.
 using AST = std::vector<Decl>;

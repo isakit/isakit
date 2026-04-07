@@ -133,6 +133,10 @@ int main(int argc, char **argv) {
     mlirCtx.getOrLoadDialect<mlir::arith::ArithDialect>();
     mlir::DiagnosticEngine &diagEngine = mlirCtx.getDiagEngine();
     diagEngine.registerHandler([](mlir::Diagnostic &diag) {
+      if (auto fileLoc = mlir::dyn_cast<mlir::FileLineColLoc>(diag.getLocation()))
+        llvm::errs() << fileLoc.getFilename().getValue() << ":"
+                     << fileLoc.getLine() << ":" << fileLoc.getColumn()
+                     << ": ";
       llvm::errs() << diag << "\n";
     });
 
@@ -151,13 +155,13 @@ int main(int argc, char **argv) {
   *os << "loaded " << ast.size() << " declarations\n";
   size_t funcs = 0, globals = 0, types = 0, pragmas = 0;
   for (const auto &decl : ast) {
-    if (std::holds_alternative<aslkit::ast::Func>(decl))
+    if (std::holds_alternative<aslkit::ast::Func>(decl.desc))
       funcs++;
-    else if (std::holds_alternative<aslkit::ast::GlobalStorage>(decl))
+    else if (std::holds_alternative<aslkit::ast::GlobalStorage>(decl.desc))
       globals++;
-    else if (std::holds_alternative<aslkit::ast::TypeDecl>(decl))
+    else if (std::holds_alternative<aslkit::ast::TypeDecl>(decl.desc))
       types++;
-    else if (std::holds_alternative<aslkit::ast::Pragma>(decl))
+    else if (std::holds_alternative<aslkit::ast::Pragma>(decl.desc))
       pragmas++;
   }
   *os << "  functions: " << funcs << "\n";
