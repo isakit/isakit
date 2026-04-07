@@ -8,5 +8,6 @@ target_link_libraries(ASLCodeGen PUBLIC
   MLIRArithDialect
   MLIRControlFlowDialect
   MLIRFuncDialect
+  MLIRSCFDialect
   MLIRSupport
 )

@@ -11,6 +11,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
 #include "mlir/Pass/Pass.h"
@@ -74,6 +75,11 @@ public:
   LogicalResult emitOp(cf::BranchOp op);
   LogicalResult emitOp(cf::CondBranchOp op);
   LogicalResult emitOp(cf::SwitchOp op);
+  LogicalResult emitOp(scf::IfOp op);
+  LogicalResult emitOp(scf::WhileOp op);
+  LogicalResult emitOp(scf::ConditionOp op);
+  LogicalResult emitOp(scf::YieldOp op);
+  LogicalResult emitOp(scf::IndexSwitchOp op);
   LogicalResult emitOp(arith::ConstantOp op);
   LogicalResult emitOp(arith::XOrIOp op);
   LogicalResult emitOp(arith::ExtUIOp op);
@@ -223,7 +229,9 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
             SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
             UnreachableOp, ArbitraryOp, cf::BranchOp, cf::CondBranchOp,
-            cf::SwitchOp, arith::ConstantOp, arith::XOrIOp,
+            cf::SwitchOp, scf::IfOp, scf::WhileOp, scf::ConditionOp,
+            scf::YieldOp, scf::IndexSwitchOp, arith::ConstantOp,
+            arith::XOrIOp,
             arith::ExtUIOp, arith::IndexCastUIOp, func::FuncOp,
             func::ReturnOp>(
           [&](auto op) { return emitOp(op); })
@@ -460,6 +468,138 @@ LogicalResult CEmitter::emitOp(cf::SwitchOp op) {
                             op.getDefaultOperands())))
       return failure();
   }
+  indent();
+  os << "}\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(scf::IfOp op) {
+  // Declare result variables if the if yields values.
+  SmallVector<std::string> resultNames;
+  for (auto result : op.getResults()) {
+    std::string name = freshName();
+    indent();
+    if (failed(emitType(result.getType())))
+      return op.emitError("unsupported scf.if result type");
+    os << " " << name << ";\n";
+    setName(result, name);
+    resultNames.push_back(name);
+  }
+
+  indent();
+  os << "if (" << getName(op.getCondition()) << ") {\n";
+  {
+    IndentScope scope(*this);
+    if (failed(emitBlock(op.getThenRegion().front())))
+      return failure();
+  }
+  if (!op.getElseRegion().empty()) {
+    indent();
+    os << "} else {\n";
+    {
+      IndentScope scope(*this);
+      if (failed(emitBlock(op.getElseRegion().front())))
+        return failure();
+    }
+  }
+  indent();
+  os << "}\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(scf::YieldOp op) {
+  // Assign yielded values to the parent op's result variables.
+  Operation *parent = op->getParentOp();
+  for (auto [yielded, result] :
+       llvm::zip(op.getOperands(), parent->getResults())) {
+    indent();
+    os << getName(result) << " = " << getName(yielded) << ";\n";
+  }
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(scf::WhileOp op) {
+  // Declare result/iter variables.
+  SmallVector<std::string> iterNames;
+  auto beforeArgs = op.getBeforeArguments();
+  for (auto [arg, init] : llvm::zip(beforeArgs, op.getInits())) {
+    std::string name = freshName();
+    indent();
+    if (failed(emitType(arg.getType())))
+      return op.emitError("unsupported while iter arg type");
+    os << " " << name << " = " << getName(init) << ";\n";
+    setName(arg, name);
+    iterNames.push_back(name);
+  }
+
+  // Map results to the same variables.
+  for (auto [result, name] : llvm::zip(op.getResults(), iterNames))
+    setName(result, name);
+
+  indent();
+  os << "while (1) {\n";
+  {
+    IndentScope scope(*this);
+    // Emit condition region (ends with scf.condition).
+    if (failed(emitBlock(op.getBefore().front())))
+      return failure();
+    // Emit body region (ends with scf.yield that updates iter vars).
+    auto afterArgs = op.getAfterArguments();
+    for (auto [arg, name] : llvm::zip(afterArgs, iterNames))
+      setName(arg, name);
+    if (failed(emitBlock(op.getAfter().front())))
+      return failure();
+  }
+  indent();
+  os << "}\n";
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(scf::ConditionOp op) {
+  // scf.condition(%cond) %args — if false, break out of while.
+  indent();
+  os << "if (!" << getName(op.getCondition()) << ") break;\n";
+  // The args are forwarded to the after region — they share the same
+  // iter variable names, so no assignment needed (the before region
+  // already computed them in place).
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(scf::IndexSwitchOp op) {
+  // Declare result variables.
+  SmallVector<std::string> resultNames;
+  for (auto result : op.getResults()) {
+    std::string name = freshName();
+    indent();
+    if (failed(emitType(result.getType())))
+      return op.emitError("unsupported index_switch result type");
+    os << " " << name << ";\n";
+    setName(result, name);
+    resultNames.push_back(name);
+  }
+
+  indent();
+  os << "switch (" << getName(op.getArg()) << ") {\n";
+  for (auto [idx, caseRegion] : llvm::enumerate(op.getCaseRegions())) {
+    indent();
+    os << "case " << op.getCases()[idx] << ": {\n";
+    {
+      IndentScope scope(*this);
+      if (failed(emitBlock(caseRegion.front())))
+        return failure();
+    }
+    indent();
+    os << "} break;\n";
+  }
+  indent();
+  os << "default: {\n";
+  {
+    IndentScope scope(*this);
+    if (failed(emitBlock(op.getDefaultRegion().front())))
+      return failure();
+  }
+  indent();
+  os << "} break;\n";
   indent();
   os << "}\n";
   return success();
