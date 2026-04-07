@@ -1,4 +1,5 @@
 add_mlir_dialect_library(ASLASL
+  ASLAttributes.cpp
   ASLDialect.cpp
   ASLTypes.cpp
   ASLOps.cpp

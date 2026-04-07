@@ -23,10 +23,13 @@ def ASLDialect : Dialect {
   }];
 
   let useDefaultTypePrinterParser = 1;
+  let useDefaultAttributePrinterParser = 1;
 
   let extraClassDeclaration = [{
     /// Register all ASL types.
     void registerTypes();
+    /// Register all ASL attributes.
+    void registerAttributes();
   }];
 }
 

@@ -7,6 +7,7 @@
 #ifndef ASLKIT_DIALECT_ASL_ASLOPS_H
 #define ASLKIT_DIALECT_ASL_ASLOPS_H
 
+#include "aslkit/Dialect/ASL/ASLAttributes.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
 #include "mlir/IR/Builders.h"

@@ -94,7 +94,7 @@ class ASTReader {
   bool isNil() {
     // Peek at the next object to check if it's nil.
     // Unfortunately the reader doesn't support peek, so we read and check.
-    // This is handled differently — we call readOptional instead.
+    // This is handled differently -- we call readOptional instead.
     return false;
   }
 

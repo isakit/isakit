@@ -1,4 +1,5 @@
 .venv
+.cache
 
 docs/asl
 isa/a64

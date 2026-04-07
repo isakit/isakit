@@ -9,7 +9,7 @@ compilation of hot instruction sequences via Graal's partial evaluation.
 ## Motivation
 
 ASLKit can compile the AArch64 specification to C, producing a C-based
-AArch64 interpreter. This works but is limited to interpreted execution —
+AArch64 interpreter. This works but is limited to interpreted execution --
 every guest instruction is decoded and executed through the C function call
 chain on every iteration. To achieve higher performance, we need dynamic
 compilation: identifying hot guest instruction sequences and compiling them
@@ -34,43 +34,43 @@ maintained with production-grade optimization infrastructure.
 ## Architecture Overview
 
 The key insight is that the ASL specification, once compiled, IS an AArch64
-interpreter. We are not building an ASL interpreter in Truffle — we are
+interpreter. We are not building an ASL interpreter in Truffle -- we are
 compiling the ASL program to Java, producing an AArch64 interpreter that
 happens to run on Truffle.
 
 ```
-Arm XML ──> asl-extract ──> .asl ──> ASLKit Frontend ──> ASLIR
-                                                           │
+Arm XML --> asl-extract --> .asl --> ASLKit Frontend --> ASLIR
+                                                           |
                                     ASLIR-to-Java CodeGen (MLIR pass)
-                                                           │
-                              ┌────────────────────────────┘
-                              │
-                ┌─────────────┴─────────────┐
-                │   Generated Java Code     │
-                │   (instruction semantics, │
-                │    decode logic, shared   │
-                │    pseudocode)            │
-                └─────────────┬─────────────┘
-                              │
-                   ┌──────────┴──────────┐
-                   │  Truffle Outer Loop  │
-                   │  (fetch-decode-exec  │
-                   │   with inline cache) │
-                   └──────────┬──────────┘
-                              │
+                                                           |
+                              +----------------------------+
+                              |
+                +-------------+-------------+
+                |   Generated Java Code     |
+                |   (instruction semantics, |
+                |    decode logic, shared   |
+                |    pseudocode)            |
+                +-------------+-------------+
+                              |
+                   +----------+----------+
+                   |  Truffle Outer Loop  |
+                   |  (fetch-decode-exec  |
+                   |   with inline cache) |
+                   +----------+----------+
+                              |
                          GraalVM JIT
-                              │
+                              |
                     Native AArch64 Simulator
 ```
 
 There are two distinct levels:
 
-1. **Inner level — instruction semantics.** Each AArch64 instruction's
+1. **Inner level -- instruction semantics.** Each AArch64 instruction's
    semantics (expressed as ASLIR) are compiled to plain Java methods. These
    are static, fixed computations known at build time. No interpretation
    happens here.
 
-2. **Outer level — the simulation loop.** The fetch-decode-execute loop
+2. **Outer level -- the simulation loop.** The fetch-decode-execute loop
    over the guest AArch64 instruction stream. This is the part that
    benefits from Truffle's JIT: Graal partial-evaluates through the loop,
    inlines hot instruction handlers, and compiles entire guest basic blocks
@@ -82,16 +82,16 @@ Pydrofoil compiles SAIL specifications to RPython code and relies on
 RPython's meta-tracing JIT:
 
 ```
-SAIL ──> JIB IR ──> RPython functions ──> RPython meta-tracing JIT
+SAIL --> JIB IR --> RPython functions --> RPython meta-tracing JIT
 ```
 
 Our approach is analogous, with Truffle replacing RPython:
 
 ```
-ASL ──> ASLIR ──> Java methods ──> Graal partial evaluation JIT
+ASL --> ASLIR --> Java methods --> Graal partial evaluation JIT
 ```
 
-In both cases the ISA specification is compiled away — at runtime there is
+In both cases the ISA specification is compiled away -- at runtime there is
 only generated code in the host language (RPython or Java). The JIT
 framework then optimizes the simulation loop.
 
@@ -100,7 +100,7 @@ framework then optimizes the simulation loop.
 | Compilation unit | Linear trace | Whole function/block |
 | Polymorphic dispatch | Trace per path; stitching overhead | Inline caching; PE handles all paths |
 | ISA decode (100s of insns) | Trace explosion risk | PE + inline cache; constant-folds decode |
-| Bitvector repr | SmallBV / SparseBV / GenericBV classes with RPython JIT hints | `long` (≤64 bit) / `long[]` (>64 bit); widths static from monomorphized ASLIR |
+| Bitvector repr | SmallBV / SparseBV / GenericBV classes with RPython JIT hints | `long` (<=64 bit) / `long[]` (>64 bit); widths static from monomorphized ASLIR |
 | Peak performance | Good; limited by trace stitching | Better; production Graal optimizer |
 | Warm-up | Fast (tracing is incremental) | Slower (PE compiles whole methods) |
 | Ecosystem | Mature but niche | Production GraalVM with tooling |
@@ -115,8 +115,8 @@ class hierarchy with virtual dispatch.
 
 | ASLIR type | Java type | Notes |
 |------------|-----------|-------|
-| `!asl.bits<N>` (N ≤ 64) | `long` | Masked to N bits after width-increasing ops. No mask needed for N=64. |
-| `!asl.bits<N>` (64 < N ≤ 128) | Two `long` fields (lo, hi) | Graal escape analysis scalar-replaces the pair. Covers SIMD/NEON. |
+| `!asl.bits<N>` (N <= 64) | `long` | Masked to N bits after width-increasing ops. No mask needed for N=64. |
+| `!asl.bits<N>` (64 < N <= 128) | Two `long` fields (lo, hi) | Graal escape analysis scalar-replaces the pair. Covers SIMD/NEON. |
 | `!asl.bits<N>` (N > 128) | `long[]` | Little-endian, `(N+63)/64` elements. Covers SVE (up to 2048 bits). |
 
 The codegen emits mask constants per width:
@@ -143,8 +143,8 @@ static final long MASK_16 = 0xFFFFL;
 ### The `!asl.int` Representation
 
 ASL's `integer` type is mathematically unbounded, but in the AArch64
-specification the actual values are small: bit indices (0–63), register
-numbers (0–31), byte counts, shift amounts, loop bounds. A Java `long`
+specification the actual values are small: bit indices (0-63), register
+numbers (0-31), byte counts, shift amounts, loop bounds. A Java `long`
 covers all practical cases.
 
 For correctness, three options exist:
@@ -160,7 +160,7 @@ For correctness, three options exist:
 
 ## Operation Mapping: ASLIR to Java
 
-### Bitvector Arithmetic (N ≤ 64)
+### Bitvector Arithmetic (N <= 64)
 
 All `!asl.bits<N>` values are `long`. The codegen emits masking where N < 64.
 
@@ -363,7 +363,7 @@ are uncommon enough that array allocation overhead is acceptable.
 
 ## The Truffle Outer Loop
 
-The only Truffle-specific code is the simulation loop — the
+The only Truffle-specific code is the simulation loop -- the
 fetch-decode-execute cycle over guest AArch64 instructions. This is where
 Truffle's inline caching and Graal's partial evaluation provide the JIT.
 
@@ -401,7 +401,7 @@ class SimulationLoop extends Node implements RepeatingNode {
 When Graal compiles a hot path through this loop:
 
 1. The inline cache resolves `encoding` to a constant `handler`.
-2. Partial evaluation inlines `handler.execute()` — the generated Java
+2. Partial evaluation inlines `handler.execute()` -- the generated Java
    code for that instruction's semantics.
 3. Inside the inlined code, register indices and immediates decoded from
    the constant encoding are themselves constants.
@@ -410,7 +410,7 @@ When Graal compiles a hot path through this loop:
    interpretation overhead.
 
 For hot basic blocks, Graal chains multiple loop iterations, inlining each
-instruction's handler, producing a single compiled native block — equivalent
+instruction's handler, producing a single compiled native block -- equivalent
 to what a hand-written dynamic binary translator would produce.
 
 ### CPU State
@@ -447,7 +447,7 @@ can specialize on them where appropriate.
 
 1. Extract and merge the ASL specification (existing tooling).
 2. Parse and type-check through the ASLKit frontend (existing).
-3. Lower to ASLIR (IRGen — in progress).
+3. Lower to ASLIR (IRGen -- in progress).
 4. Run ASLIR optimization passes (inlining, constant folding, DCE).
 5. Run the ASLIR-to-Java codegen pass to emit Java source.
 6. Compile the generated Java + hand-written Truffle framework with

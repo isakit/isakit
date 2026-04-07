@@ -9,6 +9,7 @@
 
 include "aslkit/Dialect/ASL/ASLDialect.td"
 include "aslkit/Dialect/ASL/ASLTypes.td"
+include "aslkit/Dialect/ASL/ASLAttributes.td"
 include "aslkit/Dialect/ASL/ASLOps.td"
 
 #endif // ASLKIT_DIALECT_ASL_ASL_TD

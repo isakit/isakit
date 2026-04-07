@@ -116,12 +116,19 @@ def ASL_StringConstantOp : ASLOp<"const.string", [Pure, ConstantLike]> {
 def ASL_RealConstantOp : ASLOp<"const.real", [Pure, ConstantLike]> {
   let summary = "Produce a rational constant";
   let description = [{
-    Produces a constant rational value. The string attribute holds the
-    rational representation (e.g., "3/2" for 1.5, "157/50" for 3.14).
+    Produces a constant rational value stored as an exact numerator/denominator
+    pair in reduced form.
+
+    Examples:
+    ```
+    %0 = asl.const.real 3 / 2      // rational 3/2
+    %1 = asl.const.real 7           // integer 7 (denominator 1)
+    %2 = asl.const.real -5 / 3     // negative rational
+    ```
   }];
-  let arguments = (ins StrAttr:$value);
+  let arguments = (ins ASL_RationalAttr:$value);
   let results = (outs ASL_RealType:$result);
-  let assemblyFormat = "$value attr-dict";
+  let hasCustomAssemblyFormat = 1;
   let hasFolder = 1;
 }
 
@@ -961,7 +968,7 @@ def ASL_ThrowOp : ASLOp<"throw", [Terminator]> {
 def ASL_AssertTypeOp : ASLOp<"assert_type", [Pure]> {
   let summary = "Runtime-checked type narrowing";
   let description = [{
-    ASL's `expr as ty` — runtime-checked type narrowing. Throws a dynamic
+    ASL's `expr as ty` -- runtime-checked type narrowing. Throws a dynamic
     error if the value doesn't satisfy the constraint.
   }];
   let arguments = (ins AnyType:$input, OptionalAttr<AnyAttr>:$constraint);

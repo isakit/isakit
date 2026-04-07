@@ -12,37 +12,37 @@ of the official machine-readable Arm spec.
 ## Architecture
 
 ```
-                    ┌──────────────┐
-                    │  Arm ISA XML │
-                    │  + SysRegs   │
-                    │  + Features  │
-                    └──────┬───────┘
-                           │
-                    ┌──────▼───────┐
-                    │ asl-extract  │  (Go)
-                    └──────┬───────┘
-                           │
-                    ┌──────▼───────┐
-                    │  .asl files  │
-                    │  + overrides │
-                    └──────┬───────┘
-                           │
-              ┌────────────▼────────────┐
-              │    aslref (herdtools7)  │
-              │  Parse + Type-Check     │
-              │  → Serialized AST       │
-              └────────────┬────────────┘
-                           │
+                    +--------------+
+                    |  Arm ISA XML |
+                    |  + SysRegs   |
+                    |  + Features  |
+                    +------+-------+
+                           |
+                    +------v-------+
+                    | asl-extract  |  (Go)
+                    +------+-------+
+                           |
+                    +------v-------+
+                    |  .asl files  |
+                    |  + overrides |
+                    +------+-------+
+                           |
+              +------------v------------+
+              |    aslref (herdtools7)  |
+              |  Parse + Type-Check     |
+              |  -> Serialized AST      |
+              +------------+------------+
+                           |
                       ASL IR (MLIR)
-                           │
-           ┌───────────┬───┴───┬───────────┐
-           ▼           ▼       ▼           ▼
-      ┌─────────┐ ┌────────┐ ┌─────┐ ┌─────────┐
-      │ C/LLVM  │ │  SMT   │ │ HDL │ │Interp / │
-      │ Emitter │ │Emitter │ │ Gen │ │ SymExec  │
-      └────┬────┘ └───┬────┘ └──┬──┘ └────┬────┘
-           │          │         │          │
-           ▼          ▼         ▼          ▼
+                           |
+           +-----------+---+---+-----------+
+           v           v       v           v
+      +---------+ +--------+ +-----+ +---------+
+      | C/LLVM  | |  SMT   | | HDL | |Interp / |
+      | Emitter | |Emitter | | Gen | | SymExec  |
+      +----+----+ +---+----+ +--+--+ +----+----+
+           |          |         |          |
+           v          v         v          v
        Simulator   Proofs   Verilog    Analysis
        JIT / DBT   Verify   CIRCT      Oracle
 ```

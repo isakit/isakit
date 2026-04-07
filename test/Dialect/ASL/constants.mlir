@@ -27,8 +27,15 @@ asl.func @test_string_constant() {
 
 // CHECK-LABEL: asl.func @test_real_constant
 asl.func @test_real_constant() {
-  // CHECK: asl.const.real "3/2"
-  %0 = asl.const.real "3/2"
+  // CHECK: asl.const.real 3 / 2
+  %0 = asl.const.real 3 / 2
+  // CHECK: asl.const.real 7
+  %1 = asl.const.real 7
+  // CHECK: asl.const.real -5 / 3
+  %2 = asl.const.real -5 / 3
+  // Normalization: 2/4 reduces to 1/2.
+  // CHECK: asl.const.real 1 / 2
+  %3 = asl.const.real 2 / 4
   asl.return
 }
 

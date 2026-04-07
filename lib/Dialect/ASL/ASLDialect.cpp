@@ -4,6 +4,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "aslkit/Dialect/ASL/ASLAttributes.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -20,6 +21,9 @@ using namespace aslkit::asl;
 void ASLDialect::initialize() {
   // Register types.
   registerTypes();
+
+  // Register attributes.
+  registerAttributes();
 
   // Register operations.
   addOperations<

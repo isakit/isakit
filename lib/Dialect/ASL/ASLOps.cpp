@@ -5,6 +5,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "aslkit/Dialect/ASL/ASLOps.h"
+#include "aslkit/Dialect/ASL/ASLAttributes.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
 #include "mlir/IR/Builders.h"
@@ -13,6 +14,7 @@
 #include "mlir/Interfaces/FunctionImplementation.h"
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/PatternMatch.h"
+#include "llvm/ADT/SmallString.h"
 
 using namespace mlir;
 using namespace aslkit::asl;
@@ -59,7 +61,9 @@ OpFoldResult IntConstantOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 void BitsConstantOp::print(OpAsmPrinter &p) {
-  p << " " << getValue().getZExtValue();
+  SmallString<64> str;
+  getValue().toStringUnsigned(str);
+  p << " " << str;
   p << " : " << getResult().getType();
 }
 
@@ -100,11 +104,56 @@ OpFoldResult BitsConstantOp::fold(FoldAdaptor adaptor) {
 }
 
 //===----------------------------------------------------------------------===//
-// StringConstantOp / RealConstantOp fold
+// StringConstantOp fold
 //===----------------------------------------------------------------------===//
 
 OpFoldResult StringConstantOp::fold(FoldAdaptor adaptor) {
   return getValueAttr();
+}
+
+//===----------------------------------------------------------------------===//
+// RealConstantOp
+//===----------------------------------------------------------------------===//
+
+void RealConstantOp::print(OpAsmPrinter &p) {
+  auto attr = getValueAttr();
+  p << " ";
+  // Print numerator as signed.
+  llvm::SmallString<32> numStr;
+  attr.getNumerator().toStringSigned(numStr);
+  p << numStr;
+  // Print denominator if not 1.
+  APInt one(attr.getDenominator().getBitWidth(), 1);
+  if (attr.getDenominator() != one) {
+    p << " / ";
+    llvm::SmallString<32> denStr;
+    attr.getDenominator().toStringSigned(denStr);
+    p << denStr;
+  }
+}
+
+ParseResult RealConstantOp::parse(OpAsmParser &parser, OperationState &result) {
+  result.addTypes(RealType::get(parser.getContext()));
+
+  auto loc = parser.getCurrentLocation();
+  APInt num;
+  auto numResult = parser.parseOptionalInteger(num);
+  if (!numResult.has_value() || failed(*numResult))
+    return parser.emitError(loc, "expected integer numerator");
+
+  APInt den(64, 1);
+  if (succeeded(parser.parseOptionalSlash())) {
+    loc = parser.getCurrentLocation();
+    auto denResult = parser.parseOptionalInteger(den);
+    if (!denResult.has_value() || failed(*denResult))
+      return parser.emitError(loc, "expected integer denominator");
+  }
+
+  auto attr = RationalAttr::getNormalized(parser.getContext(), num, den);
+  if (!attr)
+    return failure();
+  result.addAttribute("value", attr);
+  return success();
 }
 
 OpFoldResult RealConstantOp::fold(FoldAdaptor adaptor) {

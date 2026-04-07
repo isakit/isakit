@@ -1,0 +1,134 @@
+//===- Declarations.cpp - ASL declaration conversion ------------*- C++ -*-===//
+//
+// Converts ASL top-level declarations to MLIR ops.
+//
+//===----------------------------------------------------------------------===//
+
+#include "IRGenInternals.h"
+#include "llvm/ADT/ScopeExit.h"
+
+using namespace aslkit;
+using namespace aslkit::ast;
+using namespace mlir;
+
+LogicalResult Context::registerTypes(const ast::AST &ast) {
+  for (const auto &decl : ast) {
+    if (const auto *td = std::get_if<TypeDecl>(&decl)) {
+      typeDeclTable[td->name] = td;
+      if (const auto *e = std::get_if<TEnum>(&td->ty->desc)) {
+        llvm::SmallVector<std::string> labels(e->labels.begin(),
+                                              e->labels.end());
+        enumLabels[td->name] = std::move(labels);
+      }
+    }
+    if (const auto *func = std::get_if<Func>(&decl))
+      funcTable[func->name] = func;
+  }
+  return success();
+}
+
+LogicalResult Context::convertDecls(const ast::AST &ast) {
+  for (auto it = ast.rbegin(); it != ast.rend(); ++it) {
+    if (failed(convertDecl(*it)))
+      return failure();
+  }
+  return success();
+}
+
+LogicalResult Context::convertDecl(const Decl &decl) {
+  if (const auto *func = std::get_if<Func>(&decl))
+    return convertFunc(*func);
+  if (const auto *gs = std::get_if<GlobalStorage>(&decl))
+    return convertGlobalStorage(*gs);
+  if (const auto *td = std::get_if<TypeDecl>(&decl))
+    return convertTypeDecl(*td);
+  if (std::holds_alternative<Pragma>(decl))
+    return success(); // pragmas ignored for now
+  return success();
+}
+
+LogicalResult Context::convertFunc(const Func &func, StringRef nameOverride,
+                                   const llvm::StringMap<int64_t> &params) {
+  // Skip generic functions unless we're instantiating with concrete params.
+  if (!func.parameters.empty() && params.empty())
+    return success();
+
+  StringRef funcName = nameOverride.empty() ? StringRef(func.name) : nameOverride;
+
+  // Convert argument types.
+  SmallVector<Type> argTypes;
+  for (const auto &[name, ty] : func.args) {
+    auto t = convertType(*ty, params);
+    if (!t) {
+      emitError(unknownLoc) << "in function '" << funcName << "'";
+      return failure();
+    }
+    argTypes.push_back(t);
+  }
+
+  // Convert return type. Tuples become multiple results.
+  SmallVector<Type> resultTypes;
+  if (func.returnType) {
+    auto retTy = convertType(**func.returnType, params);
+    if (!retTy) {
+      emitError(unknownLoc) << "in function '" << funcName << "'";
+      return failure();
+    }
+    if (auto tup = mlir::dyn_cast<TupleType>(retTy)) {
+      resultTypes.append(tup.getTypes().begin(), tup.getTypes().end());
+    } else {
+      resultTypes.push_back(retTy);
+    }
+  }
+
+  // Create function type and op.
+  auto funcType = FunctionType::get(mlirCtx, argTypes, resultTypes);
+  auto savedIP = builder.saveInsertionPoint();
+  builder.setInsertionPointToEnd(module.getBody());
+  auto funcOp = asl::FuncOp::create(builder, unknownLoc, funcName, funcType);
+  builder.restoreInsertionPoint(savedIP);
+
+  // Primitives have no body.
+  if (std::holds_alternative<SubprogramBodyPrimitive>(func.body))
+    return success();
+
+  // Create entry block with arguments.
+  auto &entryBlock = *funcOp.addEntryBlock();
+  builder.setInsertionPointToStart(&entryBlock);
+
+  // Bind argument names in the symbol table.
+  ValueScope scope(valueSymbols);
+  for (size_t i = 0; i < func.args.size(); i++)
+    valueSymbols.insert(func.args[i].first, entryBlock.getArgument(i));
+
+  // Convert the body.
+  const auto &bodyASL = std::get<SubprogramBodyASL>(func.body);
+  if (failed(convertStmt(*bodyASL.body))) {
+    emitError(unknownLoc) << "in function '" << funcName << "'";
+    return failure();
+  }
+
+  return success();
+}
+
+LogicalResult Context::convertGlobalStorage(const GlobalStorage &gs) {
+  // TODO: implement global storage conversion.
+  //
+  // GDK_Constant / GDK_Config / GDK_Let with initial value:
+  //   If the value is a constant, emit a global constant.
+  //   Otherwise, emit asl.read_global / asl.write_global ops.
+  //
+  // GDK_Var:
+  //   Emit a global variable declaration. Access through
+  //   asl.read_global / asl.write_global.
+  return success();
+}
+
+LogicalResult Context::convertTypeDecl(const TypeDecl &td) {
+  // TODO: implement type declaration conversion.
+  //
+  // Most type declarations are already handled in registerTypes().
+  // Here we may need to emit type definitions for records/exceptions
+  // if the dialect requires explicit type declaration ops.
+  return success();
+}

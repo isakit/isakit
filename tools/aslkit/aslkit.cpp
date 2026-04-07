@@ -1,5 +1,12 @@
+#include "aslkit/Dialect/ASL/ASLDialect.h"
+#include "aslkit/Dialect/ASL/ASLOps.h"
+#include "aslkit/Dialect/ASL/ASLTypes.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "aslkit/Frontend/AST.h"
 #include "aslkit/Frontend/MsgPackReader.h"
+#include "aslkit/IRGen/IRGen.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/MLIRContext.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
@@ -10,16 +17,16 @@
 
 using namespace llvm;
 
-enum Action {
-  ActionParse,
-  ActionSema,
-};
+static cl::opt<bool> parseOnly("parse", cl::desc("Parse ASL files"),
+                               cl::init(false));
+static cl::opt<bool> semaOnly("sema", cl::desc("Type-check ASL files"),
+                              cl::init(false));
+static cl::opt<bool> emitASLIR("emit-aslir",
+                               cl::desc("Emit ASL MLIR dialect output"),
+                               cl::init(false));
 
-static cl::opt<Action> action(cl::desc("Action to perform:"),
-                              cl::values(clEnumValN(ActionParse, "parse",
-                                                    "Parse ASL files"),
-                                         clEnumValN(ActionSema, "sema",
-                                                    "Type-check ASL files")));
+static cl::opt<std::string> outputFile("o", cl::desc("Output file"),
+                                       cl::value_desc("filename"));
 
 static cl::list<std::string> inputFiles(cl::Positional,
                                         cl::desc("<input ASL files>"),
@@ -29,6 +36,10 @@ static cl::list<std::string>
     aslrefFlags("Wa,", cl::CommaSeparated, cl::Prefix,
                 cl::desc("Pass comma-separated flags to aslref"));
 
+static cl::opt<bool> verbose("v", cl::desc("Display subcommands"),
+                             cl::init(false));
+static cl::alias verboseAlias("verbose", cl::aliasopt(verbose));
+
 int main(int argc, char **argv) {
   cl::ParseCommandLineOptions(argc, argv, "ASLKit driver\n");
 
@@ -36,6 +47,20 @@ int main(int argc, char **argv) {
   if (!aslref) {
     errs() << "error: could not find 'aslref' in PATH\n";
     return 1;
+  }
+
+  // --parse / --sema: run aslref directly without serialization.
+  if (parseOnly || semaOnly) {
+    std::vector<StringRef> args;
+    args.push_back(*aslref);
+    args.push_back("--no-exec");
+    if (parseOnly)
+      args.push_back("--no-type-check");
+    for (const auto &f : aslrefFlags)
+      args.push_back(f);
+    for (const auto &f : inputFiles)
+      args.push_back(f);
+    return sys::ExecuteAndWait(*aslref, args, /*env=*/std::nullopt);
   }
 
   // Create a temporary file for the binary AST output.
@@ -55,14 +80,19 @@ int main(int argc, char **argv) {
   args.push_back(StringRef(tmpPath));
   args.push_back("--no-exec");
 
-  if (action == ActionParse)
-    args.push_back("--no-type-check");
-
   for (const auto &f : aslrefFlags)
     args.push_back(f);
 
   for (const auto &f : inputFiles)
     args.push_back(f);
+
+  if (verbose) {
+    errs() << " ";
+    for (const auto &a : args) {
+      errs() << a << " ";
+    }
+    errs() << "\n";
+  }
 
   int rc = sys::ExecuteAndWait(*aslref, args, /*env=*/std::nullopt);
   if (rc != 0) {
@@ -75,15 +105,50 @@ int main(int argc, char **argv) {
   sys::fs::remove(tmpPath);
 
   if (!astOrErr) {
-    errs() << "error: failed to read AST: "
-           << toString(astOrErr.takeError()) << "\n";
+    errs() << "error: failed to read AST: " << toString(astOrErr.takeError())
+           << "\n";
     return 1;
   }
 
   auto &ast = *astOrErr;
-  outs() << "loaded " << ast.size() << " declarations\n";
 
-  // Count by kind.
+  // Set up output stream.
+  std::unique_ptr<raw_fd_ostream> outputFileStream;
+  raw_ostream *os = &outs();
+  if (!outputFile.empty()) {
+    std::error_code ec;
+    outputFileStream =
+        std::make_unique<raw_fd_ostream>(outputFile, ec, sys::fs::OF_None);
+    if (ec) {
+      errs() << "error: could not open output file '" << outputFile
+             << "': " << ec.message() << "\n";
+      return 1;
+    }
+    os = outputFileStream.get();
+  }
+
+  if (emitASLIR) {
+    mlir::MLIRContext mlirCtx;
+    mlirCtx.getOrLoadDialect<aslkit::asl::ASLDialect>();
+    mlirCtx.getOrLoadDialect<mlir::arith::ArithDialect>();
+    mlir::DiagnosticEngine &diagEngine = mlirCtx.getDiagEngine();
+    diagEngine.registerHandler([](mlir::Diagnostic &diag) {
+      llvm::errs() << diag << "\n";
+    });
+
+    auto module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&mlirCtx));
+    if (mlir::failed(aslkit::importASL(ast, module))) {
+      errs() << "error: IRGen failed\n";
+      return 1;
+    }
+
+    module->print(*os);
+    *os << "\n";
+    return 0;
+  }
+
+  // Default: print summary.
+  *os << "loaded " << ast.size() << " declarations\n";
   size_t funcs = 0, globals = 0, types = 0, pragmas = 0;
   for (const auto &decl : ast) {
     if (std::holds_alternative<aslkit::ast::Func>(decl))
@@ -95,10 +160,9 @@ int main(int argc, char **argv) {
     else if (std::holds_alternative<aslkit::ast::Pragma>(decl))
       pragmas++;
   }
-  outs() << "  functions: " << funcs << "\n";
-  outs() << "  globals:   " << globals << "\n";
-  outs() << "  types:     " << types << "\n";
-  outs() << "  pragmas:   " << pragmas << "\n";
-
+  *os << "  functions: " << funcs << "\n";
+  *os << "  globals:   " << globals << "\n";
+  *os << "  types:     " << types << "\n";
+  *os << "  pragmas:   " << pragmas << "\n";
   return 0;
 }

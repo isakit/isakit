@@ -17,7 +17,7 @@ representations.
 2. **AST-level structured control flow.** ASL has no `goto`. All control
    flow is structured (if/case/for/while/repeat) with early return. The
    IR uses MLIR regions to represent this directly as an AST-level
-   dialect — structured ops accept both `asl.yield` and `asl.return` as
+   dialect -- structured ops accept both `asl.yield` and `asl.return` as
    terminators, unlike `scf` which enforces single-exit regions. A
    restructuring pass eliminates early returns before lowering to
    backends or applying analyses that require `RegionBranchOpInterface`.
@@ -85,7 +85,7 @@ datatypes, or Lean structures.
 
 ### `!asl.exception<"Name", {field1 : T1, field2 : T2, ...}>`
 
-Named exception type with typed fields. Distinct from records — exception
+Named exception type with typed fields. Distinct from records -- exception
 types have their own subtype hierarchy used for catch matching. Lowered
 to C structs, SMT datatypes, or Lean structures (same representation as
 records, but semantically separate for type checking).
@@ -114,19 +114,21 @@ No separate tuple type is needed.
 ### Constants
 
 ```mlir
-%c = asl.constant 42 : !asl.int
-%b = asl.constant 0xFF : !asl.bits<8>
-%s = asl.constant "hello" : !asl.string
+%c = asl.const.int 42
+%b = asl.const.bits 0xFF : !asl.bits<8>
+%s = asl.const.string "hello"
 %e = asl.enum_constant "AccType_NORMAL" : !asl.enum<"AccType">
 %t = arith.constant true
-%r = asl.constant 157/50 : !asl.real    // represents 3.14 exactly
+%r = asl.const.real 157 / 50             // represents 3.14 exactly
 ```
 
 Bitvector constants carry both the value and the width in the result type.
-Boolean constants use `arith.constant` with `i1`. Real constants use a
-rational attribute (numerator/denominator pair of arbitrary-precision
-integers), not IEEE 754 floats — this preserves exact arithmetic for
-expressions like `2.0^-52`.
+Boolean constants use `arith.constant` with `i1`. Real constants are
+backed by a `#asl.rational` attribute -- a numerator/denominator pair of
+arbitrary-precision integers, always stored in reduced form. This
+preserves exact arithmetic for expressions like `2.0^-52`. The assembly
+format prints the denominator only when it is not 1 (e.g., `asl.const.real 7`
+for integer-valued rationals).
 
 ### Integer Arithmetic
 
@@ -169,8 +171,8 @@ The result has the same type as the operands.
 ```
 
 These are the ASL1 primitive bitvector operations. Note that `mul_bits`
-and `neg_bits` are not language primitives — bitvector multiplication
-goes through `cvt_bits_uint` → `mul_int` → `cvt_int_bits`, and
+and `neg_bits` are not language primitives -- bitvector multiplication
+goes through `cvt_bits_uint` -> `mul_int` -> `cvt_int_bits`, and
 bitvector negation is `sub_bits(Zeros, x)`.
 
 ### Mixed Bitvector-Integer Arithmetic
@@ -461,7 +463,7 @@ asl.for %i = %hi downto %lo { ... }
 ASL `for` loops always have statically-bounded trip counts (the bounds are
 integers), which is critical for the loop unrolling pass.
 
-The index variable is immutable (let-bound in the spec — assigning to it
+The index variable is immutable (let-bound in the spec -- assigning to it
 is a type error). Bounds are evaluated once and must be side-effect-free
 (enforced by the typechecker).
 
@@ -492,7 +494,7 @@ asl.repeat looplimit %limit {
 } until %cond
 ```
 
-All loop ops carry an optional `looplimit` — an integer expression
+All loop ops carry an optional `looplimit` -- an integer expression
 evaluated once before the loop begins (must be side-effect-free). The
 limit is decremented each iteration; reaching zero is a dynamic error.
 Nearly all loops in the AArch64 spec carry looplimits.
@@ -633,7 +635,7 @@ asl.print %a, %b, %c                 // for debugging; lowered to no-ops or prin
 ```
 
 `asl.assert` and `asl.unreachable` produce dynamic errors (DE_DAF and
-DE_UNR respectively), which are terminal and non-recoverable — distinct
+DE_UNR respectively), which are terminal and non-recoverable -- distinct
 from exceptions, which can be caught by `asl.try`. Other dynamic errors
 (DE_TAF from `asl.assert_type`, DE_BI from out-of-bounds array access,
 DE_LE from exceeding a looplimit) are similarly terminal.
@@ -663,7 +665,7 @@ asl.try {
 ```
 
 Each `catch` region binds the caught exception as an immutable block
-argument. Catcher matching uses subtype testing — the first matching
+argument. Catcher matching uses subtype testing -- the first matching
 catcher wins. `otherwise` catches any exception not matched by a prior
 `catch`. If no catcher matches and no `otherwise` exists, the exception
 propagates. `asl.try` can yield values like other structured control

@@ -93,7 +93,7 @@ def ASL_ExceptionType : ASL_Type<"Exception"> {
   let mnemonic = "exception";
   let summary = "ASL exception type";
   let description = [{
-    Named exception type with typed fields. Distinct from records —
+    Named exception type with typed fields. Distinct from records --
     exception types have their own subtype hierarchy for catch matching.
     Syntax: `!asl.exception<"Name", {field1 : T1, field2 : T2}>`.
   }];
