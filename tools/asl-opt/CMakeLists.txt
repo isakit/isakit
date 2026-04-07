@@ -12,9 +12,11 @@ add_llvm_executable(asl-opt
 target_link_libraries(asl-opt PRIVATE
   ASLASL
   MLIRIR
+  MLIRArithDialect
   MLIRParser
   MLIRPass
   MLIROptLib
+  MLIRTransforms
   MLIRFunctionInterfaces
   MLIRSupport
 )

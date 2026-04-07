@@ -8,6 +8,8 @@
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/IR/Builders.h"
 
 using namespace aslkit::asl;
 
@@ -30,4 +32,36 @@ void ASLDialect::initialize() {
 #define GET_OP_LIST
 #include "aslkit/Dialect/ASL/ASL.cpp.inc"
       >();
+}
+
+//===----------------------------------------------------------------------===//
+// Constant materialization
+//===----------------------------------------------------------------------===//
+
+mlir::Operation *ASLDialect::materializeConstant(mlir::OpBuilder &builder,
+                                                 mlir::Attribute value,
+                                                 mlir::Type type,
+                                                 mlir::Location loc) {
+  if (mlir::isa<IntType>(type)) {
+    if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))
+      return IntConstantOp::create(builder, loc, intAttr);
+  }
+  if (auto bitsType = mlir::dyn_cast<BitsType>(type)) {
+    if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))
+      return BitsConstantOp::create(builder, loc, bitsType, intAttr);
+  }
+  if (mlir::isa<RealType>(type)) {
+    if (auto ratAttr = mlir::dyn_cast<RationalAttr>(value))
+      return RealConstantOp::create(builder, loc, ratAttr);
+  }
+  if (mlir::isa<StringType>(type)) {
+    if (auto strAttr = mlir::dyn_cast<mlir::StringAttr>(value))
+      return StringConstantOp::create(builder, loc, strAttr);
+  }
+  // i1 results from comparison folds.
+  if (type.isInteger(1)) {
+    if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))
+      return mlir::arith::ConstantOp::create(builder, loc, intAttr);
+  }
+  return nullptr;
 }

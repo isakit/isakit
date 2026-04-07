@@ -161,6 +161,616 @@ OpFoldResult RealConstantOp::fold(FoldAdaptor adaptor) {
 }
 
 //===----------------------------------------------------------------------===//
+// Integer arithmetic folds
+//===----------------------------------------------------------------------===//
+
+/// Helper: widen two APInts to the same width.
+static void matchWidths(APInt &a, APInt &b) {
+  unsigned w = std::max(a.getBitWidth(), b.getBitWidth());
+  a = a.sext(w);
+  b = b.sext(w);
+}
+
+/// Helper: create an IntegerAttr suitable for IntType results.
+static IntegerAttr getIntAttr(MLIRContext *ctx, APInt value) {
+  return IntegerAttr::get(IntegerType::get(ctx, value.getBitWidth()), value);
+}
+
+/// Helper: create an IntegerAttr suitable for BitsType results.
+static IntegerAttr getBitsAttr(MLIRContext *ctx, unsigned width, APInt value) {
+  if (value.getBitWidth() != width)
+    value = value.zextOrTrunc(width);
+  return IntegerAttr::get(IntegerType::get(ctx, width), value);
+}
+
+OpFoldResult AddIntOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x + 0 -> x
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  // 0 + x -> x
+  if (lhs && lhs.getValue().isZero())
+    return getRhs();
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return getIntAttr(getContext(), l + r);
+  }
+  return {};
+}
+
+OpFoldResult SubIntOp::fold(FoldAdaptor adaptor) {
+  // x - x -> 0
+  if (getLhs() == getRhs())
+    return getIntAttr(getContext(), APInt(64, 0));
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x - 0 -> x
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return getIntAttr(getContext(), l - r);
+  }
+  return {};
+}
+
+OpFoldResult MulIntOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x * 0 -> 0
+  if (rhs && rhs.getValue().isZero())
+    return getIntAttr(getContext(), APInt(64, 0));
+  if (lhs && lhs.getValue().isZero())
+    return getIntAttr(getContext(), APInt(64, 0));
+  // x * 1 -> x
+  if (rhs && rhs.getValue().isOne())
+    return getLhs();
+  if (lhs && lhs.getValue().isOne())
+    return getRhs();
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return getIntAttr(getContext(), l * r);
+  }
+  return {};
+}
+
+OpFoldResult DivIntOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x / 1 -> x
+  if (rhs && rhs.getValue().isOne())
+    return getLhs();
+  if (lhs && rhs && !rhs.getValue().isZero()) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return getIntAttr(getContext(), l.sdiv(r));
+  }
+  return {};
+}
+
+OpFoldResult FDivIntOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (rhs && rhs.getValue().isOne())
+    return getLhs();
+  if (lhs && rhs && !rhs.getValue().isZero()) {
+    // Flooring division: round toward -infinity.
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    APInt q = l.sdiv(r);
+    APInt rem = l.srem(r);
+    // Adjust: if remainder != 0 and signs differ, subtract 1.
+    if (!rem.isZero() && (l.isNegative() != r.isNegative()))
+      q -= 1;
+    return getIntAttr(getContext(), q);
+  }
+  return {};
+}
+
+OpFoldResult FRemIntOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs && !rhs.getValue().isZero()) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    // Flooring remainder: a - fdiv(a,b)*b.
+    APInt q = l.sdiv(r);
+    APInt rem = l.srem(r);
+    if (!rem.isZero() && (l.isNegative() != r.isNegative()))
+      q -= 1;
+    return getIntAttr(getContext(), l - q * r);
+  }
+  return {};
+}
+
+OpFoldResult ExpIntOp::fold(FoldAdaptor adaptor) {
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x ^ 0 -> 1
+  if (rhs && rhs.getValue().isZero())
+    return getIntAttr(getContext(), APInt(64, 1));
+  // x ^ 1 -> x
+  if (rhs && rhs.getValue().isOne())
+    return getLhs();
+  return {};
+}
+
+OpFoldResult NegIntOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input)
+    return getIntAttr(getContext(), -input.getValue());
+  return {};
+}
+
+OpFoldResult ShlIntOp::fold(FoldAdaptor adaptor) {
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x << 0 -> x
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue();
+    unsigned shift = rhs.getValue().getZExtValue();
+    APInt result = l.sext(l.getBitWidth() + shift).shl(shift);
+    return getIntAttr(getContext(), result);
+  }
+  return {};
+}
+
+OpFoldResult ShrIntOp::fold(FoldAdaptor adaptor) {
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x >> 0 -> x
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Integer comparison folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult EqIntOp::fold(FoldAdaptor adaptor) {
+  // x == x -> true
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return BoolAttr::get(getContext(), l == r);
+  }
+  return {};
+}
+
+OpFoldResult NeIntOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return BoolAttr::get(getContext(), l != r);
+  }
+  return {};
+}
+
+OpFoldResult LtIntOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return BoolAttr::get(getContext(), l.slt(r));
+  }
+  return {};
+}
+
+OpFoldResult LeIntOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return BoolAttr::get(getContext(), l.sle(r));
+  }
+  return {};
+}
+
+OpFoldResult GtIntOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return BoolAttr::get(getContext(), l.sgt(r));
+  }
+  return {};
+}
+
+OpFoldResult GeIntOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt l = lhs.getValue(), r = rhs.getValue();
+    matchWidths(l, r);
+    return BoolAttr::get(getContext(), l.sge(r));
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Bitvector arithmetic folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult AddBitsOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  if (lhs && lhs.getValue().isZero())
+    return getRhs();
+  if (lhs && rhs)
+    return getBitsAttr(getContext(), width, lhs.getValue() + rhs.getValue());
+  return {};
+}
+
+OpFoldResult SubBitsOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  if (getLhs() == getRhs())
+    return getBitsAttr(getContext(), width, APInt::getZero(width));
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  if (lhs && rhs)
+    return getBitsAttr(getContext(), width, lhs.getValue() - rhs.getValue());
+  return {};
+}
+
+OpFoldResult AndBitsOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x AND 0 -> 0
+  if (rhs && rhs.getValue().isZero())
+    return getBitsAttr(getContext(), width, APInt::getZero(width));
+  if (lhs && lhs.getValue().isZero())
+    return getBitsAttr(getContext(), width, APInt::getZero(width));
+  // x AND ~0 -> x
+  if (rhs && rhs.getValue().isAllOnes())
+    return getLhs();
+  if (lhs && lhs.getValue().isAllOnes())
+    return getRhs();
+  // x AND x -> x
+  if (getLhs() == getRhs())
+    return getLhs();
+  if (lhs && rhs)
+    return getBitsAttr(getContext(), width, lhs.getValue() & rhs.getValue());
+  return {};
+}
+
+OpFoldResult OrBitsOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x OR 0 -> x
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  if (lhs && lhs.getValue().isZero())
+    return getRhs();
+  // x OR ~0 -> ~0
+  if (rhs && rhs.getValue().isAllOnes())
+    return getBitsAttr(getContext(), width, APInt::getAllOnes(width));
+  if (lhs && lhs.getValue().isAllOnes())
+    return getBitsAttr(getContext(), width, APInt::getAllOnes(width));
+  // x OR x -> x
+  if (getLhs() == getRhs())
+    return getLhs();
+  if (lhs && rhs)
+    return getBitsAttr(getContext(), width, lhs.getValue() | rhs.getValue());
+  return {};
+}
+
+OpFoldResult XorBitsOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  // x XOR x -> 0
+  if (getLhs() == getRhs())
+    return getBitsAttr(getContext(), width, APInt::getZero(width));
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  // x XOR 0 -> x
+  if (rhs && rhs.getValue().isZero())
+    return getLhs();
+  if (lhs && lhs.getValue().isZero())
+    return getRhs();
+  if (lhs && rhs)
+    return getBitsAttr(getContext(), width, lhs.getValue() ^ rhs.getValue());
+  return {};
+}
+
+OpFoldResult NotBitsOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input) {
+    unsigned width = cast<BitsType>(getType()).getWidth();
+    return getBitsAttr(getContext(), width, ~input.getValue());
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Bitvector comparison folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult EqBitsOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs)
+    return BoolAttr::get(getContext(), lhs.getValue() == rhs.getValue());
+  return {};
+}
+
+OpFoldResult NeBitsOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
+  if (lhs && rhs)
+    return BoolAttr::get(getContext(), lhs.getValue() != rhs.getValue());
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Real arithmetic folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult AddRealOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    // a/b + c/d = (a*d + c*b) / (b*d)
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, b);
+    matchWidths(c, d);
+    matchWidths(a, c);
+    matchWidths(b, d);
+    APInt num = a * d + c * b;
+    APInt den = b * d;
+    return RationalAttr::getNormalized(getContext(), num, den);
+  }
+  return {};
+}
+
+OpFoldResult SubRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs()) {
+    APInt zero(64, 0), one(64, 1);
+    return RationalAttr::getNormalized(getContext(), zero, one);
+  }
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, b);
+    matchWidths(c, d);
+    matchWidths(a, c);
+    matchWidths(b, d);
+    APInt num = a * d - c * b;
+    APInt den = b * d;
+    return RationalAttr::getNormalized(getContext(), num, den);
+  }
+  return {};
+}
+
+OpFoldResult MulRealOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, c);
+    matchWidths(b, d);
+    APInt num = a * c;
+    APInt den = b * d;
+    return RationalAttr::getNormalized(getContext(), num, den);
+  }
+  return {};
+}
+
+OpFoldResult DivRealOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt c = rhs.getNumerator();
+    if (c.isZero())
+      return {};
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt d = rhs.getDenominator();
+    matchWidths(a, d);
+    matchWidths(b, c);
+    APInt num = a * d;
+    APInt den = b * c;
+    return RationalAttr::getNormalized(getContext(), num, den);
+  }
+  return {};
+}
+
+OpFoldResult NegRealOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<RationalAttr>(adaptor.getInput());
+  if (input)
+    return RationalAttr::getNormalized(getContext(), -input.getNumerator(),
+                                       input.getDenominator());
+  return {};
+}
+
+OpFoldResult AbsRealOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<RationalAttr>(adaptor.getInput());
+  if (input) {
+    APInt num = input.getNumerator();
+    if (num.isNegative())
+      num = -num;
+    return RationalAttr::getNormalized(getContext(), num,
+                                       input.getDenominator());
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Real comparison folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult EqRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs)
+    return BoolAttr::get(getContext(),
+                         lhs.getNumerator() == rhs.getNumerator() &&
+                             lhs.getDenominator() == rhs.getDenominator());
+  return {};
+}
+
+OpFoldResult NeRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs)
+    return BoolAttr::get(getContext(),
+                         lhs.getNumerator() != rhs.getNumerator() ||
+                             lhs.getDenominator() != rhs.getDenominator());
+  return {};
+}
+
+OpFoldResult LtRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    // a/b < c/d  iff  a*d < c*b  (denominators positive after normalization)
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, d);
+    matchWidths(c, b);
+    return BoolAttr::get(getContext(), (a * d).slt(c * b));
+  }
+  return {};
+}
+
+OpFoldResult LeRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, d);
+    matchWidths(c, b);
+    return BoolAttr::get(getContext(), (a * d).sle(c * b));
+  }
+  return {};
+}
+
+OpFoldResult GtRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, d);
+    matchWidths(c, b);
+    return BoolAttr::get(getContext(), (a * d).sgt(c * b));
+  }
+  return {};
+}
+
+OpFoldResult GeRealOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<RationalAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<RationalAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    APInt a = lhs.getNumerator(), b = lhs.getDenominator();
+    APInt c = rhs.getNumerator(), d = rhs.getDenominator();
+    matchWidths(a, d);
+    matchWidths(c, b);
+    return BoolAttr::get(getContext(), (a * d).sge(c * b));
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// String comparison folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult EqStringOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  auto lhs = dyn_cast_or_null<StringAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<StringAttr>(adaptor.getRhs());
+  if (lhs && rhs)
+    return BoolAttr::get(getContext(), lhs.getValue() == rhs.getValue());
+  return {};
+}
+
+OpFoldResult NeStringOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  auto lhs = dyn_cast_or_null<StringAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<StringAttr>(adaptor.getRhs());
+  if (lhs && rhs)
+    return BoolAttr::get(getContext(), lhs.getValue() != rhs.getValue());
+  return {};
+}
+
+OpFoldResult ConcatStringOp::fold(FoldAdaptor adaptor) {
+  auto lhs = dyn_cast_or_null<StringAttr>(adaptor.getLhs());
+  auto rhs = dyn_cast_or_null<StringAttr>(adaptor.getRhs());
+  if (lhs && rhs) {
+    std::string result = (lhs.getValue() + rhs.getValue()).str();
+    return StringAttr::get(getContext(), result);
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Enum comparison folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult EqEnumOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), true);
+  return {};
+}
+
+OpFoldResult NeEnumOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return BoolAttr::get(getContext(), false);
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
 // SetBitOp verifier
 //===----------------------------------------------------------------------===//
 

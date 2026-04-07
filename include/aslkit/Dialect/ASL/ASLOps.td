@@ -28,6 +28,7 @@ class ASL_SameTypeBinaryOp<string mnemonic, Type type, list<Trait> traits = []>
   let arguments = (ins type:$lhs, type:$rhs);
   let results = (outs type:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($result)";
+  let hasFolder = 1;
 }
 
 // Pure unary op: operand and result are the same type.
@@ -36,6 +37,7 @@ class ASL_SameTypeUnaryOp<string mnemonic, Type type, list<Trait> traits = []>
   let arguments = (ins type:$input);
   let results = (outs type:$result);
   let assemblyFormat = "$input attr-dict `:` type($result)";
+  let hasFolder = 1;
 }
 
 // Pure comparison op: both operands same type, result is i1.
@@ -44,6 +46,7 @@ class ASL_CompareOp<string mnemonic, Type type, list<Trait> traits = []>
   let arguments = (ins type:$lhs, type:$rhs);
   let results = (outs I1:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($lhs)";
+  let hasFolder = 1;
 }
 
 //===----------------------------------------------------------------------===//

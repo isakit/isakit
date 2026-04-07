@@ -153,7 +153,9 @@ int main(int argc, char **argv) {
 
     if (optimize) {
       mlir::PassManager pm(&mlirCtx);
+      pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
+      pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createSymbolDCEPass());
       if (mlir::failed(pm.run(module))) {
         errs() << "error: optimization failed\n";

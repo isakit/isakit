@@ -12,6 +12,7 @@ add_mlir_dialect_library(ASLASL
 
   LINK_LIBS PUBLIC
   MLIRIR
+  MLIRArithDialect
   MLIRFunctionInterfaces
   MLIRCallInterfaces
   MLIRControlFlowInterfaces
