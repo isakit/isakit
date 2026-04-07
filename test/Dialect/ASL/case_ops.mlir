@@ -1,7 +1,7 @@
 // RUN: %asl-opt %s | FileCheck %s
 
-// CHECK-LABEL: asl.func @test_case
-asl.func @test_case(%s : !asl.enum<"AccType">) {
+// CHECK-LABEL: func.func @test_case
+func.func @test_case(%s : !asl.enum<"AccType">) {
   // CHECK: asl.case %arg0 : !asl.enum<"AccType">
   asl.case %s : !asl.enum<"AccType"> {
     // CHECK: asl.when ["AccType_NORMAL"]
@@ -18,11 +18,11 @@ asl.func @test_case(%s : !asl.enum<"AccType">) {
     }
     asl.yield
   }
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_case_with_guard
-asl.func @test_case_with_guard(%s : !asl.enum<"AccType">, %cond : i1) {
+// CHECK-LABEL: func.func @test_case_with_guard
+func.func @test_case_with_guard(%s : !asl.enum<"AccType">, %cond : i1) {
   asl.case %s : !asl.enum<"AccType"> {
     asl.when ["AccType_NORMAL"] {
       // CHECK: asl.guard %arg1
@@ -34,5 +34,5 @@ asl.func @test_case_with_guard(%s : !asl.enum<"AccType">, %cond : i1) {
     }
     asl.yield
   }
-  asl.return
+  return
 }

@@ -12,6 +12,9 @@ target_link_libraries(aslkit PRIVATE
   ASLIRGen
   ASLASL
   MLIRControlFlowDialect
+  MLIRControlFlowToSCF
+  MLIRFuncDialect
+  MLIRFuncInlinerExtension
   MLIRSCFDialect
   MLIRPass
   MLIRTransforms

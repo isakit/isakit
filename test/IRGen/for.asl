@@ -1,7 +1,7 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
 // Simple for loop that accumulates a sum.
-// CHECK-LABEL: asl.func @SumTo
+// CHECK-LABEL: func.func private @SumTo
 // CHECK-NOT: asl.local
 // CHECK:   cf.br ^[[HEADER:.*]](
 // CHECK: ^[[HEADER]](%{{.*}}: !asl.int, %{{.*}}: !asl.int):
@@ -9,7 +9,7 @@
 // CHECK:   cf.cond_br
 // CHECK:   asl.add_int
 // CHECK:   cf.br ^[[HEADER]]
-// CHECK:   asl.return
+// CHECK:   return
 func SumTo(n : integer) => integer
 begin
   var sum : integer = 0;
@@ -20,7 +20,7 @@ begin
 end;
 
 // Downward for loop.
-// CHECK-LABEL: asl.func @CountDown
+// CHECK-LABEL: func.func private @CountDown
 // CHECK-NOT: asl.local
 // CHECK:   asl.ge_int
 // CHECK:   cf.cond_br

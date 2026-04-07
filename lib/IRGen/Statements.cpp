@@ -6,6 +6,7 @@
 
 #include "IRGenInternals.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 
 using namespace aslkit;
 using namespace aslkit::ast;
@@ -67,7 +68,7 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
       if (val)
         operands.push_back(val);
     }
-    asl::ReturnOp::create(builder, loc, operands);
+    func::ReturnOp::create(builder, loc, operands);
     return success();
   }
 

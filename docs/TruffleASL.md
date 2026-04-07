@@ -255,8 +255,8 @@ Where `sext64(val, w)` = `(val << (64 - w)) >> (64 - w)` (sign-extend to 64 bits
 | `asl.for %i = lo downto hi` | `for (long i = lo; i >= hi; i--)` |
 | `asl.while` | `while (cond) { ... }` |
 | `asl.case` / `asl.when` | `if/else if` chain or `switch` |
-| `asl.call` | Direct Java method call |
-| `asl.return` | `return` statement |
+| `func.call` | Direct Java method call |
+| `return` | `return` statement |
 
 For `asl.if` with yielded values, the codegen introduces a temporary
 variable:
@@ -278,7 +278,7 @@ for (long i = lo; i <= hi; i++) {
 }
 ```
 
-Early `asl.return` inside nested control flow compiles to a Java `return`
+Early `return` inside nested control flow compiles to a Java `return`
 directly, since each ASL function becomes a Java method.
 
 ### State Operations

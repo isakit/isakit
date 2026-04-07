@@ -6,6 +6,7 @@
 
 #include "IRGenInternals.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 
 using namespace aslkit;
@@ -438,7 +439,7 @@ Value Context::convertCall(const Call &call, Location loc) {
 
   // For parameterized calls, instantiate the specialized function if needed.
   if (!call.params.empty()) {
-    if (!module.lookupSymbol<asl::FuncOp>(mangledName)) {
+    if (!module.lookupSymbol<func::FuncOp>(mangledName)) {
       auto savedIP = builder.saveInsertionPoint();
       if (failed(convertFunc(*callee, loc, mangledName, params))) {
         builder.restoreInsertionPoint(savedIP);
@@ -472,9 +473,8 @@ Value Context::convertCall(const Call &call, Location loc) {
   // Use the mangled name for parameterized calls, original name otherwise.
   StringRef calleeName =
       call.params.empty() ? StringRef(call.name) : StringRef(mangledName);
-  auto callOp = asl::CallOp::create(builder, loc, resultTypes, calleeName, args,
-                                    /*arg_attrs=*/nullptr,
-                                    /*res_attrs=*/nullptr);
+  auto callOp =
+      func::CallOp::create(builder, loc, calleeName, resultTypes, args);
 
   if (callOp.getNumResults() == 0)
     return {};

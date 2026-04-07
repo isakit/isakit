@@ -11,11 +11,8 @@ include "aslkit/Dialect/ASL/ASLDialect.td"
 include "aslkit/Dialect/ASL/ASLTypes.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 include "mlir/Interfaces/ControlFlowInterfaces.td"
-include "mlir/Interfaces/FunctionInterfaces.td"
-include "mlir/Interfaces/CallInterfaces.td"
 include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/IR/SymbolInterfaces.td"
-include "mlir/IR/RegionKindInterface.td"
 include "mlir/Interfaces/MemorySlotInterfaces.td"
 
 //===----------------------------------------------------------------------===//
@@ -595,125 +592,6 @@ def ASL_GuardOp : ASLOp<"guard", [HasParent<"WhenOp">]> {
   }];
   let arguments = (ins I1:$condition);
   let assemblyFormat = "$condition attr-dict";
-}
-
-//===----------------------------------------------------------------------===//
-// Functions (3 ops)
-//===----------------------------------------------------------------------===//
-
-def ASL_FuncOp : ASLOp<"func", [
-    IsolatedFromAbove,
-    FunctionOpInterface,
-    CallableOpInterface,
-    Symbol
-]> {
-  let summary = "ASL function definition";
-  let description = [{
-    Defines an ASL function. Due to monomorphization, all type parameters
-    are resolved and functions are specialized per call site.
-  }];
-  let arguments = (ins
-    SymbolNameAttr:$sym_name,
-    TypeAttrOf<FunctionType>:$function_type,
-    OptionalAttr<DictArrayAttr>:$arg_attrs,
-    OptionalAttr<DictArrayAttr>:$res_attrs,
-    OptionalAttr<StrAttr>:$subprogram_type,
-    OptionalAttr<StrAttr>:$qualifier,
-    UnitAttr:$is_builtin,
-    OptionalAttr<I64Attr>:$recurselimit
-  );
-  let regions = (region AnyRegion:$body);
-  let hasCustomAssemblyFormat = 1;
-
-  let builders = [
-    OpBuilder<(ins
-      "mlir::StringRef":$name,
-      "mlir::FunctionType":$type,
-      CArg<"mlir::ArrayRef<mlir::NamedAttribute>", "{}">:$attrs,
-      CArg<"mlir::ArrayRef<mlir::DictionaryAttr>", "{}">:$argAttrs
-    )>
-  ];
-
-  let extraClassDeclaration = [{
-    //===------------------------------------------------------------------===//
-    // FunctionOpInterface
-    //===------------------------------------------------------------------===//
-
-    /// Returns the argument types of this function.
-    mlir::ArrayRef<mlir::Type> getArgumentTypes() {
-      return getFunctionType().getInputs();
-    }
-
-    /// Returns the result types of this function.
-    mlir::ArrayRef<mlir::Type> getResultTypes() {
-      return getFunctionType().getResults();
-    }
-
-    //===------------------------------------------------------------------===//
-    // CallableOpInterface
-    //===------------------------------------------------------------------===//
-
-    /// Returns the region on the current operation that is callable.
-    mlir::Region *getCallableRegion() { return &getBody(); }
-
-    //===------------------------------------------------------------------===//
-    // SymbolOpInterface
-    //===------------------------------------------------------------------===//
-
-    bool isDeclaration() { return isExternal(); }
-
-    /// Returns true if this is an external (no body) function.
-    bool isExternal() { return getBody().empty(); }
-  }];
-}
-
-def ASL_CallOp : ASLOp<"call", [
-    CallOpInterface,
-    DeclareOpInterfaceMethods<SymbolUserOpInterface>
-]> {
-  let summary = "Call an ASL function";
-  let arguments = (ins
-    FlatSymbolRefAttr:$callee,
-    Variadic<AnyType>:$operands,
-    OptionalAttr<DictArrayAttr>:$arg_attrs,
-    OptionalAttr<DictArrayAttr>:$res_attrs
-  );
-  let results = (outs Variadic<AnyType>:$results);
-  let assemblyFormat = [{
-    $callee `(` $operands `)` attr-dict `:` functional-type($operands, $results)
-  }];
-
-  let extraClassDeclaration = [{
-    mlir::CallInterfaceCallable getCallableForCallee() {
-      return (*this)->getAttrOfType<mlir::SymbolRefAttr>("callee");
-    }
-
-    void setCalleeFromCallable(mlir::CallInterfaceCallable callee) {
-      (*this)->setAttr("callee", mlir::cast<mlir::SymbolRefAttr>(callee));
-    }
-
-    /// Get the argument operands to the called function.
-    operand_range getArgOperands() {
-      return {arg_operand_begin(), arg_operand_end()};
-    }
-
-    mlir::MutableOperandRange getArgOperandsMutable() {
-      return getOperandsMutable();
-    }
-
-    operand_iterator arg_operand_begin() { return operand_begin(); }
-    operand_iterator arg_operand_end() { return operand_end(); }
-  }];
-}
-
-def ASL_ReturnOp : ASLOp<"return", [Terminator]> {
-  let summary = "Return from an ASL function";
-  let description = [{
-    Returns values from an `asl.func`. Can appear at any nesting depth
-    inside structured control flow (early return).
-  }];
-  let arguments = (ins Variadic<AnyType>:$values);
-  let assemblyFormat = "($values^ `:` type($values))? attr-dict";
 }
 
 //===----------------------------------------------------------------------===//

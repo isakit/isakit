@@ -1,7 +1,7 @@
 // RUN: %asl-opt %s | FileCheck %s
 
-// CHECK-LABEL: asl.func @test_int_arithmetic
-asl.func @test_int_arithmetic(%a : !asl.int, %b : !asl.int) -> !asl.int {
+// CHECK-LABEL: func.func @test_int_arithmetic
+func.func @test_int_arithmetic(%a : !asl.int, %b : !asl.int) -> !asl.int {
   // CHECK: asl.add_int
   %0 = asl.add_int %a, %b : !asl.int
   // CHECK: asl.sub_int
@@ -22,11 +22,11 @@ asl.func @test_int_arithmetic(%a : !asl.int, %b : !asl.int) -> !asl.int {
   %8 = asl.shr_int %a, %b : !asl.int
   // CHECK: asl.neg_int
   %9 = asl.neg_int %a : !asl.int
-  asl.return %0 : !asl.int
+  return %0 : !asl.int
 }
 
-// CHECK-LABEL: asl.func @test_int_comparisons
-asl.func @test_int_comparisons(%a : !asl.int, %b : !asl.int) {
+// CHECK-LABEL: func.func @test_int_comparisons
+func.func @test_int_comparisons(%a : !asl.int, %b : !asl.int) {
   // CHECK: asl.eq_int
   %0 = asl.eq_int %a, %b : !asl.int
   // CHECK: asl.ne_int
@@ -39,5 +39,5 @@ asl.func @test_int_comparisons(%a : !asl.int, %b : !asl.int) {
   %4 = asl.gt_int %a, %b : !asl.int
   // CHECK: asl.ge_int
   %5 = asl.ge_int %a, %b : !asl.int
-  asl.return
+  return
 }

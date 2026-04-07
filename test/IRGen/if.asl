@@ -1,9 +1,9 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
 // Simple if with early return -- uses cf.cond_br, return terminates the block.
-// CHECK-LABEL: asl.func @EarlyReturn
+// CHECK-LABEL: func.func private @EarlyReturn
 // CHECK:   cf.cond_br
-// CHECK:     asl.return
+// CHECK:     return
 func EarlyReturn(c : boolean, x : bits(32)) => bits(32)
 begin
   if c then
@@ -13,11 +13,11 @@ begin
 end;
 
 // If that mutates a variable -- mem2reg promotes to block arguments.
-// CHECK-LABEL: asl.func @MutateVar
+// CHECK-LABEL: func.func private @MutateVar
 // CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
 // CHECK:   cf.br ^{{.*}}(%arg2
-// CHECK:   asl.return
+// CHECK:   return
 func MutateVar(c : boolean, a : bits(32), b : bits(32)) => bits(32)
 begin
   var x : bits(32) = a;
@@ -28,12 +28,12 @@ begin
 end;
 
 // If/else with explicit else branch, both sides mutate.
-// CHECK-LABEL: asl.func @BothMutate
+// CHECK-LABEL: func.func private @BothMutate
 // CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
 // CHECK:   cf.br ^{{.*}}(%arg1
 // CHECK:   cf.br ^{{.*}}(%arg2
-// CHECK:   asl.return
+// CHECK:   return
 func BothMutate(c : boolean, a : bits(32), b : bits(32)) => bits(32)
 begin
   var x : bits(32) = a;
@@ -46,7 +46,7 @@ begin
 end;
 
 // Nested if -- inner if mutates via block arguments after mem2reg.
-// CHECK-LABEL: asl.func @NestedIf
+// CHECK-LABEL: func.func private @NestedIf
 // CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
 // CHECK:     cf.cond_br
@@ -62,10 +62,10 @@ begin
 end;
 
 // If with no mutation -- no locals, just branches.
-// CHECK-LABEL: asl.func @NoMutation
+// CHECK-LABEL: func.func private @NoMutation
 // CHECK-NOT: asl.local
 // CHECK:   cf.cond_br
-// CHECK:   asl.return
+// CHECK:   return
 func NoMutation(c : boolean, x : bits(32)) => bits(32)
 begin
   if c then
@@ -75,7 +75,7 @@ begin
 end;
 
 // Conditional expression uses structured scf.if with yields.
-// CHECK-LABEL: asl.func @CondExpr
+// CHECK-LABEL: func.func private @CondExpr
 // CHECK:   scf.if %{{.*}} -> (!asl.int)
 // CHECK:     scf.yield %arg0
 // CHECK:   } else {

@@ -936,60 +936,6 @@ ParseResult WhenOp::parse(OpAsmParser &parser, OperationState &result) {
 }
 
 //===----------------------------------------------------------------------===//
-// FuncOp
-//===----------------------------------------------------------------------===//
-
-void FuncOp::build(OpBuilder &builder, OperationState &result, StringRef name,
-                   FunctionType type, ArrayRef<NamedAttribute> attrs,
-                   ArrayRef<DictionaryAttr> argAttrs) {
-  result.addAttribute(SymbolTable::getSymbolAttrName(),
-                      builder.getStringAttr(name));
-  result.addAttribute(getFunctionTypeAttrName(result.name),
-                      TypeAttr::get(type));
-  result.attributes.append(attrs.begin(), attrs.end());
-  result.addRegion();
-
-  if (argAttrs.empty())
-    return;
-  assert(type.getNumInputs() == argAttrs.size());
-  call_interface_impl::addArgAndResultAttrs(
-      builder, result, argAttrs, /*resultAttrs=*/{},
-      getArgAttrsAttrName(result.name), getResAttrsAttrName(result.name));
-}
-
-void FuncOp::print(OpAsmPrinter &p) {
-  function_interface_impl::printFunctionOp(
-      p, *this, /*isVariadic=*/false,
-      getFunctionTypeAttrName(), getArgAttrsAttrName(), getResAttrsAttrName());
-  // Print extra attributes.
-  SmallVector<StringRef> elided = {
-      SymbolTable::getSymbolAttrName(), getFunctionTypeAttrName(),
-      getArgAttrsAttrName(), getResAttrsAttrName()};
-  SmallVector<NamedAttribute> extraAttrs;
-  for (auto &attr : (*this)->getAttrs()) {
-    if (llvm::is_contained(elided, attr.getName()))
-      continue;
-    extraAttrs.push_back(attr);
-  }
-  if (!extraAttrs.empty()) {
-    p << " attributes ";
-    p.printOptionalAttrDict(extraAttrs);
-  }
-}
-
-ParseResult FuncOp::parse(OpAsmParser &parser, OperationState &result) {
-  auto buildFuncType =
-      [](Builder &builder, ArrayRef<Type> argTypes, ArrayRef<Type> results,
-         function_interface_impl::VariadicFlag,
-         std::string &) { return builder.getFunctionType(argTypes, results); };
-
-  return function_interface_impl::parseFunctionOp(
-      parser, result, /*allowVariadic=*/false,
-      getFunctionTypeAttrName(result.name), buildFuncType,
-      getArgAttrsAttrName(result.name), getResAttrsAttrName(result.name));
-}
-
-//===----------------------------------------------------------------------===//
 // WriteRegOp
 //===----------------------------------------------------------------------===//
 
@@ -1179,26 +1125,6 @@ ParseResult TryOp::parse(OpAsmParser &parser, OperationState &result) {
 LogicalResult TryOp::verify() {
   if (getTryBody().empty())
     return emitOpError("try body must not be empty");
-  return success();
-}
-
-//===----------------------------------------------------------------------===//
-// CallOp
-//===----------------------------------------------------------------------===//
-
-LogicalResult
-CallOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
-  // Verify that the callee attribute refers to a valid ASL function.
-  auto fnAttr = (*this)->getAttrOfType<FlatSymbolRefAttr>("callee");
-  if (!fnAttr)
-    return emitOpError("requires a 'callee' symbol reference attribute");
-
-  auto fn =
-      symbolTable.lookupNearestSymbolFrom<FuncOp>(*this, fnAttr.getAttr());
-  if (!fn)
-    return emitOpError() << "'" << fnAttr.getValue()
-                         << "' does not reference a valid function";
-
   return success();
 }
 

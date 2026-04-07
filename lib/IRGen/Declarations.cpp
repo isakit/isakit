@@ -5,6 +5,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "IRGenInternals.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "llvm/ADT/ScopeExit.h"
 
 using namespace aslkit;
@@ -95,7 +96,8 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   auto funcType = FunctionType::get(mlirCtx, argTypes, resultTypes);
   auto savedIP = builder.saveInsertionPoint();
   builder.setInsertionPointToEnd(module.getBody());
-  auto funcOp = asl::FuncOp::create(builder, loc, funcName, funcType);
+  auto funcOp = func::FuncOp::create(builder, loc, funcName, funcType);
+  funcOp.setPrivate();
   builder.restoreInsertionPoint(savedIP);
 
   // Primitives have no body.
@@ -123,7 +125,7 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   // Add implicit return if the block has no terminator.
   auto &lastBlock = funcOp.getBody().back();
   if (lastBlock.empty() || !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
-    asl::ReturnOp::create(builder, loc, ValueRange{});
+    func::ReturnOp::create(builder, loc, ValueRange{});
 
   currentParams = std::move(savedParams);
   return success();

@@ -58,7 +58,7 @@ builders. No dependencies beyond MLIR.
 
 The dialect is an AST-level dialect: structured ops use custom verifiers
 (not `SingleBlockImplicitTerminator`) and do not implement
-`RegionBranchOpInterface`. Regions accept `asl.yield`, `asl.return`,
+`RegionBranchOpInterface`. Regions accept `asl.yield`, `return`,
 or `asl.throw` as terminators.
 
 ### Phase 2: IRGen (~1,800 lines)
@@ -77,7 +77,7 @@ Depends on Phase 1.
 
 | Pass | Est. lines | Notes |
 |---|---|---|
-| Early return restructuring | ~400 | Eliminates `asl.return`/`asl.throw` from inside structured ops. Enables `RegionBranchOpInterface`. |
+| Early return restructuring | ~400 | Eliminates `return`/`asl.throw` from inside structured ops. Enables `RegionBranchOpInterface`. |
 | Constant folding | ~1,500 | `fold` methods on ~70 arithmetic ops. |
 | Inlining | ~200 | Wire `CallableOpInterface`/`CallOpInterface` to MLIR's inliner. |
 | DCE | ~100 | Standard MLIR DCE after restructuring adds `RegionBranchOpInterface`. |

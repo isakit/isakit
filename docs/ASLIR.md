@@ -395,10 +395,10 @@ these always produce values and never contain early returns.
 // ASL: if cond then A(); else B(); end;
   cf.cond_br %cond, ^then, ^else
 ^then:
-  asl.call @A() : () -> ()
+  func.call @A() : () -> ()
   cf.br ^merge
 ^else:
-  asl.call @B() : () -> ()
+  func.call @B() : () -> ()
   cf.br ^merge
 ^merge:
   // continues here
@@ -498,31 +498,37 @@ header block. The built-in `lift-cf-to-scf` pass can raise these back to
 ### Early Return
 
 Because statement-level control flow uses unstructured CF (`cf.cond_br` /
-`cf.br`), early returns work naturally. An `asl.return` inside an if branch
+`cf.br`), early returns work naturally. An `return` inside an if branch
 or loop body simply terminates its block -- no restructuring is needed.
 
 ```mlir
   cf.cond_br %cond, ^then, ^else
 ^then:
-  asl.return %val : !asl.bits<32>   // early return, no branch to merge
+  return %val : !asl.bits<32>   // early return, no branch to merge
 ^else:
   // ... continues ...
 ```
 
 ### Functions
 
+Functions use the standard `func` dialect (`func.func`, `func.call`,
+`return`). No custom function ops are needed.
+
 ```mlir
-asl.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
-                           %carry_in : !asl.bits<1>)
+func.func private @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
+                                    %carry_in : !asl.bits<1>)
     -> (!asl.bits<32>, !asl.bits<4>) {
   ...
-  asl.return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
+  return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
 }
 
-%r:2 = asl.call @AddWithCarry_32(%x, %y, %cin)
+%r:2 = call @AddWithCarry_32(%x, %y, %cin)
     : (!asl.bits<32>, !asl.bits<32>, !asl.bits<1>)
     -> (!asl.bits<32>, !asl.bits<4>)
 ```
+
+All functions are emitted as `private` by default. Entry points are
+marked `public` via the `--entry` flag (e.g., `--entry=Step,Decode`).
 
 Due to monomorphization, functions are emitted once per unique set of type
 arguments. A call to `AddWithCarry{32}(x, y, cin)` in ASL produces a
@@ -530,31 +536,6 @@ specialized `@AddWithCarry_32` in the IR with all widths resolved. Type
 parameters do not appear as function arguments.
 
 Multiple return values use MLIR's native multiple-result mechanism.
-
-#### Attributes
-
-Function attributes from ASL:
-
-```mlir
-asl.func @IsZero(%x : !asl.bits<32>) -> i1
-    attrs {
-      asl.subprogram_type = "function",  // "function", "procedure", "getter", "setter"
-      asl.qualifier = "pure"             // "pure", "readonly", "noreturn", or absent
-    } { ... }
-
-// Builtin (no body)
-asl.func @Len(%x : !asl.bits<32>) -> !asl.int
-    attrs { asl.builtin }
-
-// Bounded recursion
-asl.func @Walk(...) -> ...
-    attrs { asl.recurselimit = 2 } { ... }
-```
-
-`subprogram_type` distinguishes functions (return value), procedures (no
-return), getters, and setters. Getters/setters are produced by accessor
-desugaring at the frontend. `noreturn` means the body may only terminate
-via `asl.throw` or `asl.unreachable`.
 
 ### Local Variables
 
@@ -725,7 +706,7 @@ in the IR:
   `asl.slice` ops followed by `asl.concat`.
 - **Mask comparisons** (`expr == 'xx1010'`): Lowered to
   `asl.and_bits` + `asl.eq_bits`.
-- **Accessor syntax** (getters/setters): Lowered to `asl.call` with
+- **Accessor syntax** (getters/setters): Lowered to `func.call` with
   getter/setter function names.
 - **Named types**: Erased, replaced with underlying types.
 - **Collection types**: Represented as `!asl.record`.
@@ -764,7 +745,7 @@ cf.cond_br %cond, ^then, ^merge
   cf.br ^merge
 ^merge:
   %x = asl.local.read %ref : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
-  asl.return %x : !asl.bits<32>
+  return %x : !asl.bits<32>
 ```
 
 **After mem2reg:** MLIR's `mem2reg` pass promotes locals to SSA with
@@ -775,7 +756,7 @@ cf.cond_br %cond, ^then, ^merge(%a)
 ^then:
   cf.br ^merge(%b)
 ^merge(%x : !asl.bits<32>):
-  asl.return %x : !asl.bits<32>
+  return %x : !asl.bits<32>
 ```
 
 **Slice assignment:** `x[hi:lo] = val` is a read-modify-write:
@@ -795,7 +776,7 @@ The following passes operate on the ASL dialect:
 
 ### Inlining
 
-Uses MLIR's `InlinerInterface`. Inlines `asl.call` operations, substituting
+Uses MLIR's `InlinerInterface`. Inlines `func.call` operations, substituting
 argument values and remapping types. This is the most important transform:
 it collapses the ~1,700 shared pseudocode functions into self-contained
 per-instruction semantics.
@@ -930,7 +911,7 @@ end
 After IRGen (monomorphized at a call site with N=32):
 
 ```mlir
-asl.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
+func.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
                            %carry_in : !asl.bits<1>)
     -> (!asl.bits<32>, !asl.bits<4>) {
   %ux = asl.cvt_bits_uint %x : !asl.bits<32> -> !asl.int
@@ -959,12 +940,12 @@ asl.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
   %nzcv = asl.concat %nzcv_nz, %zeros2
       : !asl.bits<2>, !asl.bits<2> -> !asl.bits<4>
 
-  asl.return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
+  return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
 }
 ```
 
 After inlining at the call site within an instruction's semantics, the
-`asl.call @AddWithCarry_32(...)` is replaced with the body above, and
+`func.call @AddWithCarry_32(...)` is replaced with the body above, and
 further constant folding and DCE simplify the result. The final IR for a
 single instruction is a self-contained, loop-free, call-free sequence of
 bitvector and integer operations ready for lowering to any backend.

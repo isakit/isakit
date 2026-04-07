@@ -2,7 +2,7 @@
 
 var _R : array [[4]] of bits(32);
 
-// CHECK-LABEL: asl.func @ReadArr
+// CHECK-LABEL: func.func private @ReadArr
 // CHECK:   asl.read_global "_R"
 // CHECK:   asl.array_get
 func ReadArr(i : integer) => bits(32)
@@ -10,7 +10,7 @@ begin
   return _R[[i]];
 end;
 
-// CHECK-LABEL: asl.func @WriteArr
+// CHECK-LABEL: func.func private @WriteArr
 // CHECK:   asl.read_global "_R"
 // CHECK:   asl.array_set
 // CHECK:   asl.write_global "_R"

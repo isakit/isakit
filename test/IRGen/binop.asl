@@ -1,6 +1,6 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
-// CHECK: asl.func @IntOps
+// CHECK: func.func private @IntOps
 // CHECK:   asl.add_int
 // CHECK:   asl.sub_int
 // CHECK:   asl.mul_int
@@ -11,7 +11,7 @@ begin
   return x * y;
 end;
 
-// CHECK: asl.func @BitsOps
+// CHECK: func.func private @BitsOps
 // CHECK:   asl.add_bits
 // CHECK:   asl.and_bits
 // CHECK:   asl.or_bits
@@ -24,7 +24,7 @@ begin
   return x XOR y;
 end;
 
-// CHECK: asl.func @IntCompare
+// CHECK: func.func private @IntCompare
 // CHECK:   asl.eq_int
 // CHECK:   asl.lt_int
 func IntCompare(x : integer, y : integer) => boolean
@@ -33,7 +33,7 @@ begin
   return x < y;
 end;
 
-// CHECK: asl.func @BitsCompare
+// CHECK: func.func private @BitsCompare
 // CHECK:   asl.eq_bits
 // CHECK:   asl.ne_bits
 func BitsCompare(x : bits(32), y : bits(32)) => boolean
@@ -42,7 +42,7 @@ begin
   return x != y;
 end;
 
-// CHECK: asl.func @RealOps
+// CHECK: func.func private @RealOps
 // CHECK:   asl.add_real
 // CHECK:   asl.mul_real
 func RealOps(x : real, y : real) => real
@@ -51,21 +51,21 @@ begin
   return x * y;
 end;
 
-// CHECK-LABEL: asl.func @RealPow
+// CHECK-LABEL: func.func private @RealPow
 // CHECK:   asl.exp_real
 func RealPow(x : real, n : integer) => real
 begin
   return x ^ n;
 end;
 
-// CHECK: asl.func @BvConcat
+// CHECK: func.func private @BvConcat
 // CHECK:   asl.concat
 func BvConcat(x : bits(16), y : bits(16)) => bits(32)
 begin
   return x :: y;
 end;
 
-// CHECK-LABEL: asl.func @ShortAnd
+// CHECK-LABEL: func.func private @ShortAnd
 // CHECK:   scf.if %arg0 -> (i1)
 // CHECK:     scf.yield %arg1
 // CHECK:   } else {
@@ -75,7 +75,7 @@ begin
   return a && b;
 end;
 
-// CHECK-LABEL: asl.func @ShortOr
+// CHECK-LABEL: func.func private @ShortOr
 // CHECK:   scf.if %arg0 -> (i1)
 // CHECK:     arith.constant true
 // CHECK:   } else {

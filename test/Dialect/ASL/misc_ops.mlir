@@ -1,7 +1,7 @@
 // RUN: %asl-opt %s | FileCheck %s
 
-// CHECK-LABEL: asl.func @test_real_ops
-asl.func @test_real_ops(%a : !asl.real, %b : !asl.real, %i : !asl.int) {
+// CHECK-LABEL: func.func @test_real_ops
+func.func @test_real_ops(%a : !asl.real, %b : !asl.real, %i : !asl.int) {
   // CHECK: asl.add_real
   %0 = asl.add_real %a, %b : !asl.real
   // CHECK: asl.sub_real
@@ -22,11 +22,11 @@ asl.func @test_real_ops(%a : !asl.real, %b : !asl.real, %i : !asl.int) {
   %8 = asl.mul_int_real %i, %a : !asl.int, !asl.real
   // CHECK: asl.mul_real_int %arg0, %arg2 : !asl.real, !asl.int
   %9 = asl.mul_real_int %a, %i : !asl.real, !asl.int
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_real_comparisons
-asl.func @test_real_comparisons(%a : !asl.real, %b : !asl.real) {
+// CHECK-LABEL: func.func @test_real_comparisons
+func.func @test_real_comparisons(%a : !asl.real, %b : !asl.real) {
   // CHECK: asl.eq_real
   %0 = asl.eq_real %a, %b : !asl.real
   // CHECK: asl.ne_real
@@ -39,20 +39,20 @@ asl.func @test_real_comparisons(%a : !asl.real, %b : !asl.real) {
   %4 = asl.gt_real %a, %b : !asl.real
   // CHECK: asl.ge_real
   %5 = asl.ge_real %a, %b : !asl.real
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_enum_ops
-asl.func @test_enum_ops(%a : !asl.enum<"Color">, %b : !asl.enum<"Color">) {
+// CHECK-LABEL: func.func @test_enum_ops
+func.func @test_enum_ops(%a : !asl.enum<"Color">, %b : !asl.enum<"Color">) {
   // CHECK: asl.eq_enum %arg0, %arg1 : !asl.enum<"Color">
   %0 = asl.eq_enum %a, %b : !asl.enum<"Color">
   // CHECK: asl.ne_enum
   %1 = asl.ne_enum %a, %b : !asl.enum<"Color">
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_string_ops
-asl.func @test_string_ops(%a : !asl.string, %b : !asl.string, %i : !asl.int) {
+// CHECK-LABEL: func.func @test_string_ops
+func.func @test_string_ops(%a : !asl.string, %b : !asl.string, %i : !asl.int) {
   // CHECK: asl.eq_string
   %0 = asl.eq_string %a, %b : !asl.string
   // CHECK: asl.ne_string
@@ -61,36 +61,36 @@ asl.func @test_string_ops(%a : !asl.string, %b : !asl.string, %i : !asl.int) {
   %2 = asl.concat_string %a, %b : !asl.string
   // CHECK: asl.to_string %arg2 : !asl.int -> !asl.string
   %3 = asl.to_string %i : !asl.int -> !asl.string
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_array_ops
-asl.func @test_array_ops(%arr : !asl.array<4, !asl.bits<64>>, %idx : !asl.int,
+// CHECK-LABEL: func.func @test_array_ops
+func.func @test_array_ops(%arr : !asl.array<4, !asl.bits<64>>, %idx : !asl.int,
                           %val : !asl.bits<64>) {
   // CHECK: asl.array_get %arg0, %arg1
   %v = asl.array_get %arr, %idx : !asl.array<4, !asl.bits<64>>, !asl.int -> !asl.bits<64>
   // CHECK: asl.array_set %arg0, %arg1, %arg2
   %arr2 = asl.array_set %arr, %idx, %val : !asl.array<4, !asl.bits<64>>, !asl.int, !asl.bits<64> -> !asl.array<4, !asl.bits<64>>
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_enum_array_ops
-asl.func @test_enum_array_ops(%arr : !asl.enum_array<"Color", !asl.bits<8>>,
+// CHECK-LABEL: func.func @test_enum_array_ops
+func.func @test_enum_array_ops(%arr : !asl.enum_array<"Color", !asl.bits<8>>,
                                %label : !asl.enum<"Color">, %val : !asl.bits<8>) {
   // CHECK: asl.enum_array_get %arg0, %arg1
   %v = asl.enum_array_get %arr, %label : !asl.enum_array<"Color", !asl.bits<8>>, !asl.enum<"Color"> -> !asl.bits<8>
   // CHECK: asl.enum_array_set %arg0, %arg1, %arg2
   %arr2 = asl.enum_array_set %arr, %label, %val : !asl.enum_array<"Color", !asl.bits<8>>, !asl.enum<"Color">, !asl.bits<8> -> !asl.enum_array<"Color", !asl.bits<8>>
-  asl.return
+  return
 }
 
-// CHECK-LABEL: asl.func @test_misc
-asl.func @test_misc(%cond : i1) {
+// CHECK-LABEL: func.func @test_misc
+func.func @test_misc(%cond : i1) {
   // CHECK: asl.assert %arg0, "test assertion"
   asl.assert %cond, "test assertion"
   // CHECK: asl.print
   asl.print
   // CHECK: asl.arbitrary : !asl.bits<32>
   %v = asl.arbitrary : !asl.bits<32>
-  asl.return
+  return
 }

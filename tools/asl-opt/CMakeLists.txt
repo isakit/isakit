@@ -14,6 +14,9 @@ target_link_libraries(asl-opt PRIVATE
   MLIRIR
   MLIRArithDialect
   MLIRControlFlowDialect
+  MLIRControlFlowToSCF
+  MLIRFuncDialect
+  MLIRFuncInlinerExtension
   MLIRSCFDialect
   MLIRParser
   MLIRPass

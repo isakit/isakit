@@ -1,16 +1,16 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
-// CHECK: asl.func @LetBinding
-// CHECK:   asl.return %arg0 : !asl.bits<32>
+// CHECK: func.func private @LetBinding
+// CHECK:   return %arg0 : !asl.bits<32>
 func LetBinding(x : bits(32)) => bits(32)
 begin
   let y = x;
   return y;
 end;
 
-// CHECK: asl.func @VarReassign
+// CHECK: func.func private @VarReassign
 // CHECK:   asl.const.int 1
-// CHECK:   asl.return %{{.*}} : !asl.int
+// CHECK:   return %{{.*}} : !asl.int
 func VarReassign(x : integer) => integer
 begin
   var y : integer = x;

@@ -1,7 +1,7 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
 // While loop with a condition re-evaluated each iteration.
-// CHECK-LABEL: asl.func @CountBits
+// CHECK-LABEL: func.func private @CountBits
 // CHECK-NOT: asl.local
 // CHECK:   cf.br ^[[HEADER:.*]](
 // CHECK: ^[[HEADER]](%{{.*}}: !asl.int, %{{.*}}: !asl.int):
@@ -10,7 +10,7 @@
 // CHECK: ^[[BODY]]:
 // CHECK:   cf.br ^[[HEADER]]
 // CHECK: ^[[EXIT]]:
-// CHECK:   asl.return
+// CHECK:   return
 func CountBits(n : integer) => integer
 begin
   var count : integer = 0;

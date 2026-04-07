@@ -1,20 +1,20 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
-// CHECK: asl.func @Range
+// CHECK: func.func private @Range
 // CHECK:   asl.slice_width {{.*}} : !asl.bits<32> -> !asl.bits<7>
 func Range(x : bits(32)) => bits(7)
 begin
   return x[6:0];
 end;
 
-// CHECK: asl.func @SingleBit
+// CHECK: func.func private @SingleBit
 // CHECK:   asl.slice_width {{.*}} : !asl.bits<32> -> !asl.bits<1>
 func SingleBit(x : bits(32)) => bits(1)
 begin
   return x[31];
 end;
 
-// CHECK: asl.func @WidthSlice
+// CHECK: func.func private @WidthSlice
 // CHECK:   asl.slice_width {{.*}} : !asl.bits<32> -> !asl.bits<8>
 func WidthSlice(x : bits(32)) => bits(8)
 begin
@@ -22,7 +22,7 @@ begin
 end;
 
 // Slice assignment: x[7:0] = val (lowered to set_slice_width).
-// CHECK-LABEL: asl.func @SetSliceRange
+// CHECK-LABEL: func.func private @SetSliceRange
 // CHECK:   asl.set_slice_width
 func SetSliceRange(x : bits(32), v : bits(8)) => bits(32)
 begin
@@ -32,7 +32,7 @@ begin
 end;
 
 // Slice assignment: x[i +: 8] = val.
-// CHECK-LABEL: asl.func @SetSliceWidth
+// CHECK-LABEL: func.func private @SetSliceWidth
 // CHECK:   asl.set_slice_width
 func SetSliceWidth(x : bits(32), v : bits(8), i : integer) => bits(32)
 begin
@@ -42,7 +42,7 @@ begin
 end;
 
 // Single bit assignment: x[i] = b.
-// CHECK-LABEL: asl.func @SetBit
+// CHECK-LABEL: func.func private @SetBit
 // CHECK:   asl.set_slice_width
 func SetBit(x : bits(32), b : bits(1), i : integer) => bits(32)
 begin
@@ -52,7 +52,7 @@ begin
 end;
 
 // Elem slice assignment: x[i *: 8] = val (desugared to x[i*8 +: 8]).
-// CHECK-LABEL: asl.func @SetSliceElem
+// CHECK-LABEL: func.func private @SetSliceElem
 // CHECK:   asl.mul_int
 // CHECK:   asl.set_slice_width
 func SetSliceElem(x : bits(32), v : bits(8), i : integer) => bits(32)

@@ -6,7 +6,10 @@
 #include "aslkit/IRGen/IRGen.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
+#include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/Conversion/ControlFlowToSCF/ControlFlowToSCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
@@ -34,6 +37,11 @@ static cl::opt<bool> optimize("O", cl::desc("Run optimizations"),
 
 static cl::opt<std::string> outputFile("o", cl::desc("Output file"),
                                        cl::value_desc("filename"));
+
+static cl::list<std::string>
+    entryPoints("entry", cl::CommaSeparated,
+                cl::desc("Entry point functions (public visibility)"),
+                cl::value_desc("name"));
 
 static cl::list<std::string>
     inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
@@ -135,11 +143,15 @@ int main(int argc, char **argv) {
   }
 
   if (emitASLIR) {
-    mlir::MLIRContext mlirCtx;
-    mlirCtx.getOrLoadDialect<aslkit::asl::ASLDialect>();
-    mlirCtx.getOrLoadDialect<mlir::arith::ArithDialect>();
-    mlirCtx.getOrLoadDialect<mlir::cf::ControlFlowDialect>();
-    mlirCtx.getOrLoadDialect<mlir::scf::SCFDialect>();
+    mlir::DialectRegistry registry;
+    registry.insert<aslkit::asl::ASLDialect>();
+    registry.insert<mlir::arith::ArithDialect>();
+    registry.insert<mlir::cf::ControlFlowDialect>();
+    registry.insert<mlir::func::FuncDialect>();
+    registry.insert<mlir::scf::SCFDialect>();
+    mlir::func::registerInlinerExtension(registry);
+    mlir::MLIRContext mlirCtx(registry);
+    mlirCtx.loadAllAvailableDialects();
     mlir::DiagnosticEngine &diagEngine = mlirCtx.getDiagEngine();
     diagEngine.registerHandler([](mlir::Diagnostic &diag) {
       if (auto fileLoc =
@@ -153,6 +165,12 @@ int main(int argc, char **argv) {
     if (mlir::failed(aslkit::importASL(ast, module))) {
       errs() << "error: IRGen failed\n";
       return 1;
+    }
+
+    // Mark entry points as public.
+    for (const auto &name : entryPoints) {
+      if (auto fn = module.lookupSymbol<mlir::func::FuncOp>(name))
+        fn.setPublic();
     }
 
     // Always run mem2reg to promote local variables to SSA.
@@ -178,6 +196,7 @@ int main(int argc, char **argv) {
 
     if (optimize) {
       mlir::PassManager pm(&mlirCtx);
+      pm.addPass(mlir::createLiftControlFlowToSCFPass());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
       pm.addPass(mlir::createSCCPPass());

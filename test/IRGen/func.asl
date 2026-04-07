@@ -1,6 +1,6 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
-// CHECK-DAG: asl.func @Foo(%arg0: !asl.bits<32>) -> !asl.bits<32>
+// CHECK-DAG: func.func private @Foo(%arg0: !asl.bits<32>) -> !asl.bits<32>
 func Foo(x : bits(32)) => bits(32)
 begin
   return x;
@@ -11,26 +11,26 @@ begin
   return x;
 end;
 
-// CHECK-DAG: asl.call @Foo
+// CHECK-DAG: call @Foo
 func CallDirect(x : bits(32)) => bits(32)
 begin
   return Foo(x);
 end;
 
-// CHECK-DAG: asl.call @Identity_64
+// CHECK-DAG: call @Identity_64
 func CallMono(x : bits(64)) => bits(64)
 begin
   return Identity{64}(x);
 end;
 
-// CHECK-DAG: asl.func @Identity_64(%arg0: !asl.bits<64>) -> !asl.bits<64>
+// CHECK-DAG: func.func private @Identity_64(%arg0: !asl.bits<64>) -> !asl.bits<64>
 
 func Nop()
 begin
   return;
 end;
 
-// CHECK-DAG: asl.call @Nop() : () -> ()
+// CHECK-DAG: call @Nop() : () -> ()
 func CallStmt()
 begin
   Nop();
@@ -48,8 +48,8 @@ begin
   return Prim{N}(x);
 end;
 
-// CHECK-DAG: asl.func @UseParam_16(%arg0: !asl.bits<16>) -> !asl.bits<16>
-// CHECK-DAG: asl.call @Prim_16
+// CHECK-DAG: func.func private @UseParam_16(%arg0: !asl.bits<16>) -> !asl.bits<16>
+// CHECK-DAG: call @Prim_16
 func CallUseParam(x : bits(16)) => bits(16)
 begin
   return UseParam{16}(x);
