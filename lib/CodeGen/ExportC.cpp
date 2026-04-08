@@ -99,6 +99,9 @@ public:
   /// Emit a C type name for an ASL IR type.
   LogicalResult emitType(Type type);
 
+  /// Return the C type name as a string, or empty on failure.
+  std::string getTypeName(Type type);
+
 private:
   llvm::raw_ostream &os;
 
@@ -128,6 +131,16 @@ private:
 
   /// Assign a specific name to an SSA value.
   void setName(Value val, const std::string &name);
+
+  /// Check if an op's result should be inlined at use sites rather than
+  /// emitted as a separate variable declaration.
+  static bool shouldInline(Operation *op);
+
+  /// Emit a result as either an inline expression or a variable declaration.
+  /// If the result has a single use and the op is pure, the expression string
+  /// is stored for inline emission at the use site. Otherwise a variable
+  /// declaration is emitted.
+  LogicalResult emitResult(Value result, const std::string &expr);
 
   /// Sanitize a symbol name for valid C identifier.
   static std::string sanitizeName(llvm::StringRef name);
@@ -172,6 +185,37 @@ std::string CEmitter::getName(Value val) {
 
 void CEmitter::setName(Value val, const std::string &name) {
   valueNames[val] = name;
+}
+
+bool CEmitter::shouldInline(Operation *op) {
+  if (op->getNumResults() != 1)
+    return false;
+  // Never inline ops whose expressions aren't valid in arbitrary contexts.
+  if (isa<ArbitraryOp, ub::PoisonOp>(op))
+    return false;
+  Value result = op->getResult(0);
+  // Constants are always inlined (free to duplicate).
+  if (op->hasTrait<OpTrait::ConstantLike>() ||
+      isa<arith::ConstantOp, IntConstantOp, BitsConstantOp, EnumConstantOp>(op))
+    return true;
+  // Single-use pure ops are inlined.
+  if (result.hasOneUse() && isPure(op))
+    return true;
+  return false;
+}
+
+LogicalResult CEmitter::emitResult(Value result, const std::string &expr) {
+  if (shouldInline(result.getDefiningOp())) {
+    setName(result, "(" + expr + ")");
+    return success();
+  }
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(result.getType())))
+    return result.getDefiningOp()->emitError("unsupported result type");
+  os << " " << name << " = " << expr << ";\n";
+  setName(result, name);
+  return success();
 }
 
 std::string CEmitter::sanitizeName(llvm::StringRef name) {
@@ -269,11 +313,8 @@ LogicalResult CEmitter::emitOp(IntConstantOp op) {
   APInt val = op.getValue();
   if (!val.isSignedIntN(64))
     return op.emitError("integer constant does not fit in int64_t");
-  std::string name = freshName();
-  indent();
-  os << "int64_t " << name << " = " << val.getSExtValue() << "LL;\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    std::to_string(val.getSExtValue()) + "LL");
 }
 
 LogicalResult CEmitter::emitOp(BitsConstantOp op) {
@@ -281,95 +322,59 @@ LogicalResult CEmitter::emitOp(BitsConstantOp op) {
   unsigned width = bitsType.getWidth();
   if (width > 64)
     return op.emitError("bitvector constant wider than 64 bits");
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = UINT64_C(0x"
-     << llvm::utohexstr(op.getValue().getZExtValue()) << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    "UINT64_C(0x" +
+                        llvm::utohexstr(op.getValue().getZExtValue()) + ")");
 }
 
 LogicalResult CEmitter::emitOp(AddBitsOp op) {
-  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = bv_add(" << getName(op.getLhs()) << ", "
-     << getName(op.getRhs()) << ", " << width << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(), "bv_add(" + getName(op.getLhs()) + ", " +
+                                        getName(op.getRhs()) + ", " +
+                                        std::to_string(w) + ")");
 }
 
 LogicalResult CEmitter::emitOp(AddBitsIntOp op) {
-  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = bv_add(" << getName(op.getBv())
-     << ", (uint64_t)" << getName(op.getInteger()) << ", " << width << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "bv_add(" + getName(op.getBv()) + ", (uint64_t)" +
+                        getName(op.getInteger()) + ", " + std::to_string(w) +
+                        ")");
 }
 
 LogicalResult CEmitter::emitOp(AddIntOp op) {
-  std::string name = freshName();
-  indent();
-  os << "int64_t " << name << " = " << getName(op.getLhs()) << " + "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " + " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(SubIntOp op) {
-  std::string name = freshName();
-  indent();
-  os << "int64_t " << name << " = " << getName(op.getLhs()) << " - "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " - " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(EqIntOp op) {
-  std::string name = freshName();
-  indent();
-  os << "bool " << name << " = " << getName(op.getLhs()) << " == "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " == " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(ExpIntOp op) {
-  std::string name = freshName();
-  indent();
-  os << "int64_t " << name << " = asl_exp_int(" << getName(op.getLhs())
-     << ", " << getName(op.getRhs()) << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(), "asl_exp_int(" + getName(op.getLhs()) +
+                                        ", " + getName(op.getRhs()) + ")");
 }
 
 LogicalResult CEmitter::emitOp(LeIntOp op) {
-  std::string name = freshName();
-  indent();
-  os << "bool " << name << " = " << getName(op.getLhs()) << " <= "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " <= " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(NeIntOp op) {
-  std::string name = freshName();
-  indent();
-  os << "bool " << name << " = " << getName(op.getLhs()) << " != "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " != " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(EqBitsOp op) {
-  std::string name = freshName();
-  indent();
-  os << "bool " << name << " = " << getName(op.getLhs()) << " == "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " == " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(AssertOp op) {
@@ -380,42 +385,27 @@ LogicalResult CEmitter::emitOp(AssertOp op) {
 }
 
 LogicalResult CEmitter::emitOp(NotBitsOp op) {
-  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = bv_not(" << getName(op.getInput()) << ", "
-     << width << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(), "bv_not(" + getName(op.getInput()) + ", " +
+                                        std::to_string(w) + ")");
 }
 
 LogicalResult CEmitter::emitOp(CvtIntBitsOp op) {
-  unsigned width = cast<BitsType>(op.getResult().getType()).getWidth();
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = (uint64_t)" << getName(op.getInput())
-     << " & BV_MASK(" << width << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(), "(uint64_t)" + getName(op.getInput()) +
+                                        " & BV_MASK(" + std::to_string(w) +
+                                        ")");
 }
 
 LogicalResult CEmitter::emitOp(SliceWidthOp op) {
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = bv_slice_width(" << getName(op.getInput())
-     << ", " << getName(op.getLo()) << ", " << getName(op.getWidth()) << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    "bv_slice_width(" + getName(op.getInput()) + ", " +
+                        getName(op.getLo()) + ", " + getName(op.getWidth()) +
+                        ")");
 }
 
 LogicalResult CEmitter::emitOp(ReadGlobalOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
-    return op.emitError("unsupported global type");
-  os << " " << name << " = " << op.getGlobalName() << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(), op.getGlobalName().str());
 }
 
 LogicalResult CEmitter::emitOp(WriteGlobalOp op) {
@@ -429,22 +419,26 @@ LogicalResult CEmitter::emitOp(func::CallOp op) {
   if (numResults > 1)
     return op.emitError("multi-return calls not yet supported");
 
-  indent();
-  if (numResults == 1) {
-    std::string name = freshName();
-    if (failed(emitType(op.getResult(0).getType())))
-      return op.emitError("unsupported call result type");
-    os << " " << name << " = ";
-    setName(op.getResult(0), name);
-  }
-
-  os << sanitizeName(op.getCallee()) << "(";
+  std::string callExpr = sanitizeName(op.getCallee()) + "(";
   for (unsigned i = 0; i < op.getNumOperands(); ++i) {
     if (i > 0)
-      os << ", ";
-    os << getName(op.getOperand(i));
+      callExpr += ", ";
+    callExpr += getName(op.getOperand(i));
   }
-  os << ");\n";
+  callExpr += ")";
+
+  if (numResults == 1) {
+    // Calls have side effects, so never inline — always emit as a variable.
+    std::string name = freshName();
+    indent();
+    if (failed(emitType(op.getResult(0).getType())))
+      return op.emitError("unsupported call result type");
+    os << " " << name << " = " << callExpr << ";\n";
+    setName(op.getResult(0), name);
+  } else {
+    indent();
+    os << callExpr << ";\n";
+  }
   return success();
 }
 
@@ -455,13 +449,7 @@ LogicalResult CEmitter::emitOp(UnreachableOp op) {
 }
 
 LogicalResult CEmitter::emitOp(ArbitraryOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
-    return op.emitError("unsupported type for arbitrary value");
-  os << " " << name << " = {0};\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(), "{0}");
 }
 
 LogicalResult CEmitter::emitOp(cf::BranchOp op) {
@@ -651,81 +639,48 @@ LogicalResult CEmitter::emitOp(scf::IndexSwitchOp op) {
 }
 
 LogicalResult CEmitter::emitOp(ub::PoisonOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
-    return op.emitError("unsupported type for poison value");
-  os << " " << name << " = {0};\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(), "{0}");
 }
 
 LogicalResult CEmitter::emitOp(arith::ConstantOp op) {
-  std::string name = freshName();
-  auto attr = op.getValue();
-  indent();
-  if (auto intAttr = dyn_cast<IntegerAttr>(attr)) {
-    auto type = intAttr.getType();
-    if (auto intTy = dyn_cast<IntegerType>(type); intTy && intTy.getWidth() == 1) {
-      os << "bool " << name << " = " << (intAttr.getValue().getBoolValue() ? "true" : "false") << ";\n";
-    } else {
-      if (failed(emitType(type)))
-        return op.emitError("unsupported arith.constant type");
-      os << " " << name << " = " << intAttr.getValue().getSExtValue() << ";\n";
-    }
-  } else {
+  auto intAttr = dyn_cast<IntegerAttr>(op.getValue());
+  if (!intAttr)
     return op.emitError("unsupported arith.constant attribute kind");
+  auto type = intAttr.getType();
+  if (auto intTy = dyn_cast<IntegerType>(type);
+      intTy && intTy.getWidth() == 1) {
+    return emitResult(
+        op.getResult(),
+        intAttr.getValue().getBoolValue() ? "true" : "false");
   }
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    std::to_string(intAttr.getValue().getSExtValue()));
 }
 
 LogicalResult CEmitter::emitOp(arith::XOrIOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
-    return op.emitError("unsupported xori result type");
-  os << " " << name << " = " << getName(op.getLhs()) << " ^ "
-     << getName(op.getRhs()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    getName(op.getLhs()) + " ^ " + getName(op.getRhs()));
 }
 
 LogicalResult CEmitter::emitOp(arith::ExtUIOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
+  std::string ty = getTypeName(op.getResult().getType());
+  if (ty.empty())
     return op.emitError("unsupported extui result type");
-  os << " " << name << " = (";
-  if (failed(emitType(op.getResult().getType())))
-    return failure();
-  os << ")" << getName(op.getIn()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    "(" + ty + ")" + getName(op.getIn()));
 }
 
 LogicalResult CEmitter::emitOp(arith::IndexCastUIOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
+  std::string ty = getTypeName(op.getResult().getType());
+  if (ty.empty())
     return op.emitError("unsupported index_castui result type");
-  os << " " << name << " = (";
-  if (failed(emitType(op.getResult().getType())))
-    return failure();
-  os << ")" << getName(op.getIn()) << ";\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(),
+                    "(" + ty + ")" + getName(op.getIn()));
 }
 
 LogicalResult CEmitter::emitOp(ArrayGetOp op) {
-  std::string name = freshName();
-  indent();
-  if (failed(emitType(op.getResult().getType())))
-    return op.emitError("unsupported array element type");
-  os << " " << name << " = " << getName(op.getArray()) << ".data["
-     << getName(op.getIndex()) << "];\n";
-  setName(op.getResult(), name);
-  return success();
+  return emitResult(op.getResult(), getName(op.getArray()) + ".data[" +
+                                        getName(op.getIndex()) + "]");
 }
 
 LogicalResult CEmitter::emitOp(ArraySetOp op) {
@@ -751,14 +706,12 @@ LogicalResult CEmitter::emitOp(ArraySetOp op) {
 }
 
 LogicalResult CEmitter::emitOp(ConcatOp op) {
-  unsigned hiWidth = cast<BitsType>(op.getHi().getType()).getWidth();
-  unsigned loWidth = cast<BitsType>(op.getLo().getType()).getWidth();
-  std::string name = freshName();
-  indent();
-  os << "uint64_t " << name << " = bv_concat(" << getName(op.getHi()) << ", "
-     << hiWidth << ", " << getName(op.getLo()) << ", " << loWidth << ");\n";
-  setName(op.getResult(), name);
-  return success();
+  unsigned hiW = cast<BitsType>(op.getHi().getType()).getWidth();
+  unsigned loW = cast<BitsType>(op.getLo().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "bv_concat(" + getName(op.getHi()) + ", " +
+                        std::to_string(hiW) + ", " + getName(op.getLo()) +
+                        ", " + std::to_string(loW) + ")");
 }
 
 //===----------------------------------------------------------------------===//
@@ -801,6 +754,27 @@ LogicalResult CEmitter::emitType(Type type) {
         return success();
       })
       .Default([&](Type) { return failure(); });
+}
+
+std::string CEmitter::getTypeName(Type type) {
+  return llvm::TypeSwitch<Type, std::string>(type)
+      .Case<IntType>([](IntType) { return "int64_t"; })
+      .Case<BitsType>([](BitsType t) -> std::string {
+        return t.getWidth() <= 64 ? "uint64_t" : "";
+      })
+      .Case<ArrayType>(
+          [this](ArrayType t) { return getArrayTypeName(t); })
+      .Case<IntegerType>([](IntegerType t) -> std::string {
+        if (t.getWidth() == 1)
+          return "bool";
+        if (t.getWidth() <= 32)
+          return "int32_t";
+        if (t.getWidth() <= 64)
+          return "int64_t";
+        return "";
+      })
+      .Case<IndexType>([](IndexType) { return "int64_t"; })
+      .Default([](Type) { return std::string(); });
 }
 
 //===----------------------------------------------------------------------===//
