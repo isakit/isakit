@@ -46,6 +46,9 @@ static cl::opt<bool> dumpASTStats("dump-ast-stats",
 static cl::opt<bool> emitASLIR("emit-aslir",
                                cl::desc("Emit ASL MLIR dialect output"),
                                cl::init(false));
+static cl::opt<bool> printAfterFailure("print-after-failure",
+                                       cl::desc("Print IR even after errors"),
+                                       cl::init(false));
 static cl::opt<bool> emitC("emit-c", cl::desc("Emit C code"), cl::init(false));
 static cl::opt<bool> emitSMTLIB("emit-smtlib", cl::desc("Emit SMT-LIB code"),
                                 cl::init(false));
@@ -268,6 +271,10 @@ int main(int argc, char **argv) {
       pm.addPass(mlir::createMem2Reg());
       if (mlir::failed(pm.run(module))) {
         errs() << "error: mem2reg failed\n";
+        if (printAfterFailure) {
+          module->print(outs());
+          outs() << "\n";
+        }
         return 1;
       }
       // Verify all local ops were eliminated.

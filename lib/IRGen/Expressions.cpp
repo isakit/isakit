@@ -194,9 +194,13 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
     case BinOp::NE:
       return createBinop<asl::NeBitsOp>(builder, loc, lhs, rhs);
     case BinOp::BV_CONCAT: {
-      auto hiW = mlir::cast<asl::BitsType>(lhs.getType()).getWidth();
-      auto loW = mlir::cast<asl::BitsType>(rhs.getType()).getWidth();
-      auto resTy = asl::BitsType::get(mlirCtx, hiW + loW);
+      auto hiTy = mlir::dyn_cast<asl::BitsType>(lhs.getType());
+      auto loTy = mlir::dyn_cast<asl::BitsType>(rhs.getType());
+      Type resTy;
+      if (hiTy && loTy)
+        resTy = asl::BitsType::get(mlirCtx, hiTy.getWidth() + loTy.getWidth());
+      else
+        resTy = asl::DynBitsType::get(mlirCtx);
       return asl::ConcatOp::create(builder, loc, resTy, lhs, rhs).getResult();
     }
     default:
@@ -523,7 +527,8 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
   if (name == "IsZero") {
     Value x = getArg(0);
     if (!x) return {};
-    auto bitsType = mlir::cast<asl::BitsType>(x.getType());
+    auto bitsType = mlir::dyn_cast<asl::BitsType>(x.getType());
+    if (!bitsType) return {};
     auto zeroAttr = IntegerAttr::get(
         IntegerType::get(mlirCtx, bitsType.getWidth()),
         APInt(bitsType.getWidth(), 0));
@@ -531,11 +536,11 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     return asl::EqBitsOp::create(builder, loc, x, zero).getResult();
   }
 
-  // IsOnes{N}(x) → eq_bits x, ones
   if (name == "IsOnes") {
     Value x = getArg(0);
     if (!x) return {};
-    auto bitsType = mlir::cast<asl::BitsType>(x.getType());
+    auto bitsType = mlir::dyn_cast<asl::BitsType>(x.getType());
+    if (!bitsType) return {};
     auto onesAttr = IntegerAttr::get(
         IntegerType::get(mlirCtx, bitsType.getWidth()),
         APInt::getAllOnes(bitsType.getWidth()));
@@ -927,6 +932,16 @@ Type Context::convertExprType(const Expr &expr) {
     case BinOp::GE:
     case BinOp::BEQ:
       return IntegerType::get(mlirCtx, 1);
+    case BinOp::BV_CONCAT: {
+      auto lhsTy = convertExprType(*binop->lhs);
+      auto rhsTy = convertExprType(*binop->rhs);
+      auto lhsBits = mlir::dyn_cast_or_null<asl::BitsType>(lhsTy);
+      auto rhsBits = mlir::dyn_cast_or_null<asl::BitsType>(rhsTy);
+      if (lhsBits && rhsBits)
+        return asl::BitsType::get(mlirCtx,
+                                  lhsBits.getWidth() + rhsBits.getWidth());
+      return asl::DynBitsType::get(mlirCtx);
+    }
     default:
       return convertExprType(*binop->lhs);
     }
@@ -1334,10 +1349,13 @@ Value Context::convertExpr(const Expr &expr) {
     // Concatenate parts left-to-right (first field is MSB).
     Value result = parts[0];
     for (size_t i = 1; i < parts.size(); i++) {
-      auto lhsTy = mlir::cast<asl::BitsType>(result.getType());
-      auto rhsTy = mlir::cast<asl::BitsType>(parts[i].getType());
-      auto catTy =
-          asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      auto lhsTy = mlir::dyn_cast<asl::BitsType>(result.getType());
+      auto rhsTy = mlir::dyn_cast<asl::BitsType>(parts[i].getType());
+      Type catTy;
+      if (lhsTy && rhsTy)
+        catTy = asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      else
+        catTy = asl::DynBitsType::get(mlirCtx);
       result =
           asl::ConcatOp::create(builder, loc, catTy, result, parts[i])
               .getResult();
@@ -1373,10 +1391,13 @@ Value Context::convertExpr(const Expr &expr) {
     }
     Value result = parts[0];
     for (size_t i = 1; i < parts.size(); i++) {
-      auto lhsTy = mlir::cast<asl::BitsType>(result.getType());
-      auto rhsTy = mlir::cast<asl::BitsType>(parts[i].getType());
-      auto catTy =
-          asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      auto lhsTy = mlir::dyn_cast<asl::BitsType>(result.getType());
+      auto rhsTy = mlir::dyn_cast<asl::BitsType>(parts[i].getType());
+      Type catTy;
+      if (lhsTy && rhsTy)
+        catTy = asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      else
+        catTy = asl::DynBitsType::get(mlirCtx);
       result =
           asl::ConcatOp::create(builder, loc, catTy, result, parts[i])
               .getResult();

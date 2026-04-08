@@ -6,6 +6,8 @@
 
 #include "IRGenInternals.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/PatternMatch.h"
+#include "mlir/Transforms/RegionUtils.h"
 #include "llvm/ADT/ScopeExit.h"
 
 using namespace aslkit;
@@ -164,13 +166,10 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
     return failure();
   }
 
-  // Erase unreachable trailing blocks (e.g. merge blocks after all
-  // branches return).
-  while (funcOp.getBody().getBlocks().size() > 1) {
-    auto &last = funcOp.getBody().back();
-    if (!last.hasNoPredecessors())
-      break;
-    last.erase();
+  // Erase unreachable blocks (e.g. merge blocks after all branches return).
+  {
+    IRRewriter rewriter(mlirCtx);
+    eraseUnreachableBlocks(rewriter, funcOp.getBody());
   }
 
   // Add implicit void return for procedures.
