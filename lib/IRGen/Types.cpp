@@ -100,9 +100,13 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     return result;
   }
 
-  if (std::holds_alternative<TEnum>(ty.desc)) {
-    emitError(loc) << "bare TEnum without enclosing TypeDecl";
-    return {};
+  if (const auto *e = std::get_if<TEnum>(&ty.desc)) {
+    std::string name = "__enum_" + std::to_string(anonTypeCounter++);
+    llvm::SmallVector<std::string> labels(e->labels.begin(), e->labels.end());
+    enumLabels[name] = std::move(labels);
+    auto result = asl::EnumType::get(mlirCtx, name);
+    typeTable[name] = result;
+    return result;
   }
 
   if (const auto *rec = std::get_if<TRecord>(&ty.desc)) {

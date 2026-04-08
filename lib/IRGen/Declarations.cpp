@@ -49,11 +49,12 @@ LogicalResult Context::registerTypes(const ast::AST &ast) {
 }
 
 LogicalResult Context::convertDecls(const ast::AST &ast) {
+  bool anyFailed = false;
   for (auto it = ast.rbegin(); it != ast.rend(); ++it) {
     if (failed(convertDecl(*it)))
-      return failure();
+      anyFailed = true;
   }
-  return success();
+  return anyFailed ? failure() : success();
 }
 
 LogicalResult Context::convertDecl(const Decl &decl) {

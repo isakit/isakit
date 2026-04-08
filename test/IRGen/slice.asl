@@ -70,3 +70,26 @@ func IntSlice(x : integer) => bits(8)
 begin
   return x[7:0];
 end;
+
+// Multi-slice read: x[7:4,3:0] extracts two slices and concatenates.
+// CHECK-LABEL: func.func private @MultiSliceRead
+// CHECK:   asl.slice
+// CHECK:   asl.slice
+// CHECK:   asl.concat
+func MultiSliceRead(x : bits(32)) => bits(8)
+begin
+  return x[7:4,3:0];
+end;
+
+// Multi-slice write: x[10,3:0] = val sets bit 10 and bits 3:0.
+// CHECK-LABEL: func.func private @MultiSliceWrite
+// CHECK:   asl.slice_width {{.*}} -> !asl.bits<1>
+// CHECK:   asl.set_slice_width
+// CHECK:   asl.slice_width {{.*}} -> !asl.bits<4>
+// CHECK:   asl.set_slice_width
+func MultiSliceWrite(x : bits(16), v : bits(5)) => bits(16)
+begin
+  var r = x;
+  r[10,3:0] = v;
+  return r;
+end;

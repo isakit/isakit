@@ -294,8 +294,74 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
 
   if (const auto *setSlice = std::get_if<LESlice>(&lexpr.desc)) {
     if (setSlice->slices.size() != 1) {
-      emitError(loc) << "unsupported multi-slice l-expression";
-      return failure();
+      // Multi-slice assignment: x[s1,s2,...] = val
+      // Split rhs bits across slices (first slice gets MSB).
+      auto curVal = convertLExprToValue(*setSlice->lexpr);
+      if (!curVal)
+        return failure();
+      // Compute width of each slice and total width.
+      SmallVector<unsigned> widths;
+      for (const auto &s : setSlice->slices) {
+        if (const auto *range = std::get_if<SliceRange>(&s)) {
+          auto hi = evalConstUInt(*range->hi, currentParams);
+          auto lo = evalConstUInt(*range->lo, currentParams);
+          if (!hi || !lo) {
+            emitError(loc) << "non-constant multi-slice range";
+            return failure();
+          }
+          widths.push_back(*hi - *lo + 1);
+        } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+          auto w = evalConstUInt(*len->length, currentParams);
+          if (!w) {
+            emitError(loc) << "non-constant multi-slice width";
+            return failure();
+          }
+          widths.push_back(*w);
+        } else if (std::holds_alternative<SliceSingle>(s)) {
+          widths.push_back(1);
+        } else {
+          emitError(loc) << "unsupported slice kind in multi-slice assignment";
+          return failure();
+        }
+      }
+      // Extract each part from rhs (MSB-first) and set each slice.
+      Value newVal = curVal;
+      unsigned offset = 0;
+      for (int i = setSlice->slices.size() - 1; i >= 0; i--)
+        offset += widths[i];
+      for (size_t i = 0; i < setSlice->slices.size(); i++) {
+        offset -= widths[i];
+        auto partTy = asl::BitsType::get(mlirCtx, widths[i]);
+        auto lo = makeIntConst(offset);
+        auto width = makeIntConst(widths[i]);
+        auto part =
+            asl::SliceWidthOp::create(builder, loc, partTy, rhs, lo, width)
+                .getResult();
+        const auto &s = setSlice->slices[i];
+        if (const auto *range = std::get_if<SliceRange>(&s)) {
+          auto hi = convertExpr(*range->hi);
+          auto loE = convertExpr(*range->lo);
+          if (!hi || !loE)
+            return failure();
+          newVal = asl::SetSliceOp::create(builder, loc, newVal, hi, loE, part)
+                       .getResult();
+        } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+          auto loE = convertExpr(*len->start);
+          auto widthE = convertExpr(*len->length);
+          if (!loE || !widthE)
+            return failure();
+          newVal = asl::SetSliceWidthOp::create(builder, loc, newVal, loE,
+                                                widthE, part)
+                       .getResult();
+        } else if (const auto *single = std::get_if<SliceSingle>(&s)) {
+          auto idx = convertExpr(*single->index);
+          if (!idx)
+            return failure();
+          newVal =
+              asl::SetBitOp::create(builder, loc, newVal, idx, part).getResult();
+        }
+      }
+      return convertAssign(*setSlice->lexpr, newVal);
     }
     auto curVal = convertLExprToValue(*setSlice->lexpr);
     if (!curVal)

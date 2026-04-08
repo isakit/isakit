@@ -744,9 +744,61 @@ Value Context::convertExpr(const Expr &expr) {
             .getResult();
       }
     }
-    // TODO: multi-slice
-    emitError(loc) << "unsupported slice expression";
-    return {};
+    // Multi-slice: extract each slice and concatenate (first is MSB).
+    SmallVector<Value> parts;
+    for (const auto &s : slice->slices) {
+      Value part;
+      if (const auto *range = std::get_if<SliceRange>(&s)) {
+        auto hi = convertExpr(*range->hi);
+        auto lo = convertExpr(*range->lo);
+        if (!hi || !lo)
+          return {};
+        auto hiVal = evalConstUInt(*range->hi, currentParams);
+        auto loVal = evalConstUInt(*range->lo, currentParams);
+        if (!hiVal || !loVal) {
+          emitError(loc) << "non-constant slice range in multi-slice";
+          return {};
+        }
+        auto resTy = asl::BitsType::get(mlirCtx, *hiVal - *loVal + 1);
+        part = asl::SliceOp::create(builder, loc, resTy, input, hi, lo)
+                   .getResult();
+      } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+        auto lo = convertExpr(*len->start);
+        auto width = convertExpr(*len->length);
+        if (!lo || !width)
+          return {};
+        auto widthVal = evalConstUInt(*len->length, currentParams);
+        if (!widthVal) {
+          emitError(loc) << "non-constant slice width in multi-slice";
+          return {};
+        }
+        auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
+        part = asl::SliceWidthOp::create(builder, loc, resTy, input, lo, width)
+                   .getResult();
+      } else if (const auto *single = std::get_if<SliceSingle>(&s)) {
+        auto idx = convertExpr(*single->index);
+        if (!idx)
+          return {};
+        auto resTy = asl::BitsType::get(mlirCtx, 1);
+        part = asl::GetBitOp::create(builder, loc, resTy, input, idx)
+                   .getResult();
+      } else {
+        emitError(loc) << "unsupported slice kind in multi-slice";
+        return {};
+      }
+      parts.push_back(part);
+    }
+    Value result = parts[0];
+    for (size_t i = 1; i < parts.size(); i++) {
+      auto lhsTy = mlir::cast<asl::BitsType>(result.getType());
+      auto rhsTy = mlir::cast<asl::BitsType>(parts[i].getType());
+      auto catTy =
+          asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      result =
+          asl::ConcatOp::create(builder, loc, catTy, result, parts[i])
+              .getResult();
+    }
+    return result;
   }
 
   if (const auto *unop = std::get_if<EUnop>(&expr.desc)) {
