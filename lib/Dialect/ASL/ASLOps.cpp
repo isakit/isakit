@@ -1059,11 +1059,14 @@ LogicalResult SetBitOp::verify() {
 //===----------------------------------------------------------------------===//
 
 LogicalResult ConcatOp::verify() {
-  auto hiType = cast<BitsType>(getHi().getType());
-  auto loType = cast<BitsType>(getLo().getType());
-  auto resultType = cast<BitsType>(getResult().getType());
-  if (resultType.getWidth() != hiType.getWidth() + loType.getWidth())
-    return emitOpError("result width must equal sum of operand widths");
+  // Skip width check if any operand or result is dynamic-width.
+  auto hiType = dyn_cast<BitsType>(getHi().getType());
+  auto loType = dyn_cast<BitsType>(getLo().getType());
+  auto resultType = dyn_cast<BitsType>(getResult().getType());
+  if (hiType && loType && resultType) {
+    if (resultType.getWidth() != hiType.getWidth() + loType.getWidth())
+      return emitOpError("result width must equal sum of operand widths");
+  }
   return success();
 }
 
@@ -1072,25 +1075,25 @@ LogicalResult ConcatOp::verify() {
 //===----------------------------------------------------------------------===//
 
 LogicalResult ZeroExtendOp::verify() {
-  auto inType = cast<BitsType>(getInput().getType());
-  auto outType = cast<BitsType>(getResult().getType());
-  if (outType.getWidth() < inType.getWidth())
+  auto inType = dyn_cast<BitsType>(getInput().getType());
+  auto outType = dyn_cast<BitsType>(getResult().getType());
+  if (inType && outType && outType.getWidth() < inType.getWidth())
     return emitOpError("result width must be >= input width for zero_extend");
   return success();
 }
 
 LogicalResult SignExtendOp::verify() {
-  auto inType = cast<BitsType>(getInput().getType());
-  auto outType = cast<BitsType>(getResult().getType());
-  if (outType.getWidth() < inType.getWidth())
+  auto inType = dyn_cast<BitsType>(getInput().getType());
+  auto outType = dyn_cast<BitsType>(getResult().getType());
+  if (inType && outType && outType.getWidth() < inType.getWidth())
     return emitOpError("result width must be >= input width for sign_extend");
   return success();
 }
 
 LogicalResult TruncateOp::verify() {
-  auto inType = cast<BitsType>(getInput().getType());
-  auto outType = cast<BitsType>(getResult().getType());
-  if (outType.getWidth() > inType.getWidth())
+  auto inType = dyn_cast<BitsType>(getInput().getType());
+  auto outType = dyn_cast<BitsType>(getResult().getType());
+  if (inType && outType && outType.getWidth() > inType.getWidth())
     return emitOpError("result width must be <= input width for truncate");
   return success();
 }

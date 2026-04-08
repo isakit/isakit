@@ -145,6 +145,16 @@ def ASL_TupleType : ASL_Type<"Tuple"> {
   let assemblyFormat = "`<` $types `>`";
 }
 
+def ASL_DynBitsType : ASL_Type<"DynBits"> {
+  let mnemonic = "bits.dyn";
+  let summary = "ASL dynamic-width bitvector type";
+  let description = [{
+    Bitvector with a runtime-determined width. Used when ASL type
+    parameters depend on runtime values and cannot be resolved at
+    compile time. Width is tracked at runtime, not in the type.
+  }];
+}
+
 def ASL_RefType : ASL_Type<"Ref"> {
   let mnemonic = "ref";
   let summary = "Reference to a mutable local variable";
@@ -163,14 +173,14 @@ def ASL_RefType : ASL_Type<"Ref"> {
 
 // Any ASL type.
 def ASL_AnyType : AnyTypeOf<[
-  ASL_IntType, ASL_BitsType, ASL_RealType, ASL_StringType,
+  ASL_IntType, ASL_BitsType, ASL_DynBitsType, ASL_RealType, ASL_StringType,
   ASL_EnumType, ASL_RecordType, ASL_ExceptionType,
   ASL_ArrayType, ASL_EnumArrayType, ASL_TupleType, I1
 ]>;
 
-// Any ASL bitvector type (any width).
+// Any ASL bitvector type (static or dynamic width).
 def ASL_AnyBits : Type<
-  CPred<"::mlir::isa<::aslkit::asl::BitsType>($_self)">,
+  CPred<"::mlir::isa<::aslkit::asl::BitsType, ::aslkit::asl::DynBitsType>($_self)">,
   "ASL bitvector type">;
 
 // Any ASL record type.

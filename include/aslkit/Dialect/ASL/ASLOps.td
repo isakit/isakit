@@ -395,6 +395,86 @@ def ASL_TruncateOp : ASLOp<"truncate", [Pure]> {
 }
 
 //===----------------------------------------------------------------------===//
+// Dynamic-width bitvector ops
+//===----------------------------------------------------------------------===//
+
+// Use ASL_DynBitsType directly — it's a singleton type and is buildable.
+
+def ASL_ZerosDynOp : ASLOp<"zeros.dyn", [Pure]> {
+  let summary = "Create zero bitvector with runtime width";
+  let arguments = (ins ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat = "$width attr-dict";
+}
+
+def ASL_OnesDynOp : ASLOp<"ones.dyn", [Pure]> {
+  let summary = "Create all-ones bitvector with runtime width";
+  let arguments = (ins ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat = "$width attr-dict";
+}
+
+def ASL_ZeroExtendDynOp : ASLOp<"zero_extend.dyn", [Pure]> {
+  let summary = "Zero-extend bitvector to runtime width";
+  let arguments = (ins ASL_AnyBits:$input, ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat =
+    "$input `,` $width attr-dict `:` type($input)";
+}
+
+def ASL_SignExtendDynOp : ASLOp<"sign_extend.dyn", [Pure]> {
+  let summary = "Sign-extend bitvector to runtime width";
+  let arguments = (ins ASL_AnyBits:$input, ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat =
+    "$input `,` $width attr-dict `:` type($input)";
+}
+
+def ASL_ReplicateDynOp : ASLOp<"replicate.dyn", [Pure]> {
+  let summary = "Replicate bitvector to runtime width";
+  let arguments = (ins ASL_AnyBits:$input, ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat =
+    "$input `,` $width attr-dict `:` type($input)";
+}
+
+def ASL_SliceDynOp : ASLOp<"slice.dyn", [Pure]> {
+  let summary = "Extract a runtime-width slice from a bitvector";
+  let arguments = (ins ASL_AnyBits:$input, ASL_IntType:$lo, ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat =
+    "$input `,` $lo `,` $width attr-dict `:` type($input)";
+}
+
+def ASL_CvtIntBitsDynOp : ASLOp<"cvt_int_bits.dyn", [Pure]> {
+  let summary = "Convert integer to dynamic-width bitvector";
+  let arguments = (ins ASL_IntType:$input, ASL_IntType:$width);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat = "$input `,` $width attr-dict";
+}
+
+def ASL_BitsWidthOp : ASLOp<"bits.width", [Pure]> {
+  let summary = "Get the runtime width of a dynamic bitvector";
+  let arguments = (ins ASL_DynBitsType:$input);
+  let results = (outs ASL_IntType:$result);
+  let assemblyFormat = "$input attr-dict";
+}
+
+def ASL_BitsToDynOp : ASLOp<"bits.to_dyn", [Pure]> {
+  let summary = "Convert static-width bitvector to dynamic";
+  let arguments = (ins ASL_AnyBits:$input);
+  let results = (outs ASL_DynBitsType:$result);
+  let assemblyFormat = "$input attr-dict `:` type($input)";
+}
+
+def ASL_BitsFromDynOp : ASLOp<"bits.from_dyn", [Pure]> {
+  let summary = "Convert dynamic bitvector to static width (asserts match)";
+  let arguments = (ins ASL_DynBitsType:$input);
+  let results = (outs ASL_AnyBits:$result);
+  let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
+}
+
+//===----------------------------------------------------------------------===//
 // Real arithmetic (8 ops)
 //===----------------------------------------------------------------------===//
 
