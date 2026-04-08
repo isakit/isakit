@@ -32,12 +32,11 @@ representations.
    state (registers, memory, global variables) is accessed through
    separate side-effecting operations.
 
-4. **Monomorphization.** ASL requires bitvector widths to be symbolically
-   evaluable, and type parameters are always supplied as concrete values at
-   every call site. The IR monomorphizes all functions: each `asl.bits<N>`
-   has a concrete width, and there is no polymorphic bitvector type. This
-   simplifies the type system and eliminates the need for a width resolution
-   pass.
+4. **Monomorphization.** ASL type parameters are always supplied as
+   concrete values at every call site. The IR monomorphizes all functions:
+   each `asl.bits<N>` has a concrete width. When a type parameter depends
+   on a runtime value (e.g., `bits(esize)` where `esize` is computed from
+   instruction encoding), the `!asl.bits.dyn` type is used instead.
 
 ## Types
 
@@ -54,8 +53,48 @@ IR level; integer range analysis can derive bounds independently.
 
 Bitvector of width `N`, where `N` is a non-negative integer attribute
 (zero-width bitvectors are permitted by the spec). Corresponds to ASL's
-`bits(N)` type. The width is always statically known due to
-monomorphization.
+`bits(N)` type when the width is statically known. Used when type
+parameters resolve to compile-time constants during monomorphization.
+
+### `!asl.bits.dyn`
+
+Bitvector with a runtime-determined width. Used when ASL type parameters
+depend on runtime values and cannot be resolved at compile time.
+
+```
+let len = HighestSetBitNZ(immN::NOT(imms));  // runtime value
+levels = ZeroExtend{6}(Ones{len});            // Ones{len}: runtime-width bitvector
+let esize = 1 << len;                        // runtime
+let welem : bits(esize) = ZeroExtend{}(Ones{s + 1});  // runtime-width type
+```
+
+The type carries no width parameter; width is tracked at runtime.
+Operations that produce width-dependent results have `.dyn` variants:
+
+```mlir
+%w = asl.const.int 6
+%z = asl.zeros.dyn %w : !asl.bits.dyn
+%o = asl.ones.dyn %w : !asl.bits.dyn
+%ext = asl.zero_extend.dyn %x, %w : !asl.bits.dyn, !asl.int -> !asl.bits.dyn
+%rep = asl.replicate.dyn %x, %w : !asl.bits.dyn, !asl.int -> !asl.bits.dyn
+%sl = asl.slice.dyn %x, %lo, %w : !asl.bits.dyn, !asl.int, !asl.int -> !asl.bits.dyn
+```
+
+Standard bitvector operations (`asl.add_bits`, `asl.and_bits`, etc.)
+accept `!asl.bits.dyn` operands as well as `!asl.bits<N>`.
+
+Conversions between static and dynamic widths:
+
+```mlir
+// Static to dynamic (always safe)
+%d = asl.bits.to_dyn %x : !asl.bits<32> -> !asl.bits.dyn
+
+// Dynamic to static (asserts width matches at runtime)
+%s = asl.bits.from_dyn %x : !asl.bits.dyn -> !asl.bits<32>
+```
+
+For C lowering, `!asl.bits.dyn` maps to a `bv_t` with a runtime length
+field.
 
 ### `!asl.real`
 
@@ -64,12 +103,11 @@ which represents exact mathematical rationals with no bound on precision.
 This is not IEEE 754 floating point.
 
 Lowered to exact rationals per backend: GMP `mpq_t` for C, `Real` for
-SMT-LIB, `Rat` for Lean. Rarely used outside of floating-point pseudocode.
+SMT-LIB, `Rat` for Lean.
 
 ### `!asl.string`
 
-String type. Used for print statements and a few diagnostic operations in
-the spec. Not performance-critical.
+String type. Used for print statements and diagnostic operations.
 
 ### Standard MLIR types used directly
 
@@ -226,7 +264,7 @@ directly. These go through `UInt`/`SInt` conversion to integers first.
 Shift operations take a bitvector and an integer shift amount. The result
 has the same type as the input bitvector. These are not ASL1 language
 primitives (the language only has `shl_int`/`shr_int` on integers), but
-are promoted from the AArch64 stdlib because they are pervasive.
+are promoted from the stdlib because they are pervasive.
 
 ```mlir
 %r = asl.lsl %x, %shift : !asl.bits<32>, !asl.int
@@ -334,9 +372,7 @@ Mixed int-real multiplication (the spec allows `int * real` and
 %r = asl.sqrt_real %x, %prec : !asl.real, !asl.int -> !asl.real
 ```
 
-These are used in the floating-point pseudocode subsystem. All
-real-number usage in the AArch64 spec is confined to FP helper functions
-(`FPRound`, `FPUnpack`, `FPSqrt`, etc.).
+These are used primarily in the floating-point pseudocode subsystem.
 
 ### Real Comparisons
 
@@ -454,14 +490,14 @@ asl.case %scrutinee : !asl.enum<"AccType"> {
 
 `asl.when` arms carry pattern attributes. Three pattern kinds are supported:
 
-**Exact value patterns** (the common case, ~91% of arms in the AArch64 spec):
+**Exact value patterns:**
 ```mlir
 asl.when ["val1", "val2"]             // enum labels
 asl.when [0, 1, 5]                    // integer values
 asl.when [0b0110, 0b1010]            // exact bitvector values
 ```
 
-**Bitmask patterns** (~9% of arms, bitvector scrutinees only):
+**Bitmask patterns** (bitvector scrutinees only):
 ```mlir
 asl.when [mask(0b110000, 0b010000)]  // mask=0b110000, value=0b010000
                                       // matches 'xx1010' where x = don't-care
@@ -470,7 +506,7 @@ asl.when [mask(0b110000, 0b010000)]  // mask=0b110000, value=0b010000
 A bitmask pattern `mask(m, v)` matches when `(scrutinee AND m) == v`.
 Multiple patterns per arm are disjunctive (match any).
 
-**Guarded patterns** (not used in AArch64, but supported for full ASL):
+**Guarded patterns:**
 ```mlir
 asl.when [0, 1] {
   %guard = ...
@@ -791,8 +827,8 @@ The following passes operate on the ASL dialect:
 
 Uses MLIR's `InlinerInterface`. Inlines `func.call` operations, substituting
 argument values and remapping types. This is the most important transform:
-it collapses the ~1,700 shared pseudocode functions into self-contained
-per-instruction semantics.
+it collapses the shared pseudocode call tree into self-contained
+per-function semantics.
 
 ### Constant Folding
 
@@ -809,7 +845,7 @@ eliminating all `!asl.ref` types from the IR.
 ### Dead Code Elimination
 
 MLIR's built-in DCE. After partial evaluation, many branches become dead
-(e.g., feature checks for AArch32 in a userspace-only context).
+(e.g., feature checks that fold to false).
 
 ### Partial Evaluation
 
@@ -848,6 +884,7 @@ Lower the ASL dialect to C code linking against `aslrt.h`:
 |--------------------------|---------------------------------------|
 | `!asl.int`               | `int64_t`                             |
 | `!asl.bits<N>`           | `bv_t`                                |
+| `!asl.bits.dyn`          | `bv_t` (with runtime length)          |
 | `!asl.real`              | `mpq_t` or `double` (approximate)     |
 | `!asl.record<"R", ...>`  | `struct R { ... }`                   |
 | `!asl.exception<"E", ...>` | `struct E { ... }`                 |
@@ -957,8 +994,5 @@ func.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
 }
 ```
 
-After inlining at the call site within an instruction's semantics, the
-`func.call @AddWithCarry_32(...)` is replaced with the body above, and
-further constant folding and DCE simplify the result. The final IR for a
-single instruction is a self-contained, loop-free, call-free sequence of
-bitvector and integer operations ready for lowering to any backend.
+After inlining, the `func.call @AddWithCarry_32(...)` is replaced with
+the body above, and further constant folding and DCE simplify the result.
