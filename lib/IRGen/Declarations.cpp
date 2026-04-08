@@ -72,9 +72,11 @@ LogicalResult Context::convertDecl(const Decl &decl) {
 
 LogicalResult Context::convertFunc(const Func &func, Location loc,
                                    StringRef nameOverride,
-                                   const ParamBindings &params) {
-  // Skip generic functions unless we're instantiating with concrete params.
-  if (!func.parameters.empty() && params.empty())
+                                   const ParamBindings &params,
+                                   ArrayRef<std::string> dynParams) {
+  // Skip generic functions unless we're instantiating with concrete params
+  // or dynamic params.
+  if (!func.parameters.empty() && params.empty() && dynParams.empty())
     return success();
 
   // Skip functions already emitted (may have been lazily compiled by a caller).
@@ -83,8 +85,15 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   if (module.lookupSymbol<mlir::func::FuncOp>(funcName))
     return success();
 
-  // Convert argument types.
+  bool isDynamic = !dynParams.empty();
+
+  // Convert argument types. For dynamic instances, prepend !asl.int args
+  // for each runtime type parameter.
   SmallVector<Type> argTypes;
+  if (isDynamic) {
+    for (size_t i = 0; i < dynParams.size(); i++)
+      argTypes.push_back(asl::IntType::get(mlirCtx));
+  }
   for (const auto &[name, ty] : func.args) {
     auto t = convertType(*ty, params);
     if (!t) {
@@ -128,14 +137,30 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   // Bind argument names and set parameter bindings.
   ValueScope scope(valueSymbols);
   auto savedParams = std::move(currentParams);
+  auto savedDynParams = std::move(dynParamValues);
   currentParams = params;
+  dynParamValues.clear();
+
+  // For dynamic instances, bind runtime parameter values from the
+  // prepended arguments.
+  unsigned argOffset = 0;
+  if (isDynamic) {
+    for (size_t i = 0; i < dynParams.size(); i++) {
+      dynParamValues[dynParams[i]] = entryBlock.getArgument(i);
+    }
+    argOffset = dynParams.size();
+  }
+
   for (size_t i = 0; i < func.args.size(); i++)
-    valueSymbols.insert(func.args[i].first, entryBlock.getArgument(i));
+    valueSymbols.insert(func.args[i].first,
+                        entryBlock.getArgument(argOffset + i));
 
   // Convert the body.
   const auto &bodyASL = std::get<SubprogramBodyASL>(func.body);
   if (failed(convertStmt(*bodyASL.body))) {
     emitError(loc) << "in function '" << funcName << "'";
+    currentParams = std::move(savedParams);
+    dynParamValues = std::move(savedDynParams);
     return failure();
   }
 
@@ -154,6 +179,7 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
     func::ReturnOp::create(builder, loc, ValueRange{});
 
   currentParams = std::move(savedParams);
+  dynParamValues = std::move(savedDynParams);
   return success();
 }
 

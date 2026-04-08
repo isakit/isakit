@@ -78,6 +78,11 @@ struct Context {
   /// convertExpr to resolve parameter references like E_Var("N").
   ParamBindings currentParams;
 
+  /// Runtime parameter values for dynamic-width functions. Maps parameter
+  /// names to SSA values when a function is compiled with runtime type
+  /// parameters. Set by convertFunc for dynamic instances.
+  llvm::StringMap<mlir::Value> dynParamValues;
+
   /// Counter for generating unique anonymous type names.
   unsigned anonTypeCounter = 0;
 
@@ -136,8 +141,18 @@ struct Context {
   /// not a recognized stdlib builtin.
   mlir::Value tryConvertStdlibCall(const ast::Call &call, mlir::Location loc);
 
+  /// Try to lower a stdlib call with dynamic (non-constant) type parameters
+  /// to .dyn IR ops. Returns {} if not a recognized builtin.
+  mlir::Value tryConvertStdlibCallDyn(const ast::Call &call,
+                                      mlir::Location loc);
+
   /// Emit an !asl.int constant.
   mlir::Value makeIntConst(int64_t val);
+
+  /// Emit a single slice extraction, using static ops when bounds are
+  /// constant and .dyn ops when they are not.
+  mlir::Value emitSlice(const ast::Slice &s, mlir::Value input,
+                        mlir::Location loc);
 
   /// Convert an ASL literal to an MLIR Value.
   mlir::Value convertLiteral(const ast::Literal &lit, mlir::Location loc);
@@ -196,9 +211,13 @@ struct Context {
 
   /// Convert a function declaration to an asl.func op. For monomorphized
   /// instances, pass the mangled name and concrete parameter bindings.
+  /// For dynamic instances (runtime type parameters), pass empty params
+  /// and the parameter names in dynParams; these become extra !asl.int
+  /// arguments prepended to the function signature.
   mlir::LogicalResult convertFunc(const ast::Func &func, mlir::Location loc,
                                   llvm::StringRef nameOverride = {},
-                                  const ParamBindings &params = {});
+                                  const ParamBindings &params = {},
+                                  llvm::ArrayRef<std::string> dynParams = {});
 
   /// Convert a type declaration.
   mlir::LogicalResult convertTypeDecl(const ast::TypeDecl &td,

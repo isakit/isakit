@@ -39,10 +39,8 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
 
   if (const auto *bits = std::get_if<TBits>(&ty.desc)) {
     auto width = evalConstUInt(*bits->width, params);
-    if (!width) {
-      emitError(loc) << "non-constant bitvector width";
-      return {};
-    }
+    if (!width)
+      return asl::DynBitsType::get(mlirCtx);
     return asl::BitsType::get(mlirCtx, *width);
   }
 

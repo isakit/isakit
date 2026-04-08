@@ -13,6 +13,48 @@ using namespace aslkit;
 using namespace aslkit::ast;
 using namespace mlir;
 
+/// Try to determine the static upper-bound width needed to convert an
+/// integer to a bitvector before slicing. Returns 0 if non-constant.
+static unsigned getSliceStaticWidth(const Slice &s, Context &ctx) {
+  if (const auto *range = std::get_if<SliceRange>(&s)) {
+    auto hi = ctx.evalConstUInt(*range->hi, ctx.currentParams);
+    if (hi)
+      return *hi + 1;
+  } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+    auto start = ctx.evalConstUInt(*len->start, ctx.currentParams);
+    auto w = ctx.evalConstUInt(*len->length, ctx.currentParams);
+    if (start && w)
+      return *start + *w;
+    if (w)
+      return *w; // conservative: just the width
+  } else if (std::holds_alternative<SliceSingle>(s)) {
+    return 1;
+  }
+  return 0;
+}
+
+/// Compute the upper-bound width as a runtime !asl.int for
+/// integer-to-bitvector conversion before slicing.
+static Value getSliceDynWidth(const Slice &s, Context &ctx, Location loc) {
+  if (const auto *range = std::get_if<SliceRange>(&s)) {
+    auto hi = ctx.convertExpr(*range->hi);
+    if (!hi)
+      return {};
+    return asl::AddIntOp::create(ctx.builder, loc, hi, ctx.makeIntConst(1))
+        .getResult();
+  }
+  if (const auto *len = std::get_if<SliceLength>(&s)) {
+    auto start = ctx.convertExpr(*len->start);
+    auto w = ctx.convertExpr(*len->length);
+    if (!start || !w)
+      return {};
+    return asl::AddIntOp::create(ctx.builder, loc, start, w).getResult();
+  }
+  if (std::holds_alternative<SliceSingle>(s))
+    return ctx.makeIntConst(1);
+  return {};
+}
+
 Value Context::makeIntConst(int64_t val) {
   auto intTy = IntegerType::get(mlirCtx, 64);
   auto attr = IntegerAttr::get(intTy, APInt(64, val, /*isSigned=*/true));
@@ -605,9 +647,128 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
   return {};
 }
 
+Value Context::tryConvertStdlibCallDyn(const Call &call, Location loc) {
+  if (!options.builtins)
+    return {};
+
+  // Helper: get a type parameter as a runtime !asl.int SSA value.
+  auto getParamValue = [&](unsigned idx) -> Value {
+    if (idx >= call.params.size())
+      return {};
+    return convertExpr(*call.params[idx]);
+  };
+
+  auto getArg = [&](unsigned idx) -> Value {
+    if (idx >= call.args.size())
+      return {};
+    return convertExpr(*call.args[idx]);
+  };
+
+  StringRef name = call.name;
+
+  // UInt/SInt are width-independent — already handled by static path.
+  // LSL/LSR/ASR/ROR are width-independent — already handled by static path.
+
+  // Zeros{N}() → zeros.dyn
+  if (name == "Zeros") {
+    Value w = getParamValue(0);
+    if (!w) return {};
+    return asl::ZerosDynOp::create(builder, loc, w).getResult();
+  }
+
+  // Ones{N}() → ones.dyn
+  if (name == "Ones") {
+    Value w = getParamValue(0);
+    if (!w) return {};
+    return asl::OnesDynOp::create(builder, loc, w).getResult();
+  }
+
+  // IsZero{N}(x) → cvt_bits_uint(x) == 0
+  if (name == "IsZero") {
+    Value x = getArg(0);
+    if (!x) return {};
+    auto uint = asl::CvtBitsUIntOp::create(builder, loc,
+                                            asl::IntType::get(mlirCtx), x);
+    auto zero = makeIntConst(0);
+    return asl::EqIntOp::create(builder, loc, uint, zero).getResult();
+  }
+
+  // IsOnes{N}(x) → cvt_bits_uint(NOT(x)) == 0
+  if (name == "IsOnes") {
+    Value x = getArg(0);
+    if (!x) return {};
+    auto notX = asl::NotBitsOp::create(builder, loc, x);
+    auto uint = asl::CvtBitsUIntOp::create(builder, loc,
+                                            asl::IntType::get(mlirCtx), notX);
+    auto zero = makeIntConst(0);
+    return asl::EqIntOp::create(builder, loc, uint, zero).getResult();
+  }
+
+  // Len{N}(x) → bits.width for dyn, or param value
+  if (name == "Len") {
+    Value x = getArg(0);
+    if (x && mlir::isa<asl::DynBitsType>(x.getType()))
+      return asl::BitsWidthOp::create(builder, loc, x).getResult();
+    Value w = getParamValue(0);
+    if (!w) return {};
+    return w;
+  }
+
+  // ZeroExtend{N,M}(x) → zero_extend.dyn
+  if (name == "ZeroExtend") {
+    Value x = getArg(0);
+    Value w = getParamValue(0);
+    if (!x || !w) return {};
+    return asl::ZeroExtendDynOp::create(builder, loc, x, w).getResult();
+  }
+
+  // SignExtend{N,M}(x) → sign_extend.dyn
+  if (name == "SignExtend") {
+    Value x = getArg(0);
+    Value w = getParamValue(0);
+    if (!x || !w) return {};
+    return asl::SignExtendDynOp::create(builder, loc, x, w).getResult();
+  }
+
+  // Replicate{N,M}(x) → replicate.dyn
+  if (name == "Replicate") {
+    Value x = getArg(0);
+    Value w = getParamValue(0);
+    if (!x || !w) return {};
+    return asl::ReplicateDynOp::create(builder, loc, x, w).getResult();
+  }
+
+  // ReplicateBit{N}(isZero) → conditional bit + replicate.dyn
+  if (name == "ReplicateBit") {
+    Value isZero = getArg(0);
+    if (!isZero) return {};
+    auto bit1Ty = asl::BitsType::get(mlirCtx, 1);
+    auto zeroAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 0);
+    auto oneAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 1);
+    auto zero = asl::BitsConstantOp::create(builder, loc, bit1Ty, zeroAttr);
+    auto one = asl::BitsConstantOp::create(builder, loc, bit1Ty, oneAttr);
+    auto ifOp = scf::IfOp::create(builder, loc, TypeRange{bit1Ty}, isZero,
+                                   /*withElseRegion=*/true);
+    builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
+    scf::YieldOp::create(builder, loc, ValueRange{zero});
+    builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
+    scf::YieldOp::create(builder, loc, ValueRange{one});
+    builder.setInsertionPointAfter(ifOp);
+    Value bit = ifOp.getResult(0);
+    Value w = getParamValue(0);
+    if (!w) return {};
+    return asl::ReplicateDynOp::create(builder, loc, bit, w).getResult();
+  }
+
+  return {};
+}
+
 Value Context::convertCall(const Call &call, Location loc) {
   // Try to lower stdlib builtins to IR ops directly.
   if (Value v = tryConvertStdlibCall(call, loc))
+    return v;
+  // Try dynamic stdlib fallback for runtime type parameters.
+  if (Value v = tryConvertStdlibCallDyn(call, loc))
     return v;
 
   // Look up the function definition.
@@ -618,19 +779,37 @@ Value Context::convertCall(const Call &call, Location loc) {
   }
   const Func *callee = it->second;
 
-  // Build parameter bindings and mangled name.
+  // Build parameter bindings and mangled name. If any parameter can't be
+  // resolved to a constant, emit a dynamic instance with runtime params.
   ParamBindings params;
   std::string mangledName = call.name;
+  bool hasDynParams = false;
   for (size_t i = 0; i < call.params.size(); i++) {
     auto val = evalConstUInt(*call.params[i], currentParams);
     if (!val) {
-      emitError(loc) << "non-constant type parameter in call to '" << call.name
-                     << "'";
-      return {};
+      hasDynParams = true;
+      break;
     }
     if (i < callee->parameters.size())
       params[callee->parameters[i].first] = APInt(64, *val);
     mangledName += "_" + std::to_string(*val);
+  }
+
+  SmallVector<Value> args;
+  std::vector<std::string> dynParamNames;
+
+  if (hasDynParams) {
+    // Dynamic instance: all parameters become runtime !asl.int arguments.
+    mangledName = call.name + "_dyn";
+    params.clear();
+    for (size_t i = 0; i < call.params.size(); i++) {
+      auto paramVal = convertExpr(*call.params[i]);
+      if (!paramVal)
+        return {};
+      args.push_back(paramVal);
+      if (i < callee->parameters.size())
+        dynParamNames.push_back(callee->parameters[i].first);
+    }
   }
 
   // Ensure the callee function has been emitted (lazy compilation).
@@ -638,8 +817,9 @@ Value Context::convertCall(const Call &call, Location loc) {
       call.params.empty() ? StringRef(call.name) : StringRef(mangledName);
   if (!module.lookupSymbol<func::FuncOp>(lookupName)) {
     auto savedIP = builder.saveInsertionPoint();
-    StringRef nameOverride = call.params.empty() ? StringRef{} : StringRef(mangledName);
-    if (failed(convertFunc(*callee, loc, nameOverride, params))) {
+    StringRef nameOverride =
+        call.params.empty() ? StringRef{} : StringRef(mangledName);
+    if (failed(convertFunc(*callee, loc, nameOverride, params, dynParamNames))) {
       builder.restoreInsertionPoint(savedIP);
       return {};
     }
@@ -661,8 +841,7 @@ Value Context::convertCall(const Call &call, Location loc) {
     }
   }
 
-  // Convert arguments.
-  SmallVector<Value> args;
+  // Convert arguments (dynamic param values already prepended above).
   for (const auto &arg : call.args) {
     auto val = convertExpr(*arg);
     if (!val)
@@ -722,6 +901,10 @@ Type Context::convertExprType(const Expr &expr) {
         return refTy.getElementType();
       return val.getType();
     }
+    if (currentParams.count(var->name))
+      return asl::IntType::get(mlirCtx);
+    if (dynParamValues.count(var->name))
+      return asl::IntType::get(mlirCtx);
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
       return it->second;
@@ -790,27 +973,70 @@ Type Context::convertExprType(const Expr &expr) {
   if (const auto *slice = std::get_if<ESlice>(&expr.desc)) {
     if (slice->slices.size() == 1) {
       const auto &s = slice->slices[0];
-      if (const auto *range = std::get_if<SliceRange>(&s)) {
-        auto hi = evalConstUInt(*range->hi, currentParams);
-        auto lo = evalConstUInt(*range->lo, currentParams);
-        if (hi && lo)
-          return asl::BitsType::get(mlirCtx, *hi - *lo + 1);
-      }
-      if (const auto *len = std::get_if<SliceLength>(&s)) {
-        auto w = evalConstUInt(*len->length, currentParams);
-        if (w)
-          return asl::BitsType::get(mlirCtx, *w);
-      }
-      if (std::holds_alternative<SliceSingle>(s))
-        return asl::BitsType::get(mlirCtx, 1);
-      if (const auto *star = std::get_if<SliceStar>(&s)) {
-        auto w = evalConstUInt(*star->length, currentParams);
-        if (w)
-          return asl::BitsType::get(mlirCtx, *w);
-      }
+      unsigned w = getSliceStaticWidth(s, *this);
+      if (w > 0)
+        return asl::BitsType::get(mlirCtx, w);
+      return asl::DynBitsType::get(mlirCtx);
     }
-    return {};
+    return asl::DynBitsType::get(mlirCtx);
   }
+  return {};
+}
+
+Value Context::emitSlice(const ast::Slice &s, Value input, Location loc) {
+  if (const auto *range = std::get_if<SliceRange>(&s)) {
+    auto hi = convertExpr(*range->hi);
+    auto lo = convertExpr(*range->lo);
+    if (!hi || !lo)
+      return {};
+    auto hiVal = evalConstUInt(*range->hi, currentParams);
+    auto loVal = evalConstUInt(*range->lo, currentParams);
+    if (hiVal && loVal) {
+      auto resTy = asl::BitsType::get(mlirCtx, *hiVal - *loVal + 1);
+      return asl::SliceOp::create(builder, loc, resTy, input, hi, lo)
+          .getResult();
+    }
+    // Dynamic: width = hi - lo + 1
+    auto diff = asl::SubIntOp::create(builder, loc, hi, lo).getResult();
+    auto width = asl::AddIntOp::create(builder, loc, diff, makeIntConst(1))
+                     .getResult();
+    return asl::SliceDynOp::create(builder, loc, input, lo, width).getResult();
+  }
+  if (const auto *len = std::get_if<SliceLength>(&s)) {
+    auto lo = convertExpr(*len->start);
+    auto width = convertExpr(*len->length);
+    if (!lo || !width)
+      return {};
+    auto widthVal = evalConstUInt(*len->length, currentParams);
+    if (widthVal) {
+      auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
+      return asl::SliceWidthOp::create(builder, loc, resTy, input, lo, width)
+          .getResult();
+    }
+    return asl::SliceDynOp::create(builder, loc, input, lo, width).getResult();
+  }
+  if (const auto *single = std::get_if<SliceSingle>(&s)) {
+    auto idx = convertExpr(*single->index);
+    if (!idx)
+      return {};
+    auto resTy = asl::BitsType::get(mlirCtx, 1);
+    return asl::GetBitOp::create(builder, loc, resTy, input, idx).getResult();
+  }
+  if (const auto *star = std::get_if<SliceStar>(&s)) {
+    auto factor = convertExpr(*star->factor);
+    auto width = convertExpr(*star->length);
+    if (!factor || !width)
+      return {};
+    auto widthVal = evalConstUInt(*star->length, currentParams);
+    if (widthVal) {
+      auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
+      return asl::SliceElemOp::create(builder, loc, resTy, input, factor, width)
+          .getResult();
+    }
+    auto lo = asl::MulIntOp::create(builder, loc, factor, width).getResult();
+    return asl::SliceDynOp::create(builder, loc, input, lo, width).getResult();
+  }
+  emitError(loc) << "unsupported slice kind";
   return {};
 }
 
@@ -840,6 +1066,10 @@ Value Context::convertExpr(const Expr &expr) {
       auto attr = IntegerAttr::get(intTy, apVal);
       return asl::IntConstantOp::create(builder, loc, attr).getResult();
     }
+    // Check if it's a runtime type parameter (dynamic-width function).
+    auto dynIt = dynParamValues.find(var->name);
+    if (dynIt != dynParamValues.end())
+      return dynIt->second;
     // Check if it's a global variable.
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
@@ -858,133 +1088,43 @@ Value Context::convertExpr(const Expr &expr) {
       return {};
     // If slicing an integer, convert to bitvector first.
     if (mlir::isa<asl::IntType>(input.getType())) {
-      // Determine the required bitvector width from the slice.
-      unsigned width = 0;
       const auto &s0 = slice->slices[0];
-      if (const auto *range = std::get_if<SliceRange>(&s0)) {
-        auto hiVal = evalConstUInt(*range->hi, currentParams);
-        if (hiVal)
-          width = *hiVal + 1;
-      } else if (const auto *len = std::get_if<SliceLength>(&s0)) {
-        auto wVal = evalConstUInt(*len->length, currentParams);
-        // start + width is an upper bound; just use width for cvt.
-        if (wVal)
-          width = *wVal;
-      } else if (std::holds_alternative<SliceSingle>(s0)) {
-        width = 1;
-      }
-      if (width == 0) {
-        emitError(loc) << "cannot determine width for integer slice";
-        return {};
-      }
-      auto bvTy = asl::BitsType::get(mlirCtx, width);
-      input = asl::CvtIntBitsOp::create(builder, loc, bvTy, input).getResult();
-    }
-    if (slice->slices.size() == 1) {
-      const auto &s = slice->slices[0];
-      if (const auto *range = std::get_if<SliceRange>(&s)) {
-        auto hi = convertExpr(*range->hi);
-        auto lo = convertExpr(*range->lo);
-        if (!hi || !lo)
-          return {};
-        auto hiVal = evalConstUInt(*range->hi, currentParams);
-        auto loVal = evalConstUInt(*range->lo, currentParams);
-        if (!hiVal || !loVal) {
-          emitError(loc) << "non-constant slice range";
+      unsigned width = getSliceStaticWidth(s0, *this);
+      if (width > 0) {
+        auto bvTy = asl::BitsType::get(mlirCtx, width);
+        input =
+            asl::CvtIntBitsOp::create(builder, loc, bvTy, input).getResult();
+      } else {
+        Value dynWidth = getSliceDynWidth(s0, *this, loc);
+        if (!dynWidth) {
+          emitError(loc) << "cannot determine width for integer slice";
           return {};
         }
-        auto resTy = asl::BitsType::get(mlirCtx, *hiVal - *loVal + 1);
-        return asl::SliceOp::create(builder, loc, resTy, input, hi, lo)
-            .getResult();
-      }
-      if (const auto *len = std::get_if<SliceLength>(&s)) {
-        auto lo = convertExpr(*len->start);
-        auto width = convertExpr(*len->length);
-        if (!lo || !width)
-          return {};
-        auto widthVal = evalConstUInt(*len->length, currentParams);
-        if (!widthVal) {
-          emitError(loc) << "non-constant slice width";
-          return {};
-        }
-        auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
-        return asl::SliceWidthOp::create(builder, loc, resTy, input, lo, width)
-            .getResult();
-      }
-      if (const auto *single = std::get_if<SliceSingle>(&s)) {
-        auto idx = convertExpr(*single->index);
-        if (!idx)
-          return {};
-        auto resTy = asl::BitsType::get(mlirCtx, 1);
-        return asl::GetBitOp::create(builder, loc, resTy, input, idx)
-            .getResult();
-      }
-      if (const auto *star = std::get_if<SliceStar>(&s)) {
-        auto factor = convertExpr(*star->factor);
-        auto width = convertExpr(*star->length);
-        if (!factor || !width)
-          return {};
-        auto widthVal = evalConstUInt(*star->length, currentParams);
-        if (!widthVal) {
-          emitError(loc) << "non-constant slice_elem width";
-          return {};
-        }
-        auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
-        return asl::SliceElemOp::create(builder, loc, resTy, input, factor,
-                                        width)
-            .getResult();
+        input = asl::CvtIntBitsDynOp::create(builder, loc, input, dynWidth)
+                    .getResult();
       }
     }
+    if (slice->slices.size() == 1)
+      return emitSlice(slice->slices[0], input, loc);
+
     // Multi-slice: extract each slice and concatenate (first is MSB).
     SmallVector<Value> parts;
     for (const auto &s : slice->slices) {
-      Value part;
-      if (const auto *range = std::get_if<SliceRange>(&s)) {
-        auto hi = convertExpr(*range->hi);
-        auto lo = convertExpr(*range->lo);
-        if (!hi || !lo)
-          return {};
-        auto hiVal = evalConstUInt(*range->hi, currentParams);
-        auto loVal = evalConstUInt(*range->lo, currentParams);
-        if (!hiVal || !loVal) {
-          emitError(loc) << "non-constant slice range in multi-slice";
-          return {};
-        }
-        auto resTy = asl::BitsType::get(mlirCtx, *hiVal - *loVal + 1);
-        part = asl::SliceOp::create(builder, loc, resTy, input, hi, lo)
-                   .getResult();
-      } else if (const auto *len = std::get_if<SliceLength>(&s)) {
-        auto lo = convertExpr(*len->start);
-        auto width = convertExpr(*len->length);
-        if (!lo || !width)
-          return {};
-        auto widthVal = evalConstUInt(*len->length, currentParams);
-        if (!widthVal) {
-          emitError(loc) << "non-constant slice width in multi-slice";
-          return {};
-        }
-        auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
-        part = asl::SliceWidthOp::create(builder, loc, resTy, input, lo, width)
-                   .getResult();
-      } else if (const auto *single = std::get_if<SliceSingle>(&s)) {
-        auto idx = convertExpr(*single->index);
-        if (!idx)
-          return {};
-        auto resTy = asl::BitsType::get(mlirCtx, 1);
-        part = asl::GetBitOp::create(builder, loc, resTy, input, idx)
-                   .getResult();
-      } else {
-        emitError(loc) << "unsupported slice kind in multi-slice";
+      Value part = emitSlice(s, input, loc);
+      if (!part)
         return {};
-      }
       parts.push_back(part);
     }
     Value result = parts[0];
     for (size_t i = 1; i < parts.size(); i++) {
-      auto lhsTy = mlir::cast<asl::BitsType>(result.getType());
-      auto rhsTy = mlir::cast<asl::BitsType>(parts[i].getType());
-      auto catTy =
-          asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+      auto lhsBits = mlir::dyn_cast<asl::BitsType>(result.getType());
+      auto rhsBits = mlir::dyn_cast<asl::BitsType>(parts[i].getType());
+      Type catTy;
+      if (lhsBits && rhsBits)
+        catTy = asl::BitsType::get(mlirCtx,
+                                    lhsBits.getWidth() + rhsBits.getWidth());
+      else
+        catTy = asl::DynBitsType::get(mlirCtx);
       result =
           asl::ConcatOp::create(builder, loc, catTy, result, parts[i])
               .getResult();
