@@ -19,6 +19,7 @@ target_link_libraries(aslkit PRIVATE
   MLIRFuncDialect
   MLIRFuncInlinerExtension
   MLIRSCFDialect
+  MLIRUBDialect
   MLIRPass
   MLIRTransforms
 )

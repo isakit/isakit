@@ -77,8 +77,11 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   if (!func.parameters.empty() && params.empty())
     return success();
 
+  // Skip functions already emitted (may have been lazily compiled by a caller).
   StringRef funcName =
       nameOverride.empty() ? StringRef(func.name) : nameOverride;
+  if (module.lookupSymbol<mlir::func::FuncOp>(funcName))
+    return success();
 
   // Convert argument types.
   SmallVector<Type> argTypes;

@@ -11,6 +11,17 @@ begin
   return a;
 end;
 
+// ReturnTuple is lazily compiled when LetTuple calls it.
+// CHECK-LABEL: func.func private @ReturnTuple
+// CHECK:   asl.tuple(
+// CHECK:   asl.tuple.get {{.*}}[0]
+// CHECK:   asl.tuple.get {{.*}}[1]
+// CHECK:   return %{{.*}}, %{{.*}} : !asl.bits<32>, !asl.bits<4>
+func ReturnTuple(a : bits(32), b : bits(4)) => (bits(32), bits(4))
+begin
+  return (a, b);
+end;
+
 // CHECK-LABEL: func.func private @VarTuple
 // CHECK:   call @ReturnTuple
 // CHECK:   asl.tuple
@@ -43,14 +54,4 @@ begin
   var b : bits(4) = y;
   (a, b) = ReturnTuple(x, y);
   return a;
-end;
-
-// CHECK-LABEL: func.func private @ReturnTuple
-// CHECK:   asl.tuple(
-// CHECK:   asl.tuple.get {{.*}}[0]
-// CHECK:   asl.tuple.get {{.*}}[1]
-// CHECK:   return %{{.*}}, %{{.*}} : !asl.bits<32>, !asl.bits<4>
-func ReturnTuple(a : bits(32), b : bits(4)) => (bits(32), bits(4))
-begin
-  return (a, b);
 end;

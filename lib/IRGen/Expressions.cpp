@@ -633,16 +633,17 @@ Value Context::convertCall(const Call &call, Location loc) {
     mangledName += "_" + std::to_string(*val);
   }
 
-  // For parameterized calls, instantiate the specialized function if needed.
-  if (!call.params.empty()) {
-    if (!module.lookupSymbol<func::FuncOp>(mangledName)) {
-      auto savedIP = builder.saveInsertionPoint();
-      if (failed(convertFunc(*callee, loc, mangledName, params))) {
-        builder.restoreInsertionPoint(savedIP);
-        return {};
-      }
+  // Ensure the callee function has been emitted (lazy compilation).
+  StringRef lookupName =
+      call.params.empty() ? StringRef(call.name) : StringRef(mangledName);
+  if (!module.lookupSymbol<func::FuncOp>(lookupName)) {
+    auto savedIP = builder.saveInsertionPoint();
+    StringRef nameOverride = call.params.empty() ? StringRef{} : StringRef(mangledName);
+    if (failed(convertFunc(*callee, loc, nameOverride, params))) {
       builder.restoreInsertionPoint(savedIP);
+      return {};
     }
+    builder.restoreInsertionPoint(savedIP);
   }
 
   // Derive result types from the callee's return type.

@@ -17,6 +17,11 @@ struct IRGenOptions {
   /// If true, recognize stdlib functions (UInt, SignExtend, etc.) and emit
   /// them as IR ops. If false, emit them as regular function calls.
   bool builtins = true;
+
+  /// Entry point function names. When non-empty, only these functions and
+  /// their transitive callees are compiled (lazy compilation). When empty,
+  /// all functions are compiled eagerly.
+  std::vector<std::string> entryPoints;
 };
 
 /// Convert an ASL AST into MLIR operations in the ASL dialect, populating

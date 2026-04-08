@@ -20,9 +20,25 @@ LogicalResult aslkit::importASL(const ast::AST &ast, ModuleOp module,
   if (failed(ctx.registerTypes(ast)))
     return failure();
 
-  // Pass 2: convert all declarations to MLIR ops.
-  if (failed(ctx.convertDecls(ast)))
-    return failure();
+  // Pass 2: convert declarations to MLIR ops.
+  if (options.entryPoints.empty()) {
+    // Eager: convert all declarations.
+    if (failed(ctx.convertDecls(ast)))
+      return failure();
+  } else {
+    // Lazy: only convert entry point functions. Callees are converted
+    // on demand by convertCall when it encounters a missing function.
+    for (const auto &name : options.entryPoints) {
+      auto it = ctx.funcTable.find(name);
+      if (it == ctx.funcTable.end()) {
+        mlir::emitError(mlir::UnknownLoc::get(module.getContext()))
+            << "entry point '" << name << "' not found";
+        return failure();
+      }
+      if (failed(ctx.convertFunc(*it->second, ctx.unknownLoc)))
+        return failure();
+    }
+  }
 
   return success();
 }

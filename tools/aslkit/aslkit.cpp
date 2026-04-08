@@ -14,6 +14,7 @@
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/Conversion/ControlFlowToSCF/ControlFlowToSCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
@@ -226,6 +227,7 @@ int main(int argc, char **argv) {
     registry.insert<mlir::cf::ControlFlowDialect>();
     registry.insert<mlir::func::FuncDialect>();
     registry.insert<mlir::scf::SCFDialect>();
+    registry.insert<mlir::ub::UBDialect>();
     mlir::func::registerInlinerExtension(registry);
     mlir::MLIRContext mlirCtx(registry);
     mlirCtx.loadAllAvailableDialects();
@@ -241,6 +243,7 @@ int main(int argc, char **argv) {
     auto module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&mlirCtx));
     aslkit::IRGenOptions irgenOpts;
     irgenOpts.builtins = builtins && !noBuiltins;
+    irgenOpts.entryPoints.assign(entryPoints.begin(), entryPoints.end());
     if (mlir::failed(aslkit::importASL(ast, module, irgenOpts))) {
       errs() << "error: IRGen failed\n";
       return 1;
