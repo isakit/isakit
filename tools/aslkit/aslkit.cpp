@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
     return 0;
   };
 
-  if (emitASLIR) {
+  if (emitASLIR || emitC) {
     mlir::DialectRegistry registry;
     registry.insert<aslkit::asl::ASLDialect>();
     registry.insert<mlir::arith::ArithDialect>();
