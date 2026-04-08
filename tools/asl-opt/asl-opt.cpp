@@ -5,6 +5,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "aslkit/Transforms/Passes.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -28,6 +29,11 @@ int main(int argc, char **argv) {
       "lift-cf-to-scf", "Lift ControlFlow dialect to SCF dialect",
       [](mlir::OpPassManager &pm) {
         pm.addPass(mlir::createLiftControlFlowToSCFPass());
+      });
+  mlir::PassPipelineRegistration<>(
+      "fully-inline", "Aggressively inline all function calls",
+      [](mlir::OpPassManager &pm) {
+        pm.addPass(aslkit::createFullyInlinePass());
       });
 
   mlir::DialectRegistry registry;

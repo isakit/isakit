@@ -6,6 +6,7 @@
 #include "aslkit/Frontend/AST.h"
 #include "aslkit/Frontend/MsgPackReader.h"
 #include "aslkit/IRGen/IRGen.h"
+#include "aslkit/Transforms/Passes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
@@ -52,6 +53,9 @@ static cl::opt<std::string>
               cl::value_desc("dir"), cl::init("."));
 static cl::opt<bool> optimize("O", cl::desc("Run optimizations"),
                               cl::init(false));
+static cl::opt<bool> partialEval("pe",
+                                 cl::desc("Partially evaluate (inline + optimize to fixpoint)"),
+                                 cl::init(false));
 
 static cl::opt<std::string> outputFile("o", cl::desc("Output file"),
                                        cl::value_desc("filename"));
@@ -277,6 +281,34 @@ int main(int argc, char **argv) {
       if (mlir::failed(pm.run(module))) {
         errs() << "error: optimization failed\n";
         return 1;
+      }
+    }
+
+    if (partialEval) {
+      // Inline + simplify in a loop until fixpoint.
+      constexpr unsigned maxIterations = 100;
+      for (unsigned i = 0; i < maxIterations; ++i) {
+        // Check if any non-external calls remain.
+        bool hasCalls = false;
+        module.walk([&](mlir::func::CallOp call) {
+          auto callee = module.lookupSymbol<mlir::func::FuncOp>(
+              call.getCalleeAttr());
+          if (callee && !callee.isDeclaration())
+            hasCalls = true;
+        });
+        if (!hasCalls)
+          break;
+
+        mlir::PassManager pm(&mlirCtx);
+        pm.addPass(aslkit::createFullyInlinePass());
+        pm.addPass(mlir::createCanonicalizerPass());
+        pm.addPass(mlir::createCSEPass());
+        pm.addPass(mlir::createSCCPPass());
+        pm.addPass(mlir::createSymbolDCEPass());
+        if (mlir::failed(pm.run(module))) {
+          errs() << "error: partial evaluation failed at iteration " << i << "\n";
+          return 1;
+        }
       }
     }
 

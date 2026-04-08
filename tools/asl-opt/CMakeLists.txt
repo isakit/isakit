@@ -10,6 +10,7 @@ add_llvm_executable(asl-opt
 )
 
 target_link_libraries(asl-opt PRIVATE
+  ASLTransforms
   ASLASL
   MLIRIR
   MLIRArithDialect

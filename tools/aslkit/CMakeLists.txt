@@ -12,6 +12,7 @@ target_link_libraries(aslkit PRIVATE
   ASLFrontend
   ASLIRGen
   ASLCodeGen
+  ASLTransforms
   ASLASL
   MLIRControlFlowDialect
   MLIRControlFlowToSCF

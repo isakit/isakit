@@ -18,6 +18,32 @@ using namespace aslkit::asl;
 // Inliner interface
 //===----------------------------------------------------------------------===//
 
+namespace {
+struct ASLInlinerInterface : public mlir::DialectInlinerInterface {
+  using DialectInlinerInterface::DialectInlinerInterface;
+
+  bool isLegalToInline(mlir::Operation *, mlir::Region *, bool,
+                       mlir::IRMapping &) const final {
+    return true;
+  }
+
+  bool isLegalToInline(mlir::Region *, mlir::Region *, bool,
+                       mlir::IRMapping &) const final {
+    return true;
+  }
+
+  void handleTerminator(mlir::Operation *op,
+                        mlir::Block *newDest) const final {
+    // asl.unreachable is a terminator that stays as-is after inlining.
+  }
+
+  void handleTerminator(mlir::Operation *op,
+                        mlir::ValueRange valuesToRepl) const final {
+    // asl.unreachable produces no values; nothing to replace.
+  }
+};
+} // namespace
+
 //===----------------------------------------------------------------------===//
 // Dialect specification.
 //===----------------------------------------------------------------------===//
@@ -26,6 +52,8 @@ using namespace aslkit::asl;
 #include "aslkit/Dialect/ASL/ASLDialect.cpp.inc"
 
 void ASLDialect::initialize() {
+  addInterfaces<ASLInlinerInterface>();
+
   // Register types.
   registerTypes();
 
