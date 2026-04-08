@@ -30,6 +30,26 @@ begin
   return "hello";
 end;
 
+// Integer literals that are powers of 2 must not be negated during
+// sign extension (regression: 8 was emitted as -8).
+// CHECK: func.func private @PowersOfTwo
+// CHECK:   asl.const.int 8
+// CHECK:   asl.const.int 16
+// CHECK:   asl.const.int 32
+// CHECK:   asl.const.int 64
+// CHECK:   asl.const.int 128
+// CHECK:   asl.const.int 256
+func PowersOfTwo() => integer
+begin
+  let a = 8;
+  let b = 16;
+  let c = 32;
+  let d = 64;
+  let e = 128;
+  let f = 256;
+  return a + b + c + d + e + f;
+end;
+
 // CHECK: func.func private @BigInt
 // CHECK:   asl.const.int 123456789012345678901234567890
 func BigInt() => integer

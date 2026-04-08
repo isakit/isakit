@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -165,6 +166,20 @@ static inline uint64_t asl_ROR(uint64_t x, uint32_t w, int64_t shift) {
   if (s == 0)
     return x;
   return ((x >> s) | (x << (w - s))) & BV_MASK(w);
+}
+
+static inline int64_t asl_exp_int(int64_t base, int64_t exp) {
+  int64_t result = 1;
+  for (int64_t i = 0; i < exp; i++)
+    result *= base;
+  return result;
+}
+
+static inline void asl_assert(bool cond, const char *msg) {
+  if (!cond) {
+    fprintf(stderr, "ASL assertion failed: %s\n", msg);
+    abort();
+  }
 }
 
 static inline int64_t asl_Min_int(int64_t a, int64_t b) {

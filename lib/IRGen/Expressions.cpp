@@ -25,7 +25,7 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
     StringRef(i->value).getAsInteger(10, val);
     unsigned width = std::max(val.getBitWidth(), 64u);
     if (width > val.getBitWidth())
-      val = val.sext(width);
+      val = val.zext(width);
     auto intTy = IntegerType::get(mlirCtx, width);
     auto attr = IntegerAttr::get(intTy, val);
     return asl::IntConstantOp::create(builder, loc, attr).getResult();
@@ -644,7 +644,7 @@ Value Context::convertExpr(const Expr &expr) {
       APInt apVal = paramIt->second;
       unsigned width = std::max(apVal.getBitWidth(), 64u);
       if (width > apVal.getBitWidth())
-        apVal = apVal.sext(width);
+        apVal = apVal.zext(width);
       auto intTy = IntegerType::get(mlirCtx, width);
       auto attr = IntegerAttr::get(intTy, apVal);
       return asl::IntConstantOp::create(builder, loc, attr).getResult();

@@ -1,4 +1,4 @@
-// RUN: %asl-opt --export-c %s 2>&1 | FileCheck %s
+// RUN: %asl-translate --export-c %s | FileCheck %s
 
 // CHECK-LABEL: void test_int_const(void) {
 // CHECK:   int64_t v0 = 42LL;

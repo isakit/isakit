@@ -12,6 +12,7 @@
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
 #include "mlir/Pass/Pass.h"
@@ -36,7 +37,8 @@ public:
   explicit CEmitter(llvm::raw_ostream &os) : os(os) {}
 
   /// Emit a complete C header with type declarations and function prototypes.
-  LogicalResult emitHeader(ModuleOp module);
+  /// If \p pragmaOnce is true, emit `#pragma once` (for standalone headers).
+  LogicalResult emitHeader(ModuleOp module, bool pragmaOnce = false);
 
   /// Emit function definitions for all functions in the module.
   LogicalResult emitDefinitions(ModuleOp module);
@@ -60,7 +62,10 @@ public:
   LogicalResult emitOp(SubIntOp op);
   LogicalResult emitOp(EqIntOp op);
   LogicalResult emitOp(LeIntOp op);
+  LogicalResult emitOp(ExpIntOp op);
+  LogicalResult emitOp(NeIntOp op);
   LogicalResult emitOp(EqBitsOp op);
+  LogicalResult emitOp(AssertOp op);
   LogicalResult emitOp(NotBitsOp op);
   LogicalResult emitOp(CvtIntBitsOp op);
   LogicalResult emitOp(SliceWidthOp op);
@@ -80,6 +85,7 @@ public:
   LogicalResult emitOp(scf::ConditionOp op);
   LogicalResult emitOp(scf::YieldOp op);
   LogicalResult emitOp(scf::IndexSwitchOp op);
+  LogicalResult emitOp(ub::PoisonOp op);
   LogicalResult emitOp(arith::ConstantOp op);
   LogicalResult emitOp(arith::XOrIOp op);
   LogicalResult emitOp(arith::ExtUIOp op);
@@ -123,6 +129,9 @@ private:
   /// Assign a specific name to an SSA value.
   void setName(Value val, const std::string &name);
 
+  /// Sanitize a symbol name for valid C identifier.
+  static std::string sanitizeName(llvm::StringRef name);
+
   /// Get or assign a label name for a block.
   std::string getBlockName(Block *block);
 
@@ -163,6 +172,15 @@ std::string CEmitter::getName(Value val) {
 
 void CEmitter::setName(Value val, const std::string &name) {
   valueNames[val] = name;
+}
+
+std::string CEmitter::sanitizeName(llvm::StringRef name) {
+  std::string result;
+  result.reserve(name.size());
+  for (char c : name) {
+    result.push_back(llvm::isAlnum(c) || c == '_' ? c : '_');
+  }
+  return result;
 }
 
 std::string CEmitter::getBlockName(Block *block) {
@@ -225,12 +243,14 @@ void CEmitter::indent() {
 LogicalResult CEmitter::emitOperation(Operation *op) {
   return llvm::TypeSwitch<Operation *, LogicalResult>(op)
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, AddIntOp,
-            SubIntOp, EqIntOp, LeIntOp, EqBitsOp, NotBitsOp, CvtIntBitsOp,
+            SubIntOp, EqIntOp, LeIntOp, ExpIntOp, NeIntOp, EqBitsOp,
+            AssertOp,
+            NotBitsOp, CvtIntBitsOp,
             SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
             UnreachableOp, ArbitraryOp, cf::BranchOp, cf::CondBranchOp,
             cf::SwitchOp, scf::IfOp, scf::WhileOp, scf::ConditionOp,
-            scf::YieldOp, scf::IndexSwitchOp, arith::ConstantOp,
+            scf::YieldOp, scf::IndexSwitchOp, ub::PoisonOp, arith::ConstantOp,
             arith::XOrIOp,
             arith::ExtUIOp, arith::IndexCastUIOp, func::FuncOp,
             func::ReturnOp>(
@@ -316,10 +336,28 @@ LogicalResult CEmitter::emitOp(EqIntOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(ExpIntOp op) {
+  std::string name = freshName();
+  indent();
+  os << "int64_t " << name << " = asl_exp_int(" << getName(op.getLhs())
+     << ", " << getName(op.getRhs()) << ");\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(LeIntOp op) {
   std::string name = freshName();
   indent();
   os << "bool " << name << " = " << getName(op.getLhs()) << " <= "
+     << getName(op.getRhs()) << ";\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(NeIntOp op) {
+  std::string name = freshName();
+  indent();
+  os << "bool " << name << " = " << getName(op.getLhs()) << " != "
      << getName(op.getRhs()) << ";\n";
   setName(op.getResult(), name);
   return success();
@@ -331,6 +369,13 @@ LogicalResult CEmitter::emitOp(EqBitsOp op) {
   os << "bool " << name << " = " << getName(op.getLhs()) << " == "
      << getName(op.getRhs()) << ";\n";
   setName(op.getResult(), name);
+  return success();
+}
+
+LogicalResult CEmitter::emitOp(AssertOp op) {
+  indent();
+  os << "asl_assert(" << getName(op.getCondition()) << ", \""
+     << op.getMessage().str() << "\");\n";
   return success();
 }
 
@@ -393,7 +438,7 @@ LogicalResult CEmitter::emitOp(func::CallOp op) {
     setName(op.getResult(0), name);
   }
 
-  os << op.getCallee() << "(";
+  os << sanitizeName(op.getCallee()) << "(";
   for (unsigned i = 0; i < op.getNumOperands(); ++i) {
     if (i > 0)
       os << ", ";
@@ -605,6 +650,16 @@ LogicalResult CEmitter::emitOp(scf::IndexSwitchOp op) {
   return success();
 }
 
+LogicalResult CEmitter::emitOp(ub::PoisonOp op) {
+  std::string name = freshName();
+  indent();
+  if (failed(emitType(op.getResult().getType())))
+    return op.emitError("unsupported type for poison value");
+  os << " " << name << " = {0};\n";
+  setName(op.getResult(), name);
+  return success();
+}
+
 LogicalResult CEmitter::emitOp(arith::ConstantOp op) {
   std::string name = freshName();
   auto attr = op.getValue();
@@ -786,7 +841,7 @@ LogicalResult CEmitter::emitOp(func::FuncOp op) {
     return op.emitError("multi-return functions not yet supported");
   }
 
-  os << " " << op.getName() << "(";
+  os << " " << sanitizeName(op.getName()) << "(";
 
   // Parameters.
   for (unsigned i = 0; i < funcType.getNumInputs(); ++i) {
@@ -855,8 +910,9 @@ LogicalResult CEmitter::emitOp(func::ReturnOp op) {
 // Header emission
 //===----------------------------------------------------------------------===//
 
-LogicalResult CEmitter::emitHeader(ModuleOp module) {
-  os << "#pragma once\n";
+LogicalResult CEmitter::emitHeader(ModuleOp module, bool pragmaOnce) {
+  if (pragmaOnce)
+    os << "#pragma once\n";
   os << "#include \"aslrt.h\"\n\n";
 
   // Discover and emit array typedefs.
@@ -889,7 +945,7 @@ LogicalResult CEmitter::emitHeader(ModuleOp module) {
     } else {
       continue; // skip multi-return for now
     }
-    os << " " << func.getName() << "(";
+    os << " " << sanitizeName(func.getName()) << "(";
     for (unsigned i = 0; i < funcType.getNumInputs(); ++i) {
       if (i > 0)
         os << ", ";
@@ -952,7 +1008,7 @@ namespace aslkit {
 
 LogicalResult exportCHeader(ModuleOp module, llvm::raw_ostream &os) {
   CEmitter emitter(os);
-  return emitter.emitHeader(module);
+  return emitter.emitHeader(module, /*pragmaOnce=*/true);
 }
 
 LogicalResult

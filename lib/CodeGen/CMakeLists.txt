@@ -9,5 +9,6 @@ target_link_libraries(ASLCodeGen PUBLIC
   MLIRControlFlowDialect
   MLIRFuncDialect
   MLIRSCFDialect
+  MLIRUBDialect
   MLIRSupport
 )

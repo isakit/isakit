@@ -10,7 +10,6 @@ add_llvm_executable(asl-opt
 )
 
 target_link_libraries(asl-opt PRIVATE
-  ASLCodeGen
   ASLASL
   MLIRIR
   MLIRArithDialect
@@ -19,6 +18,7 @@ target_link_libraries(asl-opt PRIVATE
   MLIRFuncDialect
   MLIRFuncInlinerExtension
   MLIRSCFDialect
+  MLIRUBDialect
   MLIRParser
   MLIRPass
   MLIROptLib
