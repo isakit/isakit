@@ -27,6 +27,8 @@ def ASLDialect : Dialect {
   let hasConstantMaterializer = 1;
   let dependentDialects = ["::mlir::arith::ArithDialect"];
 
+  let hasCanonicalizer = 1;
+
   let extraClassDeclaration = [{
     /// Register all ASL types.
     void registerTypes();

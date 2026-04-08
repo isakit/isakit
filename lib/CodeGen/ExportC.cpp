@@ -67,7 +67,17 @@ public:
   LogicalResult emitOp(EqBitsOp op);
   LogicalResult emitOp(AssertOp op);
   LogicalResult emitOp(NotBitsOp op);
+  LogicalResult emitOp(CvtBitsUIntOp op);
+  LogicalResult emitOp(CvtBitsSIntOp op);
   LogicalResult emitOp(CvtIntBitsOp op);
+  LogicalResult emitOp(ZeroExtendOp op);
+  LogicalResult emitOp(SignExtendOp op);
+  LogicalResult emitOp(TruncateOp op);
+  LogicalResult emitOp(ReplicateOp op);
+  LogicalResult emitOp(LSLOp op);
+  LogicalResult emitOp(LSROp op);
+  LogicalResult emitOp(ASROp op);
+  LogicalResult emitOp(ROROp op);
   LogicalResult emitOp(SliceWidthOp op);
   LogicalResult emitOp(ConcatOp op);
   LogicalResult emitOp(ArrayGetOp op);
@@ -90,6 +100,7 @@ public:
   LogicalResult emitOp(arith::XOrIOp op);
   LogicalResult emitOp(arith::ExtUIOp op);
   LogicalResult emitOp(arith::IndexCastUIOp op);
+  LogicalResult emitOp(arith::SelectOp op);
   LogicalResult emitOp(func::FuncOp op);
   LogicalResult emitOp(func::ReturnOp op);
 
@@ -289,14 +300,16 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
       .Case<IntConstantOp, BitsConstantOp, AddBitsOp, AddBitsIntOp, AddIntOp,
             SubIntOp, EqIntOp, LeIntOp, ExpIntOp, NeIntOp, EqBitsOp,
             AssertOp,
-            NotBitsOp, CvtIntBitsOp,
+            NotBitsOp, CvtBitsUIntOp, CvtBitsSIntOp, CvtIntBitsOp,
+            ZeroExtendOp, SignExtendOp, TruncateOp, ReplicateOp,
+            LSLOp, LSROp, ASROp, ROROp,
             SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
             UnreachableOp, ArbitraryOp, cf::BranchOp, cf::CondBranchOp,
             cf::SwitchOp, scf::IfOp, scf::WhileOp, scf::ConditionOp,
             scf::YieldOp, scf::IndexSwitchOp, ub::PoisonOp, arith::ConstantOp,
             arith::XOrIOp,
-            arith::ExtUIOp, arith::IndexCastUIOp, func::FuncOp,
+            arith::ExtUIOp, arith::IndexCastUIOp, arith::SelectOp, func::FuncOp,
             func::ReturnOp>(
           [&](auto op) { return emitOp(op); })
       .Default([&](Operation *op) {
@@ -390,11 +403,87 @@ LogicalResult CEmitter::emitOp(NotBitsOp op) {
                                         std::to_string(w) + ")");
 }
 
+LogicalResult CEmitter::emitOp(CvtBitsUIntOp op) {
+  return emitResult(op.getResult(),
+                    "(int64_t)" + getName(op.getInput()));
+}
+
+LogicalResult CEmitter::emitOp(CvtBitsSIntOp op) {
+  unsigned w = cast<BitsType>(op.getInput().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "bv_to_s64(" + getName(op.getInput()) + ", " +
+                        std::to_string(w) + ")");
+}
+
 LogicalResult CEmitter::emitOp(CvtIntBitsOp op) {
   unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
   return emitResult(op.getResult(), "(uint64_t)" + getName(op.getInput()) +
                                         " & BV_MASK(" + std::to_string(w) +
                                         ")");
+}
+
+LogicalResult CEmitter::emitOp(ZeroExtendOp op) {
+  unsigned newW = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    getName(op.getInput()) + " & BV_MASK(" +
+                        std::to_string(newW) + ")");
+}
+
+LogicalResult CEmitter::emitOp(SignExtendOp op) {
+  unsigned oldW = cast<BitsType>(op.getInput().getType()).getWidth();
+  unsigned newW = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "asl_SignExtend(" + getName(op.getInput()) + ", " +
+                        std::to_string(oldW) + ", " + std::to_string(newW) +
+                        ")");
+}
+
+LogicalResult CEmitter::emitOp(TruncateOp op) {
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    getName(op.getInput()) + " & BV_MASK(" +
+                        std::to_string(w) + ")");
+}
+
+LogicalResult CEmitter::emitOp(ReplicateOp op) {
+  unsigned srcW = cast<BitsType>(op.getInput().getType()).getWidth();
+  unsigned dstW = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "asl_Replicate(" + getName(op.getInput()) + ", " +
+                        std::to_string(srcW) + ", " + std::to_string(dstW) +
+                        ")");
+}
+
+LogicalResult CEmitter::emitOp(LSLOp op) {
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "asl_LSL(" + getName(op.getInput()) + ", " +
+                        std::to_string(w) + ", " + getName(op.getShift()) +
+                        ")");
+}
+
+LogicalResult CEmitter::emitOp(LSROp op) {
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "asl_LSR(" + getName(op.getInput()) + ", " +
+                        std::to_string(w) + ", " + getName(op.getShift()) +
+                        ")");
+}
+
+LogicalResult CEmitter::emitOp(ASROp op) {
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "asl_ASR(" + getName(op.getInput()) + ", " +
+                        std::to_string(w) + ", " + getName(op.getShift()) +
+                        ")");
+}
+
+LogicalResult CEmitter::emitOp(ROROp op) {
+  unsigned w = cast<BitsType>(op.getResult().getType()).getWidth();
+  return emitResult(op.getResult(),
+                    "asl_ROR(" + getName(op.getInput()) + ", " +
+                        std::to_string(w) + ", " + getName(op.getShift()) +
+                        ")");
 }
 
 LogicalResult CEmitter::emitOp(SliceWidthOp op) {
@@ -676,6 +765,13 @@ LogicalResult CEmitter::emitOp(arith::IndexCastUIOp op) {
     return op.emitError("unsupported index_castui result type");
   return emitResult(op.getResult(),
                     "(" + ty + ")" + getName(op.getIn()));
+}
+
+LogicalResult CEmitter::emitOp(arith::SelectOp op) {
+  return emitResult(op.getResult(),
+                    getName(op.getCondition()) + " ? " +
+                        getName(op.getTrueValue()) + " : " +
+                        getName(op.getFalseValue()));
 }
 
 LogicalResult CEmitter::emitOp(ArrayGetOp op) {

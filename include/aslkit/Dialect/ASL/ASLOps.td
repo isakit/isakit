@@ -193,6 +193,7 @@ class ASL_BitsIntBinaryOp<string mnemonic> : ASLOp<mnemonic, [Pure,
 
 def ASL_AddBitsIntOp : ASL_BitsIntBinaryOp<"add_bits_int"> {
   let summary = "Add integer to bitvector";
+  let hasFolder = 1;
 }
 
 def ASL_SubBitsIntOp : ASL_BitsIntBinaryOp<"sub_bits_int"> {
@@ -221,10 +222,10 @@ class ASL_BitsShiftOp<string mnemonic> : ASLOp<mnemonic, [Pure,
     "$input `,` $shift attr-dict `:` type($input) `,` type($shift) `->` type($result)";
 }
 
-def ASL_LSLOp : ASL_BitsShiftOp<"lsl"> { let summary = "logical shift left"; }
-def ASL_LSROp : ASL_BitsShiftOp<"lsr"> { let summary = "logical shift right"; }
-def ASL_ASROp : ASL_BitsShiftOp<"asr"> { let summary = "arithmetic shift right"; }
-def ASL_ROROp : ASL_BitsShiftOp<"ror"> { let summary = "rotate right"; }
+def ASL_LSLOp : ASL_BitsShiftOp<"lsl"> { let summary = "logical shift left"; let hasFolder = 1; }
+def ASL_LSROp : ASL_BitsShiftOp<"lsr"> { let summary = "logical shift right"; let hasFolder = 1; }
+def ASL_ASROp : ASL_BitsShiftOp<"asr"> { let summary = "arithmetic shift right"; let hasFolder = 1; }
+def ASL_ROROp : ASL_BitsShiftOp<"ror"> { let summary = "rotate right"; let hasFolder = 1; }
 
 //===----------------------------------------------------------------------===//
 // Slicing (7 ops)
@@ -244,6 +245,8 @@ def ASL_SliceWidthOp : ASLOp<"slice_width", [Pure]> {
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat =
     "$input `,` $lo `,` $width attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
+  let hasCanonicalizer = 1;
 }
 
 def ASL_SliceElemOp : ASLOp<"slice_elem", [Pure]> {
@@ -313,6 +316,7 @@ def ASL_ConcatOp : ASLOp<"concat", [Pure]> {
   let assemblyFormat =
     "$hi `,` $lo attr-dict `:` type($hi) `,` type($lo) `->` type($result)";
   let hasVerifier = 1;
+  let hasFolder = 1;
 }
 
 def ASL_ReplicateOp : ASLOp<"replicate", [Pure]> {
@@ -321,6 +325,7 @@ def ASL_ReplicateOp : ASLOp<"replicate", [Pure]> {
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat =
     "$input `,` $count attr-dict `:` type($input) `,` type($count) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def ASL_ZerosOp : ASLOp<"zeros", [Pure]> {
@@ -344,6 +349,7 @@ def ASL_CvtBitsUIntOp : ASLOp<"cvt_bits_uint", [Pure]> {
   let arguments = (ins ASL_AnyBits:$input);
   let results = (outs ASL_IntType:$result);
   let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def ASL_CvtBitsSIntOp : ASLOp<"cvt_bits_sint", [Pure]> {
@@ -351,6 +357,7 @@ def ASL_CvtBitsSIntOp : ASLOp<"cvt_bits_sint", [Pure]> {
   let arguments = (ins ASL_AnyBits:$input);
   let results = (outs ASL_IntType:$result);
   let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def ASL_CvtIntBitsOp : ASLOp<"cvt_int_bits", [Pure]> {
@@ -358,6 +365,7 @@ def ASL_CvtIntBitsOp : ASLOp<"cvt_int_bits", [Pure]> {
   let arguments = (ins ASL_IntType:$input);
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def ASL_ZeroExtendOp : ASLOp<"zero_extend", [Pure]> {
@@ -366,6 +374,7 @@ def ASL_ZeroExtendOp : ASLOp<"zero_extend", [Pure]> {
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
   let hasVerifier = 1;
+  let hasFolder = 1;
 }
 
 def ASL_SignExtendOp : ASLOp<"sign_extend", [Pure]> {
@@ -374,6 +383,7 @@ def ASL_SignExtendOp : ASLOp<"sign_extend", [Pure]> {
   let results = (outs ASL_AnyBits:$result);
   let assemblyFormat = "$input attr-dict `:` type($input) `->` type($result)";
   let hasVerifier = 1;
+  let hasFolder = 1;
 }
 
 def ASL_TruncateOp : ASLOp<"truncate", [Pure]> {

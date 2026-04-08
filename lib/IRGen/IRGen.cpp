@@ -10,8 +10,10 @@
 using namespace aslkit;
 using namespace mlir;
 
-LogicalResult aslkit::importASL(const ast::AST &ast, ModuleOp module) {
+LogicalResult aslkit::importASL(const ast::AST &ast, ModuleOp module,
+                                const IRGenOptions &options) {
   Context ctx(module);
+  ctx.options = options;
 
   // Pass 1: register all type declarations so that type references can be
   // resolved during conversion.

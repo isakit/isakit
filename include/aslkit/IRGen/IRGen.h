@@ -13,9 +13,16 @@
 
 namespace aslkit {
 
+struct IRGenOptions {
+  /// If true, recognize stdlib functions (UInt, SignExtend, etc.) and emit
+  /// them as IR ops. If false, emit them as regular function calls.
+  bool builtins = true;
+};
+
 /// Convert an ASL AST into MLIR operations in the ASL dialect, populating
 /// the given module.
-mlir::LogicalResult importASL(const ast::AST &ast, mlir::ModuleOp module);
+mlir::LogicalResult importASL(const ast::AST &ast, mlir::ModuleOp module,
+                              const IRGenOptions &options = {});
 
 } // namespace aslkit
 

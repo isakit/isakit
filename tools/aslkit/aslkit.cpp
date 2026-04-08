@@ -53,6 +53,12 @@ static cl::opt<std::string>
               cl::value_desc("dir"), cl::init("."));
 static cl::opt<bool> optimize("O", cl::desc("Run optimizations"),
                               cl::init(false));
+static cl::opt<bool> builtins("fbuiltins",
+                              cl::desc("Recognize stdlib functions as IR ops (default)"),
+                              cl::init(true));
+static cl::opt<bool> noBuiltins("fno-builtins",
+                                cl::desc("Do not recognize stdlib functions as IR ops"),
+                                cl::init(false));
 static cl::opt<bool> partialEval("pe",
                                  cl::desc("Partially evaluate (inline + optimize to fixpoint)"),
                                  cl::init(false));
@@ -227,7 +233,9 @@ int main(int argc, char **argv) {
     });
 
     auto module = mlir::ModuleOp::create(mlir::UnknownLoc::get(&mlirCtx));
-    if (mlir::failed(aslkit::importASL(ast, module))) {
+    aslkit::IRGenOptions irgenOpts;
+    irgenOpts.builtins = builtins && !noBuiltins;
+    if (mlir::failed(aslkit::importASL(ast, module, irgenOpts))) {
       errs() << "error: IRGen failed\n";
       return 1;
     }
@@ -307,6 +315,21 @@ int main(int argc, char **argv) {
         pm.addPass(mlir::createSymbolDCEPass());
         if (mlir::failed(pm.run(module))) {
           errs() << "error: partial evaluation failed at iteration " << i << "\n";
+          return 1;
+        }
+      }
+
+      // Uplift while loops to for loops, recognize idioms, then unroll.
+      {
+        mlir::PassManager pm(&mlirCtx);
+        pm.addPass(aslkit::createUpliftWhileToForPass());
+        pm.addPass(mlir::createCanonicalizerPass()); // recognize UInt loops
+        pm.addPass(aslkit::createUnrollLoopsPass()); // unroll remaining loops
+        pm.addPass(mlir::createCanonicalizerPass());
+        pm.addPass(mlir::createCSEPass());
+        pm.addPass(mlir::createSCCPPass());
+        if (mlir::failed(pm.run(module))) {
+          errs() << "error: loop unrolling failed\n";
           return 1;
         }
       }

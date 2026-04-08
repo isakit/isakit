@@ -7,6 +7,7 @@
 #ifndef ASLKIT_IRGEN_IRGENINTERNALS_H
 #define ASLKIT_IRGEN_IRGENINTERNALS_H
 
+#include "aslkit/IRGen/IRGen.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -30,6 +31,9 @@ struct Context {
 
   /// The target module to populate.
   mlir::ModuleOp module;
+
+  /// Options controlling IRGen behavior.
+  IRGenOptions options;
 
   /// The MLIR op builder, positioned at the current insertion point.
   mlir::OpBuilder builder;
@@ -127,6 +131,10 @@ struct Context {
   /// Convert an ASL call expression. Handles monomorphization for
   /// parameterized calls.
   mlir::Value convertCall(const ast::Call &call, mlir::Location loc);
+
+  /// Try to lower a stdlib call to an IR op. Returns nullptr if the call is
+  /// not a recognized stdlib builtin.
+  mlir::Value tryConvertStdlibCall(const ast::Call &call, mlir::Location loc);
 
   /// Emit an !asl.int constant.
   mlir::Value makeIntConst(int64_t val);

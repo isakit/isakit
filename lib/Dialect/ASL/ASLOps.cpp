@@ -537,6 +537,277 @@ OpFoldResult NeBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 //===----------------------------------------------------------------------===//
+// Mixed bitvector-integer folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult AddBitsIntOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto bv = dyn_cast_or_null<IntegerAttr>(adaptor.getBv());
+  auto intVal = dyn_cast_or_null<IntegerAttr>(adaptor.getInteger());
+  if (intVal && intVal.getValue().isZero())
+    return getBv();
+  if (bv && intVal) {
+    APInt i = intVal.getValue().zextOrTrunc(width);
+    return getBitsAttr(getContext(), width, bv.getValue() + i);
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Slicing folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult SliceWidthOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  auto lo = dyn_cast_or_null<IntegerAttr>(adaptor.getLo());
+  auto width = dyn_cast_or_null<IntegerAttr>(adaptor.getWidth());
+  if (input && lo && width) {
+    unsigned loVal = lo.getValue().getZExtValue();
+    unsigned widthVal = width.getValue().getZExtValue();
+    APInt result = input.getValue().lshr(loVal).zextOrTrunc(widthVal);
+    return getBitsAttr(getContext(), widthVal, result);
+  }
+  return {};
+}
+
+namespace {
+/// slice_width(set_slice_width(base, set_lo, set_w, val), get_lo, get_w)
+///   → slice_width(base, get_lo, get_w)
+/// when the ranges [set_lo, set_lo+set_w) and [get_lo, get_lo+get_w) don't
+/// overlap.
+///
+/// Also handles the fully-contained case:
+///   → slice_width(val, get_lo - set_lo, get_w)
+/// when [get_lo, get_lo+get_w) is entirely within [set_lo, set_lo+set_w).
+struct SliceThroughSetSlice : public OpRewritePattern<SliceWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SliceWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto setOp = op.getInput().getDefiningOp<SetSliceWidthOp>();
+    if (!setOp)
+      return failure();
+
+    // We need constant indices for both the set and get.
+    auto setLoAttr = setOp.getLo().getDefiningOp<IntConstantOp>();
+    auto setWAttr = setOp.getWidth().getDefiningOp<IntConstantOp>();
+    auto getLoAttr = op.getLo().getDefiningOp<IntConstantOp>();
+    auto getWAttr = op.getWidth().getDefiningOp<IntConstantOp>();
+    if (!setLoAttr || !setWAttr || !getLoAttr || !getWAttr)
+      return failure();
+
+    int64_t setLo = setLoAttr.getValue().getSExtValue();
+    int64_t setW = setWAttr.getValue().getSExtValue();
+    int64_t getLo = getLoAttr.getValue().getSExtValue();
+    int64_t getW = getWAttr.getValue().getSExtValue();
+
+    int64_t setHi = setLo + setW;
+    int64_t getHi = getLo + getW;
+
+    // Non-overlapping: the get range doesn't touch the set range.
+    if (getHi <= setLo || getLo >= setHi) {
+      rewriter.replaceOpWithNewOp<SliceWidthOp>(
+          op, op.getType(), setOp.getInput(), op.getLo(), op.getWidth());
+      return success();
+    }
+
+    // Fully contained: the get range is entirely within the set range.
+    if (getLo >= setLo && getHi <= setHi) {
+      auto newLo = IntConstantOp::create(
+          rewriter, op.getLoc(),
+          getIntAttr(op.getContext(), APInt(64, getLo - setLo)));
+      rewriter.replaceOpWithNewOp<SliceWidthOp>(
+          op, op.getType(), setOp.getValue(), newLo, op.getWidth());
+      return success();
+    }
+
+    return failure();
+  }
+};
+} // namespace
+
+void SliceWidthOp::getCanonicalizationPatterns(RewritePatternSet &results,
+                                               MLIRContext *context) {
+  results.add<SliceThroughSetSlice>(context);
+}
+
+//===----------------------------------------------------------------------===//
+// Concatenation fold
+//===----------------------------------------------------------------------===//
+
+OpFoldResult ConcatOp::fold(FoldAdaptor adaptor) {
+  auto hi = dyn_cast_or_null<IntegerAttr>(adaptor.getHi());
+  auto lo = dyn_cast_or_null<IntegerAttr>(adaptor.getLo());
+  if (hi && lo) {
+    unsigned hiWidth = cast<BitsType>(getHi().getType()).getWidth();
+    unsigned loWidth = cast<BitsType>(getLo().getType()).getWidth();
+    unsigned resultWidth = hiWidth + loWidth;
+    APInt hiVal = hi.getValue().zextOrTrunc(resultWidth);
+    APInt loVal = lo.getValue().zextOrTrunc(resultWidth);
+    APInt result = (hiVal << loWidth) | loVal;
+    return getBitsAttr(getContext(), resultWidth, result);
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Conversion folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult CvtIntBitsOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input) {
+    unsigned width = cast<BitsType>(getType()).getWidth();
+    return getBitsAttr(getContext(), width, input.getValue());
+  }
+  return {};
+}
+
+OpFoldResult CvtBitsUIntOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input) {
+    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
+    APInt val = input.getValue().zextOrTrunc(srcWidth);
+    // Zero-extend to 64 bits for the integer result.
+    return getIntAttr(getContext(), val.zext(std::max(srcWidth, 64u)));
+  }
+  return {};
+}
+
+OpFoldResult CvtBitsSIntOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input) {
+    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
+    APInt val = input.getValue().zextOrTrunc(srcWidth);
+    // Sign-extend to 64 bits for the integer result.
+    return getIntAttr(getContext(), val.sext(std::max(srcWidth, 64u)));
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Extension folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult ZeroExtendOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input) {
+    unsigned dstWidth = cast<BitsType>(getType()).getWidth();
+    return getBitsAttr(getContext(), dstWidth,
+                       input.getValue().zextOrTrunc(dstWidth));
+  }
+  return {};
+}
+
+OpFoldResult SignExtendOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  if (input) {
+    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
+    unsigned dstWidth = cast<BitsType>(getType()).getWidth();
+    APInt val = input.getValue().zextOrTrunc(srcWidth);
+    return getBitsAttr(getContext(), dstWidth, val.sext(dstWidth));
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Replicate fold
+//===----------------------------------------------------------------------===//
+
+OpFoldResult ReplicateOp::fold(FoldAdaptor adaptor) {
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  auto count = dyn_cast_or_null<IntegerAttr>(adaptor.getCount());
+  if (input && count) {
+    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
+    unsigned dstWidth = cast<BitsType>(getType()).getWidth();
+    if (srcWidth == 0)
+      return getBitsAttr(getContext(), dstWidth, APInt(dstWidth, 0));
+    APInt src = input.getValue().zextOrTrunc(srcWidth);
+    APInt result = APInt(dstWidth, 0);
+    for (unsigned i = 0; i < dstWidth; i++)
+      if (src[i % srcWidth])
+        result.setBit(i);
+    return getBitsAttr(getContext(), dstWidth, result);
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
+// Shift folds
+//===----------------------------------------------------------------------===//
+
+OpFoldResult LSLOp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
+  if (shift && shift.getValue().isZero())
+    return getInput();
+  if (input && shift) {
+    int64_t s = shift.getValue().getSExtValue();
+    if (s <= 0)
+      return getBitsAttr(getContext(), width, input.getValue());
+    if (s >= (int64_t)width)
+      return getBitsAttr(getContext(), width, APInt(width, 0));
+    return getBitsAttr(getContext(), width, input.getValue().shl(s));
+  }
+  return {};
+}
+
+OpFoldResult LSROp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
+  if (shift && shift.getValue().isZero())
+    return getInput();
+  if (input && shift) {
+    int64_t s = shift.getValue().getSExtValue();
+    if (s <= 0)
+      return getBitsAttr(getContext(), width, input.getValue());
+    if (s >= (int64_t)width)
+      return getBitsAttr(getContext(), width, APInt(width, 0));
+    return getBitsAttr(getContext(), width,
+                       input.getValue().zextOrTrunc(width).lshr(s));
+  }
+  return {};
+}
+
+OpFoldResult ASROp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
+  if (shift && shift.getValue().isZero())
+    return getInput();
+  if (input && shift) {
+    int64_t s = shift.getValue().getSExtValue();
+    APInt val = input.getValue().zextOrTrunc(width);
+    if (s <= 0)
+      return getBitsAttr(getContext(), width, val);
+    return getBitsAttr(getContext(), width, val.ashr(s));
+  }
+  return {};
+}
+
+OpFoldResult ROROp::fold(FoldAdaptor adaptor) {
+  unsigned width = cast<BitsType>(getType()).getWidth();
+  auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
+  auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
+  if (shift && shift.getValue().isZero())
+    return getInput();
+  if (width == 0)
+    return getInput();
+  if (input && shift) {
+    int64_t s = shift.getValue().getSExtValue();
+    unsigned r = ((s % (int64_t)width) + width) % width;
+    if (r == 0)
+      return getBitsAttr(getContext(), width, input.getValue());
+    APInt val = input.getValue().zextOrTrunc(width);
+    APInt result = val.lshr(r) | val.shl(width - r);
+    return getBitsAttr(getContext(), width, result);
+  }
+  return {};
+}
+
+//===----------------------------------------------------------------------===//
 // Real arithmetic folds
 //===----------------------------------------------------------------------===//
 

@@ -35,6 +35,22 @@ int main(int argc, char **argv) {
       [](mlir::OpPassManager &pm) {
         pm.addPass(aslkit::createFullyInlinePass());
       });
+  mlir::PassPipelineRegistration<>(
+      "lower-asl-int-to-arith", "Lower asl.int ops to arith i64 ops",
+      [](mlir::OpPassManager &pm) {
+        pm.addPass(aslkit::createLowerAslIntToArithPass());
+      });
+  mlir::PassPipelineRegistration<>(
+      "asl-uplift-while-to-for",
+      "Uplift scf.while with asl.int ops to scf.for",
+      [](mlir::OpPassManager &pm) {
+        pm.addPass(aslkit::createUpliftWhileToForPass());
+      });
+  mlir::PassPipelineRegistration<>(
+      "asl-unroll-loops", "Fully unroll all scf.for loops",
+      [](mlir::OpPassManager &pm) {
+        pm.addPass(aslkit::createUnrollLoopsPass());
+      });
 
   mlir::DialectRegistry registry;
   registry.insert<aslkit::asl::ASLDialect>();

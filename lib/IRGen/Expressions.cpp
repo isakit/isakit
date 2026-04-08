@@ -419,7 +419,197 @@ Value Context::convertShortCircuit(Value cond, const Expr &rhsExpr,
   return ifOp.getResult(0);
 }
 
+Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
+  if (!options.builtins)
+    return {};
+
+  // Helper: resolve a single type parameter to a concrete uint.
+  auto getParam = [&](unsigned idx) -> std::optional<uint64_t> {
+    if (idx >= call.params.size())
+      return std::nullopt;
+    return evalConstUInt(*call.params[idx], currentParams);
+  };
+
+  // Helper: convert the single argument.
+  auto getArg = [&](unsigned idx) -> Value {
+    if (idx >= call.args.size())
+      return {};
+    return convertExpr(*call.args[idx]);
+  };
+
+  StringRef name = call.name;
+
+  // UInt{N}(x) → cvt_bits_uint
+  if (name == "UInt") {
+    Value x = getArg(0);
+    if (!x) return {};
+    return asl::CvtBitsUIntOp::create(builder, loc,
+                                       asl::IntType::get(mlirCtx), x)
+        .getResult();
+  }
+
+  // SInt{N}(x) → cvt_bits_sint
+  if (name == "SInt") {
+    Value x = getArg(0);
+    if (!x) return {};
+    return asl::CvtBitsSIntOp::create(builder, loc,
+                                       asl::IntType::get(mlirCtx), x)
+        .getResult();
+  }
+
+  // Zeros{N}() → const.bits 0 : bits<N>
+  if (name == "Zeros") {
+    auto N = getParam(0);
+    if (!N) return {};
+    auto ty = asl::BitsType::get(mlirCtx, *N);
+    auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, *N),
+                                 APInt(*N, 0));
+    return asl::BitsConstantOp::create(builder, loc, ty, attr).getResult();
+  }
+
+  // Ones{N}() → const.bits -1 : bits<N>
+  if (name == "Ones") {
+    auto N = getParam(0);
+    if (!N) return {};
+    auto ty = asl::BitsType::get(mlirCtx, *N);
+    auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, *N),
+                                 APInt::getAllOnes(*N));
+    return asl::BitsConstantOp::create(builder, loc, ty, attr).getResult();
+  }
+
+  // IsZero{N}(x) → eq_bits x, 0
+  if (name == "IsZero") {
+    Value x = getArg(0);
+    if (!x) return {};
+    auto bitsType = mlir::cast<asl::BitsType>(x.getType());
+    auto zeroAttr = IntegerAttr::get(
+        IntegerType::get(mlirCtx, bitsType.getWidth()),
+        APInt(bitsType.getWidth(), 0));
+    auto zero = asl::BitsConstantOp::create(builder, loc, bitsType, zeroAttr);
+    return asl::EqBitsOp::create(builder, loc, x, zero).getResult();
+  }
+
+  // IsOnes{N}(x) → eq_bits x, ones
+  if (name == "IsOnes") {
+    Value x = getArg(0);
+    if (!x) return {};
+    auto bitsType = mlir::cast<asl::BitsType>(x.getType());
+    auto onesAttr = IntegerAttr::get(
+        IntegerType::get(mlirCtx, bitsType.getWidth()),
+        APInt::getAllOnes(bitsType.getWidth()));
+    auto ones = asl::BitsConstantOp::create(builder, loc, bitsType, onesAttr);
+    return asl::EqBitsOp::create(builder, loc, x, ones).getResult();
+  }
+
+  // Len{N}(x) → const.int N
+  if (name == "Len") {
+    auto N = getParam(0);
+    if (!N) return {};
+    return makeIntConst(*N);
+  }
+
+  // ZeroExtend{N,M}(x) → zero_extend
+  if (name == "ZeroExtend") {
+    auto N = getParam(0);
+    if (!N) return {};
+    Value x = getArg(0);
+    if (!x) return {};
+    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    return asl::ZeroExtendOp::create(builder, loc, resTy, x).getResult();
+  }
+
+  // SignExtend{N,M}(x) → sign_extend
+  if (name == "SignExtend") {
+    auto N = getParam(0);
+    if (!N) return {};
+    Value x = getArg(0);
+    if (!x) return {};
+    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    return asl::SignExtendOp::create(builder, loc, resTy, x).getResult();
+  }
+
+  // Replicate{N,M}(x) → replicate
+  if (name == "Replicate") {
+    auto N = getParam(0);
+    if (!N) return {};
+    Value x = getArg(0);
+    if (!x) return {};
+    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    Value count = makeIntConst(*N);
+    return asl::ReplicateOp::create(builder, loc, resTy, x, count).getResult();
+  }
+
+  // ReplicateBit{N}(isZero) → replicate of 1-bit value
+  if (name == "ReplicateBit") {
+    auto N = getParam(0);
+    if (!N) return {};
+    Value isZero = getArg(0);
+    if (!isZero) return {};
+    // ReplicateBit(isZero) = if isZero then Zeros{N} else Ones{N}
+    // For simplicity, emit as a conditional.
+    // Actually, isZero is a bool. We can emit:
+    //   bit = if isZero then 0 else 1; replicate(bit, N)
+    auto bit1Ty = asl::BitsType::get(mlirCtx, 1);
+    auto zeroAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 0);
+    auto oneAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 1);
+    auto zero = asl::BitsConstantOp::create(builder, loc, bit1Ty, zeroAttr);
+    auto one = asl::BitsConstantOp::create(builder, loc, bit1Ty, oneAttr);
+    // isZero is true when the bit should be zero.
+    auto ifOp = scf::IfOp::create(builder, loc, TypeRange{bit1Ty}, isZero,
+                                   /*withElseRegion=*/true);
+    builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
+    scf::YieldOp::create(builder, loc, ValueRange{zero});
+    builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
+    scf::YieldOp::create(builder, loc, ValueRange{one});
+    builder.setInsertionPointAfter(ifOp);
+    Value bit = ifOp.getResult(0);
+    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    Value count = makeIntConst(*N);
+    return asl::ReplicateOp::create(builder, loc, resTy, bit, count)
+        .getResult();
+  }
+
+  // LSL{N}(x, shift) → lsl
+  if (name == "LSL") {
+    Value x = getArg(0);
+    Value shift = getArg(1);
+    if (!x || !shift) return {};
+    return asl::LSLOp::create(builder, loc, x.getType(), x, shift).getResult();
+  }
+
+  // LSR{N}(x, shift) → lsr
+  if (name == "LSR") {
+    Value x = getArg(0);
+    Value shift = getArg(1);
+    if (!x || !shift) return {};
+    return asl::LSROp::create(builder, loc, x.getType(), x, shift).getResult();
+  }
+
+  // ASR{N}(x, shift) → asr
+  if (name == "ASR") {
+    Value x = getArg(0);
+    Value shift = getArg(1);
+    if (!x || !shift) return {};
+    return asl::ASROp::create(builder, loc, x.getType(), x, shift).getResult();
+  }
+
+  // ROR{N}(x, shift) → ror
+  if (name == "ROR") {
+    Value x = getArg(0);
+    Value shift = getArg(1);
+    if (!x || !shift) return {};
+    return asl::ROROp::create(builder, loc, x.getType(), x, shift).getResult();
+  }
+
+  // Not a recognized stdlib builtin.
+  return {};
+}
+
 Value Context::convertCall(const Call &call, Location loc) {
+  // Try to lower stdlib builtins to IR ops directly.
+  if (Value v = tryConvertStdlibCall(call, loc))
+    return v;
+
   // Look up the function definition.
   auto it = funcTable.find(call.name);
   if (it == funcTable.end()) {

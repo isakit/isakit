@@ -10,6 +10,7 @@
 #include "aslkit/Dialect/ASL/ASLTypes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
+#include "mlir/IR/PatternMatch.h"
 #include "mlir/Transforms/InliningUtils.h"
 
 using namespace aslkit::asl;
@@ -42,6 +43,38 @@ struct ASLInlinerInterface : public mlir::DialectInlinerInterface {
     // asl.unreachable produces no values; nothing to replace.
   }
 };
+
+/// Fold unrealized_conversion_cast(arith.constant : iN) → asl.const.int
+/// when the result type is !asl.int and the value fits in 64 bits.
+struct FoldArithConstCastToAslInt
+    : public mlir::OpRewritePattern<mlir::UnrealizedConversionCastOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult
+  matchAndRewrite(mlir::UnrealizedConversionCastOp op,
+                  mlir::PatternRewriter &rewriter) const override {
+    if (op.getNumOperands() != 1 || op.getNumResults() != 1)
+      return mlir::failure();
+    if (!mlir::isa<IntType>(op.getResult(0).getType()))
+      return mlir::failure();
+    mlir::Operation *srcOp = op.getOperands()[0].getDefiningOp();
+    if (!srcOp || srcOp->getName().getStringRef() != "arith.constant")
+      return mlir::failure();
+    auto intAttr =
+        mlir::dyn_cast_or_null<mlir::IntegerAttr>(srcOp->getAttr("value"));
+    if (!intAttr || !intAttr.getValue().isSignedIntN(64))
+      return mlir::failure();
+    mlir::APInt apVal = intAttr.getValue();
+    unsigned width = std::max(apVal.getBitWidth(), 64u);
+    if (width > apVal.getBitWidth())
+      apVal = apVal.zext(width);
+    auto attr = mlir::IntegerAttr::get(
+        mlir::IntegerType::get(op.getContext(), width), apVal);
+    rewriter.replaceOpWithNewOp<IntConstantOp>(op, attr);
+    return mlir::success();
+  }
+};
+
 } // namespace
 
 //===----------------------------------------------------------------------===//
@@ -65,6 +98,15 @@ void ASLDialect::initialize() {
 #define GET_OP_LIST
 #include "aslkit/Dialect/ASL/ASL.cpp.inc"
       >();
+}
+
+//===----------------------------------------------------------------------===//
+// Dialect canonicalization
+//===----------------------------------------------------------------------===//
+
+void ASLDialect::getCanonicalizationPatterns(
+    mlir::RewritePatternSet &results) const {
+  results.add<FoldArithConstCastToAslInt>(getContext());
 }
 
 //===----------------------------------------------------------------------===//
