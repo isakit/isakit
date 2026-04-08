@@ -34,14 +34,10 @@ struct ASLInlinerInterface : public mlir::DialectInlinerInterface {
   }
 
   void handleTerminator(mlir::Operation *op,
-                        mlir::Block *newDest) const final {
-    // asl.unreachable is a terminator that stays as-is after inlining.
-  }
+                        mlir::Block *newDest) const final {}
 
   void handleTerminator(mlir::Operation *op,
-                        mlir::ValueRange valuesToRepl) const final {
-    // asl.unreachable produces no values; nothing to replace.
-  }
+                        mlir::ValueRange valuesToRepl) const final {}
 };
 
 /// Fold unrealized_conversion_cast(arith.constant : iN) → asl.const.int

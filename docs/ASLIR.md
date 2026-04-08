@@ -664,16 +664,19 @@ pass converts implicit state ops into explicit state-passing style.
 
 ```mlir
 asl.assert %cond, "assertion message"
-asl.unreachable
 asl.print %a, %b, %c                 // for debugging; lowered to no-ops or printf
 %v = asl.arbitrary : !asl.bits<32>   // implementation-defined value
 ```
 
-`asl.assert` and `asl.unreachable` produce dynamic errors (DE_DAF and
-DE_UNR respectively), which are terminal and non-recoverable -- distinct
-from exceptions, which can be caught by `asl.try`. Other dynamic errors
-(DE_TAF from `asl.assert_type`, DE_BI from out-of-bounds array access,
-DE_LE from exceeding a looplimit) are similarly terminal.
+ASL's `Unreachable` statement is lowered to `func.return` with `ub.poison`
+values for any non-void results, allowing standard MLIR passes to optimize
+away branches to unreachable blocks.
+
+`asl.assert` produces a dynamic error (DE_DAF), which is terminal and
+non-recoverable -- distinct from exceptions, which can be caught by
+`asl.try`. Other dynamic errors (DE_TAF from `asl.assert_type`, DE_BI
+from out-of-bounds array access, DE_LE from exceeding a looplimit) are
+similarly terminal.
 
 ### Exception Handling
 
@@ -720,7 +723,7 @@ a dynamic error if the value does not satisfy the target type's constraints
 ```
 
 The constraint is carried as an attribute. If the runtime check fails,
-behavior is equivalent to `asl.unreachable`.
+behavior is undefined.
 
 ### Boolean Operations
 

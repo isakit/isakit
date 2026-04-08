@@ -36,7 +36,7 @@ static Value toI64(Value val, PatternRewriter &rewriter, Location loc) {
   if (val.getType().isInteger(kIntWidth))
     return val;
   // asl.int -> i64: use an unrealized_conversion_cast as a placeholder.
-  return rewriter.create<UnrealizedConversionCastOp>(loc, getI64(rewriter.getContext()), val)
+  return UnrealizedConversionCastOp::create(rewriter, loc, getI64(rewriter.getContext()), val)
       .getResult(0);
 }
 
@@ -44,7 +44,7 @@ static Value toI64(Value val, PatternRewriter &rewriter, Location loc) {
 static Value toAslInt(Value val, PatternRewriter &rewriter, Location loc) {
   if (isa<IntType>(val.getType()))
     return val;
-  return rewriter.create<UnrealizedConversionCastOp>(loc, IntType::get(rewriter.getContext()), val)
+  return UnrealizedConversionCastOp::create(rewriter, loc, IntType::get(rewriter.getContext()), val)
       .getResult(0);
 }
 
@@ -61,7 +61,7 @@ struct LowerIntConstant : public OpRewritePattern<IntConstantOp> {
     if (!val.isSignedIntN(kIntWidth))
       return failure(); // Too large, leave as asl.int.
     int64_t sval = val.getSExtValue();
-    Value arithConst = rewriter.create<arith::ConstantIntOp>(op.getLoc(), sval, kIntWidth);
+    Value arithConst = arith::ConstantIntOp::create(rewriter, op.getLoc(), sval, kIntWidth);
     Value cast = toAslInt(arithConst, rewriter, op.getLoc());
     rewriter.replaceOp(op, cast);
     return success();
@@ -76,7 +76,7 @@ struct LowerAddInt : public OpRewritePattern<AddIntOp> {
     auto loc = op.getLoc();
     Value lhs = toI64(op.getLhs(), rewriter, loc);
     Value rhs = toI64(op.getRhs(), rewriter, loc);
-    Value result = rewriter.create<arith::AddIOp>(loc, lhs, rhs);
+    Value result = arith::AddIOp::create(rewriter, loc, lhs, rhs);
     rewriter.replaceOp(op, toAslInt(result, rewriter, loc));
     return success();
   }
@@ -90,7 +90,7 @@ struct LowerSubInt : public OpRewritePattern<SubIntOp> {
     auto loc = op.getLoc();
     Value lhs = toI64(op.getLhs(), rewriter, loc);
     Value rhs = toI64(op.getRhs(), rewriter, loc);
-    Value result = rewriter.create<arith::SubIOp>(loc, lhs, rhs);
+    Value result = arith::SubIOp::create(rewriter, loc, lhs, rhs);
     rewriter.replaceOp(op, toAslInt(result, rewriter, loc));
     return success();
   }
@@ -104,8 +104,8 @@ struct LowerLeInt : public OpRewritePattern<LeIntOp> {
     auto loc = op.getLoc();
     Value lhs = toI64(op.getLhs(), rewriter, loc);
     Value rhs = toI64(op.getRhs(), rewriter, loc);
-    Value result = rewriter.create<arith::CmpIOp>(
-        loc, arith::CmpIPredicate::sle, lhs, rhs);
+    Value result = arith::CmpIOp::create(
+        rewriter, loc, arith::CmpIPredicate::sle, lhs, rhs);
     rewriter.replaceOp(op, result);
     return success();
   }
@@ -119,8 +119,8 @@ struct LowerEqInt : public OpRewritePattern<EqIntOp> {
     auto loc = op.getLoc();
     Value lhs = toI64(op.getLhs(), rewriter, loc);
     Value rhs = toI64(op.getRhs(), rewriter, loc);
-    Value result = rewriter.create<arith::CmpIOp>(
-        loc, arith::CmpIPredicate::eq, lhs, rhs);
+    Value result = arith::CmpIOp::create(
+        rewriter, loc, arith::CmpIPredicate::eq, lhs, rhs);
     rewriter.replaceOp(op, result);
     return success();
   }
@@ -134,8 +134,8 @@ struct LowerNeInt : public OpRewritePattern<NeIntOp> {
     auto loc = op.getLoc();
     Value lhs = toI64(op.getLhs(), rewriter, loc);
     Value rhs = toI64(op.getRhs(), rewriter, loc);
-    Value result = rewriter.create<arith::CmpIOp>(
-        loc, arith::CmpIPredicate::ne, lhs, rhs);
+    Value result = arith::CmpIOp::create(
+        rewriter, loc, arith::CmpIPredicate::ne, lhs, rhs);
     rewriter.replaceOp(op, result);
     return success();
   }
@@ -156,7 +156,7 @@ struct LowerExpInt : public OpRewritePattern<ExpIntOp> {
     int64_t result = 1;
     for (int64_t i = 0; i < exp; i++)
       result *= base;
-    Value c = rewriter.create<arith::ConstantIntOp>(op.getLoc(), result,
+    Value c = arith::ConstantIntOp::create(rewriter, op.getLoc(), result,
                                                      kIntWidth);
     rewriter.replaceOp(op, toAslInt(c, rewriter, op.getLoc()));
     return success();

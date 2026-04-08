@@ -150,8 +150,8 @@ struct UpliftAslWhileToFor : public OpRewritePattern<scf::WhileOp> {
             IntegerAttr::get(IntegerType::get(getContext(), 64), 0));
         // We can't use IntConstantOp for a non-constant. Use
         // unrealized_conversion_cast instead.
-        ivAslInt = rewriter.create<UnrealizedConversionCastOp>(
-                       loc, IntType::get(getContext()), ivI64)
+        ivAslInt = UnrealizedConversionCastOp::create(
+                       rewriter, loc, IntType::get(getContext()), ivI64)
                        .getResult(0);
         argMapping.push_back(ivAslInt);
       } else {
@@ -188,8 +188,8 @@ struct UpliftAslWhileToFor : public OpRewritePattern<scf::WhileOp> {
         // After the loop, the induction var should be ub + step (past the
         // end), but the while loop's semantics return the last value that
         // passed the condition. Use ub + step cast to !asl.int.
-        Value finalIv = rewriter.create<UnrealizedConversionCastOp>(
-                            loc, IntType::get(getContext()), ubExclusive)
+        Value finalIv = UnrealizedConversionCastOp::create(
+                            rewriter, loc, IntType::get(getContext()), ubExclusive)
                             .getResult(0);
         newResults.push_back(finalIv);
       } else {

@@ -85,7 +85,6 @@ public:
   LogicalResult emitOp(ReadGlobalOp op);
   LogicalResult emitOp(WriteGlobalOp op);
   LogicalResult emitOp(func::CallOp op);
-  LogicalResult emitOp(UnreachableOp op);
   LogicalResult emitOp(ArbitraryOp op);
   LogicalResult emitOp(cf::BranchOp op);
   LogicalResult emitOp(cf::CondBranchOp op);
@@ -305,7 +304,7 @@ LogicalResult CEmitter::emitOperation(Operation *op) {
             LSLOp, LSROp, ASROp, ROROp,
             SliceWidthOp, ConcatOp, ArrayGetOp,
             ArraySetOp, ReadGlobalOp, WriteGlobalOp, func::CallOp,
-            UnreachableOp, ArbitraryOp, cf::BranchOp, cf::CondBranchOp,
+            ArbitraryOp, cf::BranchOp, cf::CondBranchOp,
             cf::SwitchOp, scf::IfOp, scf::WhileOp, scf::ConditionOp,
             scf::YieldOp, scf::IndexSwitchOp, ub::PoisonOp, arith::ConstantOp,
             arith::XOrIOp,
@@ -531,11 +530,6 @@ LogicalResult CEmitter::emitOp(func::CallOp op) {
   return success();
 }
 
-LogicalResult CEmitter::emitOp(UnreachableOp op) {
-  indent();
-  os << "__builtin_unreachable();\n";
-  return success();
-}
 
 LogicalResult CEmitter::emitOp(ArbitraryOp op) {
   return emitResult(op.getResult(), "{0}");

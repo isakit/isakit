@@ -1,5 +1,7 @@
 #include "ASTStats.h"
+#include "aslkit/CodeGen/ExportASL.h"
 #include "aslkit/CodeGen/ExportC.h"
+#include "aslkit/CodeGen/ExportSMTLIB.h"
 #include "aslkit/Dialect/ASL/ASLDialect.h"
 #include "aslkit/Dialect/ASL/ASLOps.h"
 #include "aslkit/Dialect/ASL/ASLTypes.h"
@@ -44,6 +46,10 @@ static cl::opt<bool> emitASLIR("emit-aslir",
                                cl::desc("Emit ASL MLIR dialect output"),
                                cl::init(false));
 static cl::opt<bool> emitC("emit-c", cl::desc("Emit C code"), cl::init(false));
+static cl::opt<bool> emitSMTLIB("emit-smtlib", cl::desc("Emit SMT-LIB code"),
+                                cl::init(false));
+static cl::opt<bool> emitASL("emit-asl", cl::desc("Emit ASL code"),
+                             cl::init(false));
 static cl::opt<unsigned>
     splitCount("split", cl::desc("Number of files to split C output into"),
                cl::value_desc("N"), cl::init(1));
@@ -213,7 +219,7 @@ int main(int argc, char **argv) {
     return 0;
   };
 
-  if (emitASLIR || emitC) {
+  if (emitASLIR || emitC || emitSMTLIB || emitASL) {
     mlir::DialectRegistry registry;
     registry.insert<aslkit::asl::ASLDialect>();
     registry.insert<mlir::arith::ArithDialect>();
@@ -280,6 +286,7 @@ int main(int argc, char **argv) {
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
       pm.addPass(mlir::createSCCPPass());
+      pm.addPass(mlir::createLoopInvariantCodeMotionPass());
       pm.addPass(mlir::createInlinerPass());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
@@ -323,8 +330,9 @@ int main(int argc, char **argv) {
       {
         mlir::PassManager pm(&mlirCtx);
         pm.addPass(aslkit::createUpliftWhileToForPass());
-        pm.addPass(mlir::createCanonicalizerPass()); // recognize UInt loops
-        pm.addPass(aslkit::createUnrollLoopsPass()); // unroll remaining loops
+        pm.addPass(mlir::createLoopInvariantCodeMotionPass());
+        pm.addPass(mlir::createCanonicalizerPass());
+        pm.addPass(aslkit::createUnrollLoopsPass());
         pm.addPass(mlir::createCanonicalizerPass());
         pm.addPass(mlir::createCSEPass());
         pm.addPass(mlir::createSCCPPass());
@@ -337,6 +345,18 @@ int main(int argc, char **argv) {
 
     if (mlir::failed(mlir::verify(module)))
       return 1;
+
+    if (emitSMTLIB) {
+      if (mlir::failed(aslkit::exportSMTLIB(module, *os)))
+        return 1;
+      return writeOutput();
+    }
+
+    if (emitASL) {
+      if (mlir::failed(aslkit::exportASL(module, *os)))
+        return 1;
+      return writeOutput();
+    }
 
     if (emitC) {
       // Split-file mode.

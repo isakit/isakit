@@ -7,6 +7,7 @@
 #include "IRGenInternals.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/UB/IR/UBOps.h"
 
 using namespace aslkit;
 using namespace aslkit::ast;
@@ -155,7 +156,15 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
   }
 
   if (std::holds_alternative<SUnreachable>(stmt.desc)) {
-    asl::UnreachableOp::create(builder, loc);
+    // Lower to func.return with ub.poison values for any non-void results.
+    // This lets standard MLIR passes (canonicalizer, lift-cf-to-scf) optimize
+    // away branches to unreachable blocks.
+    auto funcOp = builder.getBlock()->getParentOp();
+    auto funcType = cast<func::FuncOp>(funcOp).getFunctionType();
+    SmallVector<Value> poisonVals;
+    for (auto retTy : funcType.getResults())
+      poisonVals.push_back(ub::PoisonOp::create(builder, loc, retTy));
+    func::ReturnOp::create(builder, loc, poisonVals);
     return success();
   }
 
