@@ -99,6 +99,14 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
   }
 
   if (const auto *e = std::get_if<TEnum>(&ty.desc)) {
+    // aslref may inline type definitions in the serialized AST. Check if an
+    // enum with the same labels was already registered under a proper name.
+    for (const auto &[existingName, existingLabels] : enumLabels) {
+      if (existingLabels.size() == e->labels.size() &&
+          std::equal(existingLabels.begin(), existingLabels.end(),
+                     e->labels.begin()))
+        return typeTable[existingName];
+    }
     std::string name = "__enum_" + std::to_string(anonTypeCounter++);
     llvm::SmallVector<std::string> labels(e->labels.begin(), e->labels.end());
     enumLabels[name] = std::move(labels);
@@ -111,6 +119,12 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     auto fields = convertFields(rec->fields, params);
     if (!fields)
       return {};
+    // Check if a named record with the same fields already exists.
+    for (const auto &[name, type] : typeTable) {
+      if (auto recTy = mlir::dyn_cast<asl::RecordType>(type))
+        if (recTy.getFields() == llvm::ArrayRef(*fields))
+          return recTy;
+    }
     std::string name = "__record_" + std::to_string(anonTypeCounter++);
     return asl::RecordType::get(mlirCtx, name, *fields);
   }
@@ -118,6 +132,12 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     auto fields = convertFields(exc->fields, params);
     if (!fields)
       return {};
+    // Check if a named exception with the same fields already exists.
+    for (const auto &[name, type] : typeTable) {
+      if (auto excTy = mlir::dyn_cast<asl::ExceptionType>(type))
+        if (excTy.getFields() == llvm::ArrayRef(*fields))
+          return excTy;
+    }
     std::string name = "__exception_" + std::to_string(anonTypeCounter++);
     return asl::ExceptionType::get(mlirCtx, name, *fields);
   }

@@ -171,9 +171,18 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
     }
   }
 
-  // Bitvector operations (includes i1 for bit/bits(1)).
-  if (mlir::isa<IntegerType>(ty)) {
+  // Bitvector operations (includes i1 for bit/bits(1) and !asl.bits.dyn).
+  if (mlir::isa<IntegerType>(ty) || mlir::isa<asl::DynBitsType>(ty)) {
     Type rhsTy = rhs.getType();
+    // Coerce mismatched static/dynamic bitvector types.
+    auto dynTy = asl::DynBitsType::get(mlirCtx);
+    if (mlir::isa<IntegerType>(ty) && mlir::isa<asl::DynBitsType>(rhsTy)) {
+      lhs = asl::BitsToDynOp::create(builder, loc, dynTy, lhs).getResult();
+      ty = dynTy;
+    } else if (mlir::isa<asl::DynBitsType>(ty) && mlir::isa<IntegerType>(rhsTy)) {
+      rhs = asl::BitsToDynOp::create(builder, loc, dynTy, rhs).getResult();
+      rhsTy = dynTy;
+    }
     switch (op) {
     case BinOp::ADD:
       if (mlir::isa<asl::IntType>(rhsTy))
@@ -288,7 +297,7 @@ Value Context::convertUnop(UnOp op, Value operand, Location loc) {
       return asl::NegRealOp::create(builder, loc, operand).getResult();
     return {};
   case UnOp::NOT:
-    if (mlir::isa<IntegerType>(ty) && !ty.isInteger(1))
+    if (mlir::isa<IntegerType>(ty) || mlir::isa<asl::DynBitsType>(ty))
       return asl::NotBitsOp::create(builder, loc, operand).getResult();
     return {};
   }
@@ -1260,6 +1269,30 @@ Value Context::convertExpr(const Expr &expr) {
     auto ty = convertType(*rec->ty, currentParams);
     if (!ty)
       return {};
+
+    // Exception construction.
+    if (auto excTy = mlir::dyn_cast<asl::ExceptionType>(ty)) {
+      SmallVector<Value> fieldVals;
+      for (const auto &fi : excTy.getFields()) {
+        Value val;
+        for (const auto &[name, expr] : rec->fields) {
+          if (name == fi.name.getValue()) {
+            val = convertExpr(*expr);
+            break;
+          }
+        }
+        if (!val) {
+          emitError(loc) << "missing field '" << fi.name.getValue()
+                         << "' in exception constructor";
+          return {};
+        }
+        fieldVals.push_back(val);
+      }
+      return asl::ExceptionOp::create(builder, loc, excTy, excTy.getName(),
+                                       fieldVals)
+          .getResult();
+    }
+
     auto recTy = mlir::dyn_cast<asl::RecordType>(ty);
     if (!recTy) {
       emitError(loc) << "ERecord type is not a record";

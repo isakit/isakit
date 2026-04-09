@@ -22,6 +22,11 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
   if (const auto *seq = std::get_if<SSeq>(&stmt.desc)) {
     if (failed(convertStmt(*seq->s1)))
       return failure();
+    // Skip unreachable code after a terminator (e.g. throw, return).
+    auto *block = builder.getInsertionBlock();
+    if (!block->empty() &&
+        block->back().hasTrait<OpTrait::IsTerminator>())
+      return success();
     return convertStmt(*seq->s2);
   }
 
@@ -258,7 +263,15 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
     return success();
   }
 
-  // TODO: SRepeat, SThrow, STry, SPrint, SPragma
+  if (const auto *throwS = std::get_if<SThrow>(&stmt.desc)) {
+    Value exc = convertExpr(*throwS->expr);
+    if (!exc)
+      return failure();
+    asl::ThrowOp::create(builder, loc, exc);
+    return success();
+  }
+
+  // TODO: SRepeat, STry, SPrint, SPragma
   emitError(loc) << "unsupported statement";
   return failure();
 }
