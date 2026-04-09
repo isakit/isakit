@@ -340,7 +340,7 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
         offset += widths[i];
       for (size_t i = 0; i < setSlice->slices.size(); i++) {
         offset -= widths[i];
-        auto partTy = asl::BitsType::get(mlirCtx, widths[i]);
+        auto partTy = IntegerType::get(mlirCtx, widths[i]);
         auto lo = makeIntConst(offset);
         auto width = makeIntConst(widths[i]);
         auto part =
@@ -457,7 +457,7 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
             break;
           }
         }
-        auto bitsTy = mlir::cast<asl::BitsType>(fieldTy);
+        auto bitsTy = mlir::cast<IntegerType>(fieldTy);
         unsigned w = bitsTy.getWidth();
         auto lo = makeIntConst(offset);
         auto width = makeIntConst(w);

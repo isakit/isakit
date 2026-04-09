@@ -117,9 +117,11 @@ mlir::Operation *ASLDialect::materializeConstant(mlir::OpBuilder &builder,
     if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))
       return IntConstantOp::create(builder, loc, intAttr);
   }
-  if (auto bitsType = mlir::dyn_cast<BitsType>(type)) {
-    if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))
-      return BitsConstantOp::create(builder, loc, bitsType, intAttr);
+  if (auto integerType = mlir::dyn_cast<mlir::IntegerType>(type)) {
+    if (integerType.getWidth() > 1) {
+      if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))
+        return mlir::arith::ConstantOp::create(builder, loc, intAttr);
+    }
   }
   if (mlir::isa<RealType>(type)) {
     if (auto ratAttr = mlir::dyn_cast<RationalAttr>(value))

@@ -6,11 +6,11 @@
 // CHECK-NOT: asl.local.read
 // CHECK-NOT: asl.local.write
 // CHECK:   return %arg0
-func.func @promote_simple(%val : !asl.bits<32>) -> !asl.bits<32> {
-  %ref = asl.local : !asl.ref<!asl.bits<32>>
-  asl.local.write %ref, %val : !asl.ref<!asl.bits<32>>, !asl.bits<32>
-  %v = asl.local.read %ref : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
-  return %v : !asl.bits<32>
+func.func @promote_simple(%val : i32) -> i32 {
+  %ref = asl.local : !asl.ref<i32>
+  asl.local.write %ref, %val : !asl.ref<i32>, i32
+  %v = asl.local.read %ref : !asl.ref<i32> -> i32
+  return %v : i32
 }
 
 // mem2reg introduces block arguments at merge points.
@@ -21,18 +21,18 @@ func.func @promote_simple(%val : !asl.bits<32>) -> !asl.bits<32> {
 // CHECK:   cf.br ^bb3(%arg2 :
 // CHECK: ^bb2:
 // CHECK:   cf.br ^bb3(%arg1 :
-// CHECK: ^bb3(%[[V:.*]]: !asl.bits<32>):
+// CHECK: ^bb3(%[[V:.*]]: i32):
 // CHECK:   return %[[V]]
-func.func @promote_branch(%cond : i1, %a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
-  %ref = asl.local : !asl.ref<!asl.bits<32>>
-  asl.local.write %ref, %a : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+func.func @promote_branch(%cond : i1, %a : i32, %b : i32) -> i32 {
+  %ref = asl.local : !asl.ref<i32>
+  asl.local.write %ref, %a : !asl.ref<i32>, i32
   cf.cond_br %cond, ^then, ^else
 ^then:
-  asl.local.write %ref, %b : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+  asl.local.write %ref, %b : !asl.ref<i32>, i32
   cf.br ^merge
 ^else:
   cf.br ^merge
 ^merge:
-  %v = asl.local.read %ref : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
-  return %v : !asl.bits<32>
+  %v = asl.local.read %ref : !asl.ref<i32> -> i32
+  return %v : i32
 }

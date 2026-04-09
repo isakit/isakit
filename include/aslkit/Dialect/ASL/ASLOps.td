@@ -98,14 +98,6 @@ def ASL_IntConstantOp : ASLOp<"const.int", [Pure, ConstantLike]> {
   let hasFolder = 1;
 }
 
-def ASL_BitsConstantOp : ASLOp<"const.bits", [Pure, ConstantLike]> {
-  let summary = "Produce a bitvector constant";
-  let arguments = (ins APIntAttr:$value);
-  let results = (outs ASL_AnyBits:$result);
-  let hasCustomAssemblyFormat = 1;
-  let hasFolder = 1;
-}
-
 def ASL_StringConstantOp : ASLOp<"const.string", [Pure, ConstantLike]> {
   let summary = "Produce a string constant";
   let arguments = (ins StrAttr:$value);

@@ -17,7 +17,7 @@ begin
 end;
 
 // CHECK: func.func private @BitsLit
-// CHECK:   asl.const.bits 10 : !asl.bits<4>
+// CHECK:   arith.constant -6 : i4
 func BitsLit() => bits(4)
 begin
   return '1010';
@@ -58,7 +58,7 @@ begin
 end;
 
 // CHECK: func.func private @BigBits
-// CHECK:   asl.const.bits 340282366920938463463374607431768211455 : !asl.bits<128>
+// CHECK:   arith.constant -1 : i128
 func BigBits() => bits(128)
 begin
   return '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111';

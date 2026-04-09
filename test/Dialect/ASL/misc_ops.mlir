@@ -65,22 +65,22 @@ func.func @test_string_ops(%a : !asl.string, %b : !asl.string, %i : !asl.int) {
 }
 
 // CHECK-LABEL: func.func @test_array_ops
-func.func @test_array_ops(%arr : !asl.array<4, !asl.bits<64>>, %idx : !asl.int,
-                          %val : !asl.bits<64>) {
+func.func @test_array_ops(%arr : !asl.array<4, i64>, %idx : !asl.int,
+                          %val : i64) {
   // CHECK: asl.array_get %arg0, %arg1
-  %v = asl.array_get %arr, %idx : !asl.array<4, !asl.bits<64>>, !asl.int -> !asl.bits<64>
+  %v = asl.array_get %arr, %idx : !asl.array<4, i64>, !asl.int -> i64
   // CHECK: asl.array_set %arg0, %arg1, %arg2
-  %arr2 = asl.array_set %arr, %idx, %val : !asl.array<4, !asl.bits<64>>, !asl.int, !asl.bits<64> -> !asl.array<4, !asl.bits<64>>
+  %arr2 = asl.array_set %arr, %idx, %val : !asl.array<4, i64>, !asl.int, i64 -> !asl.array<4, i64>
   return
 }
 
 // CHECK-LABEL: func.func @test_enum_array_ops
-func.func @test_enum_array_ops(%arr : !asl.enum_array<"Color", !asl.bits<8>>,
-                               %label : !asl.enum<"Color">, %val : !asl.bits<8>) {
+func.func @test_enum_array_ops(%arr : !asl.enum_array<"Color", i8>,
+                               %label : !asl.enum<"Color">, %val : i8) {
   // CHECK: asl.enum_array_get %arg0, %arg1
-  %v = asl.enum_array_get %arr, %label : !asl.enum_array<"Color", !asl.bits<8>>, !asl.enum<"Color"> -> !asl.bits<8>
+  %v = asl.enum_array_get %arr, %label : !asl.enum_array<"Color", i8>, !asl.enum<"Color"> -> i8
   // CHECK: asl.enum_array_set %arg0, %arg1, %arg2
-  %arr2 = asl.enum_array_set %arr, %label, %val : !asl.enum_array<"Color", !asl.bits<8>>, !asl.enum<"Color">, !asl.bits<8> -> !asl.enum_array<"Color", !asl.bits<8>>
+  %arr2 = asl.enum_array_set %arr, %label, %val : !asl.enum_array<"Color", i8>, !asl.enum<"Color">, i8 -> !asl.enum_array<"Color", i8>
   return
 }
 
@@ -90,7 +90,7 @@ func.func @test_misc(%cond : i1) {
   asl.assert %cond, "test assertion"
   // CHECK: asl.print
   asl.print
-  // CHECK: asl.arbitrary : !asl.bits<32>
-  %v = asl.arbitrary : !asl.bits<32>
+  // CHECK: asl.arbitrary : i32
+  %v = asl.arbitrary : i32
   return
 }

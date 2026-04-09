@@ -33,18 +33,18 @@ func.func @const_if_true() -> !asl.int {
 
 // SCCP resolves a known-false scf.if and propagates the else-branch value.
 // CHECK-LABEL: func.func @const_if_false
-// CHECK:   %[[R:.*]] = asl.const.bits 255 : !asl.bits<8>
+// CHECK:   %[[R:.*]] = arith.constant -1 : i8
 // CHECK:   return %[[R]]
-func.func @const_if_false() -> !asl.bits<8> {
+func.func @const_if_false() -> i8 {
   %false = arith.constant false
-  %c0 = asl.const.bits 0 : !asl.bits<8>
-  %cff = asl.const.bits 255 : !asl.bits<8>
-  %0 = scf.if %false -> (!asl.bits<8>) {
-    scf.yield %c0 : !asl.bits<8>
+  %c0 = arith.constant 0 : i8
+  %cff = arith.constant -1 : i8
+  %0 = scf.if %false -> (i8) {
+    scf.yield %c0 : i8
   } else {
-    scf.yield %cff : !asl.bits<8>
+    scf.yield %cff : i8
   }
-  return %0 : !asl.bits<8>
+  return %0 : i8
 }
 
 // When the condition is unknown, SCCP cannot resolve the if.

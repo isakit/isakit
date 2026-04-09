@@ -11,10 +11,10 @@ func.func @test_int_constant() {
 
 // CHECK-LABEL: func.func @test_bits_constant
 func.func @test_bits_constant() {
-  // CHECK: asl.const.bits 255 : !asl.bits<8>
-  %0 = asl.const.bits 255 : !asl.bits<8>
-  // CHECK: asl.const.bits 0 : !asl.bits<32>
-  %1 = asl.const.bits 0 : !asl.bits<32>
+  // CHECK: arith.constant -1 : i8
+  %0 = arith.constant -1 : i8
+  // CHECK: arith.constant 0 : i32
+  %1 = arith.constant 0 : i32
   return
 }
 

@@ -1,24 +1,24 @@
 // RUN: %asl-opt %s | FileCheck %s
 
 // CHECK-LABEL: func.func @test_bits_int_conversions
-func.func @test_bits_int_conversions(%bv : !asl.bits<32>, %i : !asl.int) {
-  // CHECK: asl.cvt_bits_uint %arg0 : !asl.bits<32> -> !asl.int
-  %0 = asl.cvt_bits_uint %bv : !asl.bits<32> -> !asl.int
-  // CHECK: asl.cvt_bits_sint %arg0 : !asl.bits<32> -> !asl.int
-  %1 = asl.cvt_bits_sint %bv : !asl.bits<32> -> !asl.int
-  // CHECK: asl.cvt_int_bits %arg1 : !asl.int -> !asl.bits<32>
-  %2 = asl.cvt_int_bits %i : !asl.int -> !asl.bits<32>
+func.func @test_bits_int_conversions(%bv : i32, %i : !asl.int) {
+  // CHECK: asl.cvt_bits_uint %arg0 : i32 -> !asl.int
+  %0 = asl.cvt_bits_uint %bv : i32 -> !asl.int
+  // CHECK: asl.cvt_bits_sint %arg0 : i32 -> !asl.int
+  %1 = asl.cvt_bits_sint %bv : i32 -> !asl.int
+  // CHECK: asl.cvt_int_bits %arg1 : !asl.int -> i32
+  %2 = asl.cvt_int_bits %i : !asl.int -> i32
   return
 }
 
 // CHECK-LABEL: func.func @test_width_changes
-func.func @test_width_changes(%narrow : !asl.bits<32>, %wide : !asl.bits<64>) {
-  // CHECK: asl.zero_extend %arg0 : !asl.bits<32> -> !asl.bits<64>
-  %0 = asl.zero_extend %narrow : !asl.bits<32> -> !asl.bits<64>
-  // CHECK: asl.sign_extend %arg0 : !asl.bits<32> -> !asl.bits<64>
-  %1 = asl.sign_extend %narrow : !asl.bits<32> -> !asl.bits<64>
-  // CHECK: asl.truncate %arg1 : !asl.bits<64> -> !asl.bits<32>
-  %2 = asl.truncate %wide : !asl.bits<64> -> !asl.bits<32>
+func.func @test_width_changes(%narrow : i32, %wide : i64) {
+  // CHECK: asl.zero_extend %arg0 : i32 -> i64
+  %0 = asl.zero_extend %narrow : i32 -> i64
+  // CHECK: asl.sign_extend %arg0 : i32 -> i64
+  %1 = asl.sign_extend %narrow : i32 -> i64
+  // CHECK: asl.truncate %arg1 : i64 -> i32
+  %2 = asl.truncate %wide : i64 -> i32
   return
 }
 

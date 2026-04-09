@@ -4,14 +4,14 @@
 // CHECK-NOT: func.call
 // CHECK:   asl.add_bits %arg0, %arg1
 // CHECK:   return
-func.func @call_simple(%a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
-  %0 = call @add(%a, %b) : (!asl.bits<32>, !asl.bits<32>) -> !asl.bits<32>
-  return %0 : !asl.bits<32>
+func.func @call_simple(%a : i32, %b : i32) -> i32 {
+  %0 = call @add(%a, %b) : (i32, i32) -> i32
+  return %0 : i32
 }
 
-func.func @add(%a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
-  %0 = asl.add_bits %a, %b : !asl.bits<32>
-  return %0 : !asl.bits<32>
+func.func @add(%a : i32, %b : i32) -> i32 {
+  %0 = asl.add_bits %a, %b : i32
+  return %0 : i32
 }
 
 // CHECK-LABEL: func.func @call_void

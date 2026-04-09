@@ -1,6 +1,6 @@
 // RUN: %asl-translate --export-c %s | FileCheck %s
 
-// CHECK-LABEL: uint64_t test_cond_br(bool arg0, uint64_t arg1, uint64_t arg2) {
+// CHECK-LABEL: uint64_t test_cond_br(uint64_t arg0, uint64_t arg1, uint64_t arg2) {
 // CHECK:   uint64_t bb0_arg0;
 // CHECK:   if (arg0) {
 // CHECK:     bb0_arg0 = arg1;
@@ -11,10 +11,10 @@
 // CHECK:   }
 // CHECK: bb0:;
 // CHECK:   return bb0_arg0;
-func.func @test_cond_br(%cond : i1, %a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
-  cf.cond_br %cond, ^bb1(%a : !asl.bits<32>), ^bb1(%b : !asl.bits<32>)
-^bb1(%result : !asl.bits<32>):
-  return %result : !asl.bits<32>
+func.func @test_cond_br(%cond : i1, %a : i32, %b : i32) -> i32 {
+  cf.cond_br %cond, ^bb1(%a : i32), ^bb1(%b : i32)
+^bb1(%result : i32):
+  return %result : i32
 }
 
 // CHECK-LABEL: int64_t test_br(int64_t arg0, int64_t arg1) {
@@ -32,7 +32,7 @@ func.func @test_br(%x : !asl.int, %y : !asl.int) -> !asl.int {
   return %sum : !asl.int
 }
 
-// CHECK-LABEL: uint64_t test_scf_if(bool arg0, uint64_t arg1, uint64_t arg2) {
+// CHECK-LABEL: uint64_t test_scf_if(uint64_t arg0, uint64_t arg1, uint64_t arg2) {
 // CHECK:   uint64_t v0;
 // CHECK:   if (arg0) {
 // CHECK:     v0 = arg1;
@@ -40,13 +40,13 @@ func.func @test_br(%x : !asl.int, %y : !asl.int) -> !asl.int {
 // CHECK:     v0 = arg2;
 // CHECK:   }
 // CHECK:   return v0;
-func.func @test_scf_if(%cond : i1, %a : !asl.bits<32>, %b : !asl.bits<32>) -> !asl.bits<32> {
-  %r = scf.if %cond -> !asl.bits<32> {
-    scf.yield %a : !asl.bits<32>
+func.func @test_scf_if(%cond : i1, %a : i32, %b : i32) -> i32 {
+  %r = scf.if %cond -> i32 {
+    scf.yield %a : i32
   } else {
-    scf.yield %b : !asl.bits<32>
+    scf.yield %b : i32
   }
-  return %r : !asl.bits<32>
+  return %r : i32
 }
 
 // CHECK-LABEL: int64_t test_scf_while(int64_t arg0) {
@@ -70,8 +70,8 @@ func.func @test_scf_while(%init : !asl.int) -> !asl.int {
   return %r : !asl.int
 }
 
-// CHECK-LABEL: int32_t test_index_switch(int64_t arg0, int32_t arg1, int32_t arg2) {
-// CHECK:   int32_t v0;
+// CHECK-LABEL: uint64_t test_index_switch(int64_t arg0, uint64_t arg1, uint64_t arg2) {
+// CHECK:   uint64_t v0;
 // CHECK:   switch (arg0) {
 // CHECK:   case 0: {
 // CHECK:     v0 = arg1;
@@ -80,7 +80,7 @@ func.func @test_scf_while(%init : !asl.int) -> !asl.int {
 // CHECK:     v0 = arg2;
 // CHECK:   } break;
 // CHECK:   default: {
-// CHECK:     v0 = (0);
+// CHECK:     v0 = (UINT64_C(0x0));
 // CHECK:   } break;
 // CHECK:   }
 // CHECK:   return v0;

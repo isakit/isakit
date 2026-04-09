@@ -51,18 +51,6 @@ def ASL_StringType : ASL_Type<"String"> {
 // Parameterized types
 //===----------------------------------------------------------------------===//
 
-def ASL_BitsType : ASL_Type<"Bits"> {
-  let mnemonic = "bits";
-  let summary = "ASL bitvector type";
-  let description = [{
-    Bitvector of width `N`. Corresponds to ASL's `bits(N)`. The width is
-    always statically known due to monomorphization. Zero-width bitvectors
-    are permitted by the spec.
-  }];
-  let parameters = (ins "unsigned":$width);
-  let assemblyFormat = "`<` $width `>`";
-}
-
 def ASL_EnumType : ASL_Type<"Enum"> {
   let mnemonic = "enum";
   let summary = "ASL enumeration type";
@@ -173,14 +161,15 @@ def ASL_RefType : ASL_Type<"Ref"> {
 
 // Any ASL type.
 def ASL_AnyType : AnyTypeOf<[
-  ASL_IntType, ASL_BitsType, ASL_DynBitsType, ASL_RealType, ASL_StringType,
-  ASL_EnumType, ASL_RecordType, ASL_ExceptionType,
-  ASL_ArrayType, ASL_EnumArrayType, ASL_TupleType, I1
+  ASL_IntType, AnySignlessInteger, ASL_DynBitsType, ASL_RealType,
+  ASL_StringType, ASL_EnumType, ASL_RecordType, ASL_ExceptionType,
+  ASL_ArrayType, ASL_EnumArrayType, ASL_TupleType
 ]>;
 
-// Any ASL bitvector type (static or dynamic width).
+// Any ASL bitvector type: signless integer (static width) or dynamic width.
+// Bitvectors use MLIR's native IntegerType (e.g., i32 for bits(32), i1 for bit).
 def ASL_AnyBits : Type<
-  CPred<"::mlir::isa<::aslkit::asl::BitsType, ::aslkit::asl::DynBitsType>($_self)">,
+  CPred<"$_self.isSignlessInteger() || ::mlir::isa<::aslkit::asl::DynBitsType>($_self)">,
   "ASL bitvector type">;
 
 // Any ASL record type.

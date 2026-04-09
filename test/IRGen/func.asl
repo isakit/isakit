@@ -1,6 +1,6 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
-// CHECK-DAG: func.func private @Foo(%arg0: !asl.bits<32>) -> !asl.bits<32>
+// CHECK-DAG: func.func private @Foo(%arg0: i32) -> i32
 func Foo(x : bits(32)) => bits(32)
 begin
   return x;
@@ -23,7 +23,7 @@ begin
   return Identity{64}(x);
 end;
 
-// CHECK-DAG: func.func private @Identity_64(%arg0: !asl.bits<64>) -> !asl.bits<64>
+// CHECK-DAG: func.func private @Identity_64(%arg0: i64) -> i64
 
 func Nop()
 begin
@@ -48,7 +48,7 @@ begin
   return Prim{N}(x);
 end;
 
-// CHECK-DAG: func.func private @UseParam_16(%arg0: !asl.bits<16>) -> !asl.bits<16>
+// CHECK-DAG: func.func private @UseParam_16(%arg0: i16) -> i16
 // CHECK-DAG: call @Prim_16
 func CallUseParam(x : bits(16)) => bits(16)
 begin

@@ -8,15 +8,15 @@ func.func @test_int(%a : !asl.int, %b : !asl.int) -> !asl.int {
 }
 
 // CHECK-LABEL: func.func @test_bits
-func.func @test_bits(%a : !asl.bits<32>, %b : !asl.bits<64>) -> !asl.bits<32> {
-  // CHECK: !asl.bits<32>
-  // CHECK: !asl.bits<64>
-  return %a : !asl.bits<32>
+func.func @test_bits(%a : i32, %b : i64) -> i32 {
+  // CHECK: i32
+  // CHECK: i64
+  return %a : i32
 }
 
 // CHECK-LABEL: func.func @test_bits_zero_width
-func.func @test_bits_zero_width(%a : !asl.bits<0>) {
-  // CHECK: !asl.bits<0>
+func.func @test_bits_zero_width(%a : i0) {
+  // CHECK: i0
   return
 }
 
@@ -39,9 +39,9 @@ func.func @test_enum(%a : !asl.enum<"AccType">) -> !asl.enum<"AccType"> {
 }
 
 // CHECK-LABEL: func.func @test_record
-func.func @test_record(%r : !asl.record<"ProcState", {N : !asl.bits<1>, Z : !asl.bits<1>}>) -> !asl.record<"ProcState", {N : !asl.bits<1>, Z : !asl.bits<1>}> {
-  // CHECK: !asl.record<"ProcState", {N : !asl.bits<1>, Z : !asl.bits<1>}>
-  return %r : !asl.record<"ProcState", {N : !asl.bits<1>, Z : !asl.bits<1>}>
+func.func @test_record(%r : !asl.record<"ProcState", {N : i1, Z : i1}>) -> !asl.record<"ProcState", {N : i1, Z : i1}> {
+  // CHECK: !asl.record<"ProcState", {N : i1, Z : i1}>
+  return %r : !asl.record<"ProcState", {N : i1, Z : i1}>
 }
 
 // CHECK-LABEL: func.func @test_exception
@@ -51,15 +51,15 @@ func.func @test_exception(%e : !asl.exception<"ExcType", {msg : !asl.string}>) -
 }
 
 // CHECK-LABEL: func.func @test_array
-func.func @test_array(%a : !asl.array<4, !asl.bits<64>>) -> !asl.array<4, !asl.bits<64>> {
-  // CHECK: !asl.array<4, !asl.bits<64>>
-  return %a : !asl.array<4, !asl.bits<64>>
+func.func @test_array(%a : !asl.array<4, i64>) -> !asl.array<4, i64> {
+  // CHECK: !asl.array<4, i64>
+  return %a : !asl.array<4, i64>
 }
 
 // CHECK-LABEL: func.func @test_enum_array
-func.func @test_enum_array(%a : !asl.enum_array<"Color", !asl.bits<8>>) -> !asl.enum_array<"Color", !asl.bits<8>> {
-  // CHECK: !asl.enum_array<"Color", !asl.bits<8>>
-  return %a : !asl.enum_array<"Color", !asl.bits<8>>
+func.func @test_enum_array(%a : !asl.enum_array<"Color", i8>) -> !asl.enum_array<"Color", i8> {
+  // CHECK: !asl.enum_array<"Color", i8>
+  return %a : !asl.enum_array<"Color", i8>
 }
 
 // CHECK-LABEL: func.func @test_boolean

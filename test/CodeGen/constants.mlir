@@ -12,8 +12,8 @@ func.func @test_int_const() {
 // CHECK-LABEL: void test_bits_const(void) {
 // CHECK:   return;
 func.func @test_bits_const() {
-  %0 = asl.const.bits 255 : !asl.bits<8>
-  %1 = asl.const.bits 0 : !asl.bits<32>
+  %0 = arith.constant 255 : i8
+  %1 = arith.constant 0 : i32
   return
 }
 

@@ -16,7 +16,7 @@ begin
 end;
 
 // CHECK-DAG: func.func private @WidthParam_16_8
-// CHECK-DAG: !asl.bits<8>
+// CHECK-DAG: i8
 func WidthParam{N, M}(x : bits(M)) => bits(N-M)
 begin
   // N-M as a computed bitvector width.

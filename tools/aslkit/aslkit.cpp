@@ -265,16 +265,27 @@ int main(int argc, char **argv) {
       }
     }
 
+    auto configurePM = [&](mlir::PassManager &pm) {
+      if (printAfterFailure) {
+        mlirCtx.disableMultithreading();
+        pm.enableIRPrinting(
+            /*shouldPrintBeforePass=*/[](mlir::Pass *, mlir::Operation *) {
+              return false;
+            },
+            /*shouldPrintAfterPass=*/
+            [](mlir::Pass *, mlir::Operation *) { return true; },
+            /*printModuleScope=*/true, /*printAfterOnlyOnChange=*/false,
+            /*printAfterOnlyOnFailure=*/true, llvm::errs());
+      }
+    };
+
     // Always run mem2reg to promote local variables to SSA.
     {
       mlir::PassManager pm(&mlirCtx);
+      configurePM(pm);
       pm.addPass(mlir::createMem2Reg());
       if (mlir::failed(pm.run(module))) {
         errs() << "error: mem2reg failed\n";
-        if (printAfterFailure) {
-          module->print(outs());
-          outs() << "\n";
-        }
         return 1;
       }
       // Verify all local ops were eliminated.
@@ -292,6 +303,7 @@ int main(int argc, char **argv) {
 
     if (optimize) {
       mlir::PassManager pm(&mlirCtx);
+      configurePM(pm);
       pm.addPass(mlir::createLiftControlFlowToSCFPass());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());

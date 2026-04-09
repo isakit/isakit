@@ -112,60 +112,60 @@ func.func @fold_lt_int_const() -> i1 {
 // -----
 
 // CHECK-LABEL: func.func @fold_and_bits
-// CHECK:   %[[R:.*]] = asl.const.bits 7 : !asl.bits<8>
+// CHECK:   %[[R:.*]] = arith.constant 7 : i8
 // CHECK:   return %[[R]]
-func.func @fold_and_bits() -> !asl.bits<8> {
-  %c1 = asl.const.bits 15 : !asl.bits<8>
-  %c2 = asl.const.bits 7 : !asl.bits<8>
-  %0 = asl.and_bits %c1, %c2 : !asl.bits<8>
-  return %0 : !asl.bits<8>
+func.func @fold_and_bits() -> i8 {
+  %c1 = arith.constant 15 : i8
+  %c2 = arith.constant 7 : i8
+  %0 = asl.and_bits %c1, %c2 : i8
+  return %0 : i8
 }
 
 // CHECK-LABEL: func.func @fold_and_bits_self
 // CHECK:   return %arg0
-func.func @fold_and_bits_self(%x : !asl.bits<32>) -> !asl.bits<32> {
-  %0 = asl.and_bits %x, %x : !asl.bits<32>
-  return %0 : !asl.bits<32>
+func.func @fold_and_bits_self(%x : i32) -> i32 {
+  %0 = asl.and_bits %x, %x : i32
+  return %0 : i32
 }
 
 // CHECK-LABEL: func.func @fold_xor_bits_self
-// CHECK:   %[[R:.*]] = asl.const.bits 0 : !asl.bits<32>
+// CHECK:   %[[R:.*]] = arith.constant 0 : i32
 // CHECK:   return %[[R]]
-func.func @fold_xor_bits_self(%x : !asl.bits<32>) -> !asl.bits<32> {
-  %0 = asl.xor_bits %x, %x : !asl.bits<32>
-  return %0 : !asl.bits<32>
+func.func @fold_xor_bits_self(%x : i32) -> i32 {
+  %0 = asl.xor_bits %x, %x : i32
+  return %0 : i32
 }
 
 // CHECK-LABEL: func.func @fold_or_bits_zero
 // CHECK:   return %arg0
-func.func @fold_or_bits_zero(%x : !asl.bits<16>) -> !asl.bits<16> {
-  %c0 = asl.const.bits 0 : !asl.bits<16>
-  %0 = asl.or_bits %x, %c0 : !asl.bits<16>
-  return %0 : !asl.bits<16>
+func.func @fold_or_bits_zero(%x : i16) -> i16 {
+  %c0 = arith.constant 0 : i16
+  %0 = asl.or_bits %x, %c0 : i16
+  return %0 : i16
 }
 
 // CHECK-LABEL: func.func @fold_not_bits
-// CHECK:   %[[R:.*]] = asl.const.bits 85 : !asl.bits<8>
+// CHECK:   %[[R:.*]] = arith.constant 85 : i8
 // CHECK:   return %[[R]]
-func.func @fold_not_bits() -> !asl.bits<8> {
-  %c = asl.const.bits 170 : !asl.bits<8>
-  %0 = asl.not_bits %c : !asl.bits<8>
-  return %0 : !asl.bits<8>
+func.func @fold_not_bits() -> i8 {
+  %c = arith.constant 170 : i8
+  %0 = asl.not_bits %c : i8
+  return %0 : i8
 }
 
 // CHECK-LABEL: func.func @fold_sub_bits_self
-// CHECK:   %[[R:.*]] = asl.const.bits 0 : !asl.bits<32>
+// CHECK:   %[[R:.*]] = arith.constant 0 : i32
 // CHECK:   return %[[R]]
-func.func @fold_sub_bits_self(%x : !asl.bits<32>) -> !asl.bits<32> {
-  %0 = asl.sub_bits %x, %x : !asl.bits<32>
-  return %0 : !asl.bits<32>
+func.func @fold_sub_bits_self(%x : i32) -> i32 {
+  %0 = asl.sub_bits %x, %x : i32
+  return %0 : i32
 }
 
 // CHECK-LABEL: func.func @fold_eq_bits_self
 // CHECK:   %[[R:.*]] = arith.constant true
 // CHECK:   return %[[R]]
-func.func @fold_eq_bits_self(%x : !asl.bits<32>) -> i1 {
-  %0 = asl.eq_bits %x, %x : !asl.bits<32>
+func.func @fold_eq_bits_self(%x : i32) -> i1 {
+  %0 = asl.eq_bits %x, %x : i32
   return %0 : i1
 }
 

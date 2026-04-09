@@ -1,7 +1,7 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
 // CHECK: func.func private @LetBinding
-// CHECK:   return %arg0 : !asl.bits<32>
+// CHECK:   return %arg0 : i32
 func LetBinding(x : bits(32)) => bits(32)
 begin
   let y = x;

@@ -41,7 +41,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     auto width = evalConstUInt(*bits->width, params);
     if (!width)
       return asl::DynBitsType::get(mlirCtx);
-    return asl::BitsType::get(mlirCtx, *width);
+    return IntegerType::get(mlirCtx, *width);
   }
 
   if (const auto *named = std::get_if<TNamed>(&ty.desc)) {

@@ -12,29 +12,29 @@ func.func @test_dyn_construct(%w : !asl.int) {
 }
 
 // CHECK-LABEL: func.func @test_dyn_extend
-func.func @test_dyn_extend(%x : !asl.bits<32>, %w : !asl.int) {
-  // CHECK: asl.zero_extend.dyn %arg0, %arg1 : !asl.bits<32>
-  %0 = asl.zero_extend.dyn %x, %w : !asl.bits<32>
-  // CHECK: asl.sign_extend.dyn %arg0, %arg1 : !asl.bits<32>
-  %1 = asl.sign_extend.dyn %x, %w : !asl.bits<32>
-  // CHECK: asl.replicate.dyn %arg0, %arg1 : !asl.bits<32>
-  %2 = asl.replicate.dyn %x, %w : !asl.bits<32>
+func.func @test_dyn_extend(%x : i32, %w : !asl.int) {
+  // CHECK: asl.zero_extend.dyn %arg0, %arg1 : i32
+  %0 = asl.zero_extend.dyn %x, %w : i32
+  // CHECK: asl.sign_extend.dyn %arg0, %arg1 : i32
+  %1 = asl.sign_extend.dyn %x, %w : i32
+  // CHECK: asl.replicate.dyn %arg0, %arg1 : i32
+  %2 = asl.replicate.dyn %x, %w : i32
   return
 }
 
 // CHECK-LABEL: func.func @test_dyn_slice
-func.func @test_dyn_slice(%x : !asl.bits<64>, %lo : !asl.int, %w : !asl.int) {
-  // CHECK: asl.slice.dyn %arg0, %arg1, %arg2 : !asl.bits<64>
-  %0 = asl.slice.dyn %x, %lo, %w : !asl.bits<64>
+func.func @test_dyn_slice(%x : i64, %lo : !asl.int, %w : !asl.int) {
+  // CHECK: asl.slice.dyn %arg0, %arg1, %arg2 : i64
+  %0 = asl.slice.dyn %x, %lo, %w : i64
   return
 }
 
 // CHECK-LABEL: func.func @test_dyn_convert
-func.func @test_dyn_convert(%x : !asl.bits<32>, %d : !asl.bits.dyn) {
-  // CHECK: asl.bits.to_dyn %arg0 : !asl.bits<32>
-  %0 = asl.bits.to_dyn %x : !asl.bits<32>
-  // CHECK: asl.bits.from_dyn %arg1 : !asl.bits.dyn -> !asl.bits<32>
-  %1 = asl.bits.from_dyn %d : !asl.bits.dyn -> !asl.bits<32>
+func.func @test_dyn_convert(%x : i32, %d : !asl.bits.dyn) {
+  // CHECK: asl.bits.to_dyn %arg0 : i32
+  %0 = asl.bits.to_dyn %x : i32
+  // CHECK: asl.bits.from_dyn %arg1 : !asl.bits.dyn -> i32
+  %1 = asl.bits.from_dyn %d : !asl.bits.dyn -> i32
   // CHECK: asl.bits.width %arg1
   %2 = asl.bits.width %d
   return
@@ -83,7 +83,7 @@ func.func @test_dyn_cvt(%d : !asl.bits.dyn) {
 // CHECK-LABEL: func.func @test_dyn_get_bit
 func.func @test_dyn_get_bit(%d : !asl.bits.dyn, %i : !asl.int) {
   // CHECK: asl.get_bit %arg0, %arg1 : !asl.bits.dyn
-  %0 = asl.get_bit %d, %i : !asl.bits.dyn -> !asl.bits<1>
+  %0 = asl.get_bit %d, %i : !asl.bits.dyn -> i1
   return
 }
 

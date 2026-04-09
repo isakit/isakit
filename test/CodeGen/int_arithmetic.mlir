@@ -21,21 +21,21 @@ func.func @test_exp_int(%a : !asl.int, %b : !asl.int) -> !asl.int {
   return %0 : !asl.int
 }
 
-// CHECK-LABEL: bool test_eq_int(int64_t arg0, int64_t arg1) {
+// CHECK-LABEL: uint64_t test_eq_int(int64_t arg0, int64_t arg1) {
 // CHECK:   return (arg0 == arg1);
 func.func @test_eq_int(%a : !asl.int, %b : !asl.int) -> i1 {
   %0 = asl.eq_int %a, %b : !asl.int
   return %0 : i1
 }
 
-// CHECK-LABEL: bool test_ne_int(int64_t arg0, int64_t arg1) {
+// CHECK-LABEL: uint64_t test_ne_int(int64_t arg0, int64_t arg1) {
 // CHECK:   return (arg0 != arg1);
 func.func @test_ne_int(%a : !asl.int, %b : !asl.int) -> i1 {
   %0 = asl.ne_int %a, %b : !asl.int
   return %0 : i1
 }
 
-// CHECK-LABEL: bool test_le_int(int64_t arg0, int64_t arg1) {
+// CHECK-LABEL: uint64_t test_le_int(int64_t arg0, int64_t arg1) {
 // CHECK:   return (arg0 <= arg1);
 func.func @test_le_int(%a : !asl.int, %b : !asl.int) -> i1 {
   %0 = asl.le_int %a, %b : !asl.int

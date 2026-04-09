@@ -34,11 +34,11 @@ begin
   let r = Identity{n}(v);
 
   // Dynamic slice with length syntax.
-  // CHECK: call @DynSlice_dyn({{.*}}) : (!asl.int, !asl.bits<64>, !asl.int) -> !asl.bits.dyn
+  // CHECK: call @DynSlice_dyn({{.*}}) : (!asl.int, i64, !asl.int) -> !asl.bits.dyn
   let s = DynSlice{n}(x, n);
 
   // Dynamic range slice.
-  // CHECK: call @DynRangeSlice_dyn({{.*}}) : (!asl.int, !asl.int, !asl.bits<64>) -> !asl.bits.dyn
+  // CHECK: call @DynRangeSlice_dyn({{.*}}) : (!asl.int, !asl.int, i64) -> !asl.bits.dyn
   let t = DynRangeSlice{n, 0}(x);
 
   // Integer slice with dynamic bounds.

@@ -58,53 +58,6 @@ OpFoldResult IntConstantOp::fold(FoldAdaptor adaptor) {
 }
 
 //===----------------------------------------------------------------------===//
-// BitsConstantOp
-//===----------------------------------------------------------------------===//
-
-void BitsConstantOp::print(OpAsmPrinter &p) {
-  SmallString<64> str;
-  getValue().toStringUnsigned(str);
-  p << " " << str;
-  p << " : " << getResult().getType();
-}
-
-ParseResult BitsConstantOp::parse(OpAsmParser &parser,
-                                  OperationState &result) {
-  BitsType type;
-  // Parse: <integer> `:` <bits-type>
-  auto loc = parser.getCurrentLocation();
-  APInt intValue;
-  auto intResult = parser.parseOptionalInteger(intValue);
-  if (!intResult.has_value() || failed(*intResult))
-    return parser.emitError(loc, "expected integer value");
-  if (parser.parseColon() || parser.parseCustomTypeWithFallback(type))
-    return failure();
-  result.addTypes(type);
-
-  unsigned width = type.getWidth();
-  if (width == 0) {
-    intValue = APInt::getZero(0);
-  } else if (width > intValue.getBitWidth()) {
-    intValue = intValue.sext(width);
-  } else if (width < intValue.getBitWidth()) {
-    unsigned neededBits = intValue.isNegative() ? intValue.getSignificantBits()
-                                                : intValue.getActiveBits();
-    if (width < neededBits)
-      return parser.emitError(loc, "constant out of range for result type");
-    intValue = intValue.trunc(width);
-  }
-
-  auto builtinType = parser.getBuilder().getIntegerType(width);
-  result.addAttribute("value",
-                      parser.getBuilder().getIntegerAttr(builtinType, intValue));
-  return success();
-}
-
-OpFoldResult BitsConstantOp::fold(FoldAdaptor adaptor) {
-  return getValueAttr();
-}
-
-//===----------------------------------------------------------------------===//
 // StringConstantOp fold
 //===----------------------------------------------------------------------===//
 
@@ -177,7 +130,7 @@ static IntegerAttr getIntAttr(MLIRContext *ctx, APInt value) {
   return IntegerAttr::get(IntegerType::get(ctx, value.getBitWidth()), value);
 }
 
-/// Helper: create an IntegerAttr suitable for BitsType results.
+/// Helper: create an IntegerAttr suitable for bitvector (IntegerType) results.
 static IntegerAttr getBitsAttr(MLIRContext *ctx, unsigned width, APInt value) {
   if (value.getBitWidth() != width)
     value = value.zextOrTrunc(width);
@@ -417,7 +370,7 @@ OpFoldResult GeIntOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 OpFoldResult AddBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
   if (rhs && rhs.getValue().isZero())
@@ -430,7 +383,7 @@ OpFoldResult AddBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult SubBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   if (getLhs() == getRhs())
     return getBitsAttr(getContext(), width, APInt::getZero(width));
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
@@ -443,7 +396,7 @@ OpFoldResult SubBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult AndBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
   // x AND 0 -> 0
@@ -465,7 +418,7 @@ OpFoldResult AndBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult OrBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
   // x OR 0 -> x
@@ -487,7 +440,7 @@ OpFoldResult OrBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult XorBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   // x XOR x -> 0
   if (getLhs() == getRhs())
     return getBitsAttr(getContext(), width, APInt::getZero(width));
@@ -506,7 +459,7 @@ OpFoldResult XorBitsOp::fold(FoldAdaptor adaptor) {
 OpFoldResult NotBitsOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned width = cast<BitsType>(getType()).getWidth();
+    unsigned width = cast<IntegerType>(getType()).getWidth();
     return getBitsAttr(getContext(), width, ~input.getValue());
   }
   return {};
@@ -541,7 +494,7 @@ OpFoldResult NeBitsOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 OpFoldResult AddBitsIntOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto bv = dyn_cast_or_null<IntegerAttr>(adaptor.getBv());
   auto intVal = dyn_cast_or_null<IntegerAttr>(adaptor.getInteger());
   if (intVal && intVal.getValue().isZero())
@@ -639,8 +592,8 @@ OpFoldResult ConcatOp::fold(FoldAdaptor adaptor) {
   auto hi = dyn_cast_or_null<IntegerAttr>(adaptor.getHi());
   auto lo = dyn_cast_or_null<IntegerAttr>(adaptor.getLo());
   if (hi && lo) {
-    unsigned hiWidth = cast<BitsType>(getHi().getType()).getWidth();
-    unsigned loWidth = cast<BitsType>(getLo().getType()).getWidth();
+    unsigned hiWidth = cast<IntegerType>(getHi().getType()).getWidth();
+    unsigned loWidth = cast<IntegerType>(getLo().getType()).getWidth();
     unsigned resultWidth = hiWidth + loWidth;
     APInt hiVal = hi.getValue().zextOrTrunc(resultWidth);
     APInt loVal = lo.getValue().zextOrTrunc(resultWidth);
@@ -657,7 +610,7 @@ OpFoldResult ConcatOp::fold(FoldAdaptor adaptor) {
 OpFoldResult CvtIntBitsOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned width = cast<BitsType>(getType()).getWidth();
+    unsigned width = cast<IntegerType>(getType()).getWidth();
     return getBitsAttr(getContext(), width, input.getValue());
   }
   return {};
@@ -666,7 +619,7 @@ OpFoldResult CvtIntBitsOp::fold(FoldAdaptor adaptor) {
 OpFoldResult CvtBitsUIntOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
+    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
     APInt val = input.getValue().zextOrTrunc(srcWidth);
     // Zero-extend to 64 bits for the integer result.
     return getIntAttr(getContext(), val.zext(std::max(srcWidth, 64u)));
@@ -677,7 +630,7 @@ OpFoldResult CvtBitsUIntOp::fold(FoldAdaptor adaptor) {
 OpFoldResult CvtBitsSIntOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
+    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
     APInt val = input.getValue().zextOrTrunc(srcWidth);
     // Sign-extend to 64 bits for the integer result.
     return getIntAttr(getContext(), val.sext(std::max(srcWidth, 64u)));
@@ -692,7 +645,7 @@ OpFoldResult CvtBitsSIntOp::fold(FoldAdaptor adaptor) {
 OpFoldResult ZeroExtendOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned dstWidth = cast<BitsType>(getType()).getWidth();
+    unsigned dstWidth = cast<IntegerType>(getType()).getWidth();
     return getBitsAttr(getContext(), dstWidth,
                        input.getValue().zextOrTrunc(dstWidth));
   }
@@ -702,8 +655,8 @@ OpFoldResult ZeroExtendOp::fold(FoldAdaptor adaptor) {
 OpFoldResult SignExtendOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
-    unsigned dstWidth = cast<BitsType>(getType()).getWidth();
+    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
+    unsigned dstWidth = cast<IntegerType>(getType()).getWidth();
     APInt val = input.getValue().zextOrTrunc(srcWidth);
     return getBitsAttr(getContext(), dstWidth, val.sext(dstWidth));
   }
@@ -718,8 +671,8 @@ OpFoldResult ReplicateOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto count = dyn_cast_or_null<IntegerAttr>(adaptor.getCount());
   if (input && count) {
-    unsigned srcWidth = cast<BitsType>(getInput().getType()).getWidth();
-    unsigned dstWidth = cast<BitsType>(getType()).getWidth();
+    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
+    unsigned dstWidth = cast<IntegerType>(getType()).getWidth();
     if (srcWidth == 0)
       return getBitsAttr(getContext(), dstWidth, APInt(dstWidth, 0));
     APInt src = input.getValue().zextOrTrunc(srcWidth);
@@ -737,7 +690,7 @@ OpFoldResult ReplicateOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 OpFoldResult LSLOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -754,7 +707,7 @@ OpFoldResult LSLOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult LSROp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -772,7 +725,7 @@ OpFoldResult LSROp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult ASROp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -788,7 +741,7 @@ OpFoldResult ASROp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult ROROp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<BitsType>(getType()).getWidth();
+  unsigned width = cast<IntegerType>(getType()).getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -1048,9 +1001,9 @@ OpFoldResult NeEnumOp::fold(FoldAdaptor adaptor) {
 
 LogicalResult SetBitOp::verify() {
   // TypesMatchWith handles input == result check.
-  auto valType = dyn_cast<BitsType>(getValue().getType());
+  auto valType = dyn_cast<IntegerType>(getValue().getType());
   if (!valType || valType.getWidth() != 1)
-    return emitOpError("value must be !asl.bits<1>");
+    return emitOpError("value must be i1");
   return success();
 }
 
@@ -1060,9 +1013,9 @@ LogicalResult SetBitOp::verify() {
 
 LogicalResult ConcatOp::verify() {
   // Skip width check if any operand or result is dynamic-width.
-  auto hiType = dyn_cast<BitsType>(getHi().getType());
-  auto loType = dyn_cast<BitsType>(getLo().getType());
-  auto resultType = dyn_cast<BitsType>(getResult().getType());
+  auto hiType = dyn_cast<IntegerType>(getHi().getType());
+  auto loType = dyn_cast<IntegerType>(getLo().getType());
+  auto resultType = dyn_cast<IntegerType>(getResult().getType());
   if (hiType && loType && resultType) {
     if (resultType.getWidth() != hiType.getWidth() + loType.getWidth())
       return emitOpError("result width must equal sum of operand widths");
@@ -1075,24 +1028,24 @@ LogicalResult ConcatOp::verify() {
 //===----------------------------------------------------------------------===//
 
 LogicalResult ZeroExtendOp::verify() {
-  auto inType = dyn_cast<BitsType>(getInput().getType());
-  auto outType = dyn_cast<BitsType>(getResult().getType());
+  auto inType = dyn_cast<IntegerType>(getInput().getType());
+  auto outType = dyn_cast<IntegerType>(getResult().getType());
   if (inType && outType && outType.getWidth() < inType.getWidth())
     return emitOpError("result width must be >= input width for zero_extend");
   return success();
 }
 
 LogicalResult SignExtendOp::verify() {
-  auto inType = dyn_cast<BitsType>(getInput().getType());
-  auto outType = dyn_cast<BitsType>(getResult().getType());
+  auto inType = dyn_cast<IntegerType>(getInput().getType());
+  auto outType = dyn_cast<IntegerType>(getResult().getType());
   if (inType && outType && outType.getWidth() < inType.getWidth())
     return emitOpError("result width must be >= input width for sign_extend");
   return success();
 }
 
 LogicalResult TruncateOp::verify() {
-  auto inType = dyn_cast<BitsType>(getInput().getType());
-  auto outType = dyn_cast<BitsType>(getResult().getType());
+  auto inType = dyn_cast<IntegerType>(getInput().getType());
+  auto outType = dyn_cast<IntegerType>(getResult().getType());
   if (inType && outType && outType.getWidth() > inType.getWidth())
     return emitOpError("result width must be <= input width for truncate");
   return success();

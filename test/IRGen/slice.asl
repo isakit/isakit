@@ -1,21 +1,21 @@
 // RUN: %aslkit --emit-aslir -Wa,--no-stdlib %s | FileCheck %s
 
 // CHECK: func.func private @Range
-// CHECK:   asl.slice_width {{.*}} : !asl.bits<32> -> !asl.bits<7>
+// CHECK:   asl.slice_width {{.*}} : i32 -> i7
 func Range(x : bits(32)) => bits(7)
 begin
   return x[6:0];
 end;
 
 // CHECK: func.func private @SingleBit
-// CHECK:   asl.slice_width {{.*}} : !asl.bits<32> -> !asl.bits<1>
+// CHECK:   asl.slice_width {{.*}} : i32 -> i1
 func SingleBit(x : bits(32)) => bits(1)
 begin
   return x[31];
 end;
 
 // CHECK: func.func private @WidthSlice
-// CHECK:   asl.slice_width {{.*}} : !asl.bits<32> -> !asl.bits<8>
+// CHECK:   asl.slice_width {{.*}} : i32 -> i8
 func WidthSlice(x : bits(32)) => bits(8)
 begin
   return x[0 +: 8];
@@ -64,7 +64,7 @@ end;
 
 // Slicing an integer inserts a cvt_int_bits conversion.
 // CHECK-LABEL: func.func private @IntSlice
-// CHECK:   asl.cvt_int_bits {{.*}} : !asl.int -> !asl.bits<8>
+// CHECK:   asl.cvt_int_bits {{.*}} : !asl.int -> i8
 // CHECK:   asl.slice_width
 func IntSlice(x : integer) => bits(8)
 begin
@@ -83,9 +83,9 @@ end;
 
 // Multi-slice write: x[10,3:0] = val sets bit 10 and bits 3:0.
 // CHECK-LABEL: func.func private @MultiSliceWrite
-// CHECK:   asl.slice_width {{.*}} -> !asl.bits<1>
+// CHECK:   asl.slice_width {{.*}} -> i1
 // CHECK:   asl.set_slice_width
-// CHECK:   asl.slice_width {{.*}} -> !asl.bits<4>
+// CHECK:   asl.slice_width {{.*}} -> i4
 // CHECK:   asl.set_slice_width
 func MultiSliceWrite(x : bits(16), v : bits(5)) => bits(16)
 begin

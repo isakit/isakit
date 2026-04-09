@@ -85,9 +85,9 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
       s = s.drop_front().drop_back();
     unsigned width = s.size();
     APInt val(width, s, 2);
-    auto ty = asl::BitsType::get(mlirCtx, width);
+    auto ty = IntegerType::get(mlirCtx, width);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, width), val);
-    return asl::BitsConstantOp::create(builder, loc, ty, attr).getResult();
+    return arith::ConstantOp::create(builder, loc, attr).getResult();
   }
 
   if (const auto *r = std::get_if<LitReal>(&lit)) {
@@ -171,8 +171,8 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
     }
   }
 
-  // Bitvector operations.
-  if (mlir::isa<asl::BitsType>(ty)) {
+  // Bitvector operations (includes i1 for bit/bits(1)).
+  if (mlir::isa<IntegerType>(ty)) {
     Type rhsTy = rhs.getType();
     switch (op) {
     case BinOp::ADD:
@@ -193,12 +193,16 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
       return createBinop<asl::EqBitsOp>(builder, loc, lhs, rhs);
     case BinOp::NE:
       return createBinop<asl::NeBitsOp>(builder, loc, lhs, rhs);
+    case BinOp::BEQ:
+      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::eq, lhs,
+                                   rhs)
+          .getResult();
     case BinOp::BV_CONCAT: {
-      auto hiTy = mlir::dyn_cast<asl::BitsType>(lhs.getType());
-      auto loTy = mlir::dyn_cast<asl::BitsType>(rhs.getType());
+      auto hiTy = mlir::dyn_cast<IntegerType>(lhs.getType());
+      auto loTy = mlir::dyn_cast<IntegerType>(rhs.getType());
       Type resTy;
       if (hiTy && loTy)
-        resTy = asl::BitsType::get(mlirCtx, hiTy.getWidth() + loTy.getWidth());
+        resTy = IntegerType::get(mlirCtx, hiTy.getWidth() + loTy.getWidth());
       else
         resTy = asl::DynBitsType::get(mlirCtx);
       return asl::ConcatOp::create(builder, loc, resTy, lhs, rhs).getResult();
@@ -233,24 +237,6 @@ Value Context::convertBinop(BinOp op, Value lhs, Value rhs, Location loc) {
       return createBinop<asl::GtRealOp>(builder, loc, lhs, rhs);
     case BinOp::GE:
       return createBinop<asl::GeRealOp>(builder, loc, lhs, rhs);
-    default:
-      return {};
-    }
-  }
-
-  // Boolean operations (i1).
-  if (ty.isInteger(1)) {
-    switch (op) {
-    case BinOp::EQ:
-    case BinOp::BEQ:
-      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::eq, lhs,
-                                   rhs)
-          .getResult();
-    case BinOp::NE:
-      return arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::ne, lhs,
-                                   rhs)
-          .getResult();
-    // TODO: BAND, BOR, IMPL -> desugar to asl.if (short-circuit)
     default:
       return {};
     }
@@ -302,7 +288,7 @@ Value Context::convertUnop(UnOp op, Value operand, Location loc) {
       return asl::NegRealOp::create(builder, loc, operand).getResult();
     return {};
   case UnOp::NOT:
-    if (mlir::isa<asl::BitsType>(ty))
+    if (mlir::isa<IntegerType>(ty) && !ty.isInteger(1))
       return asl::NotBitsOp::create(builder, loc, operand).getResult();
     return {};
   }
@@ -348,12 +334,11 @@ Value Context::convertPattern(const Expr &scrutinee,
         maskBits.setBit(bitIdx);
       }
     }
-    auto bvTy = asl::BitsType::get(mlirCtx, width);
     auto intTy = IntegerType::get(mlirCtx, width);
-    auto maskConst = asl::BitsConstantOp::create(
-        builder, loc, bvTy, IntegerAttr::get(intTy, maskBits));
-    auto valConst = asl::BitsConstantOp::create(
-        builder, loc, bvTy, IntegerAttr::get(intTy, valBits));
+    auto maskConst = arith::ConstantOp::create(
+        builder, loc, IntegerAttr::get(intTy, maskBits));
+    auto valConst = arith::ConstantOp::create(
+        builder, loc, IntegerAttr::get(intTy, valBits));
     auto masked =
         asl::AndBitsOp::create(builder, loc, lhs, maskConst.getResult());
     return asl::EqBitsOp::create(builder, loc, masked.getResult(),
@@ -507,44 +492,44 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
   if (name == "Zeros") {
     auto N = getParam(0);
     if (!N) return {};
-    auto ty = asl::BitsType::get(mlirCtx, *N);
+    auto ty = IntegerType::get(mlirCtx, *N);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, *N),
                                  APInt(*N, 0));
-    return asl::BitsConstantOp::create(builder, loc, ty, attr).getResult();
+    return arith::ConstantOp::create(builder, loc, attr).getResult();
   }
 
   // Ones{N}() → const.bits -1 : bits<N>
   if (name == "Ones") {
     auto N = getParam(0);
     if (!N) return {};
-    auto ty = asl::BitsType::get(mlirCtx, *N);
+    auto ty = IntegerType::get(mlirCtx, *N);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, *N),
                                  APInt::getAllOnes(*N));
-    return asl::BitsConstantOp::create(builder, loc, ty, attr).getResult();
+    return arith::ConstantOp::create(builder, loc, attr).getResult();
   }
 
   // IsZero{N}(x) → eq_bits x, 0
   if (name == "IsZero") {
     Value x = getArg(0);
     if (!x) return {};
-    auto bitsType = mlir::dyn_cast<asl::BitsType>(x.getType());
-    if (!bitsType) return {};
+    auto intTy = mlir::dyn_cast<IntegerType>(x.getType());
+    if (!intTy) return {};
     auto zeroAttr = IntegerAttr::get(
-        IntegerType::get(mlirCtx, bitsType.getWidth()),
-        APInt(bitsType.getWidth(), 0));
-    auto zero = asl::BitsConstantOp::create(builder, loc, bitsType, zeroAttr);
+        IntegerType::get(mlirCtx, intTy.getWidth()),
+        APInt(intTy.getWidth(), 0));
+    auto zero = arith::ConstantOp::create(builder, loc, zeroAttr);
     return asl::EqBitsOp::create(builder, loc, x, zero).getResult();
   }
 
   if (name == "IsOnes") {
     Value x = getArg(0);
     if (!x) return {};
-    auto bitsType = mlir::dyn_cast<asl::BitsType>(x.getType());
-    if (!bitsType) return {};
+    auto intTy = mlir::dyn_cast<IntegerType>(x.getType());
+    if (!intTy) return {};
     auto onesAttr = IntegerAttr::get(
-        IntegerType::get(mlirCtx, bitsType.getWidth()),
-        APInt::getAllOnes(bitsType.getWidth()));
-    auto ones = asl::BitsConstantOp::create(builder, loc, bitsType, onesAttr);
+        IntegerType::get(mlirCtx, intTy.getWidth()),
+        APInt::getAllOnes(intTy.getWidth()));
+    auto ones = arith::ConstantOp::create(builder, loc, onesAttr);
     return asl::EqBitsOp::create(builder, loc, x, ones).getResult();
   }
 
@@ -561,7 +546,7 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     if (!N) return {};
     Value x = getArg(0);
     if (!x) return {};
-    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    auto resTy = IntegerType::get(mlirCtx, *N);
     return asl::ZeroExtendOp::create(builder, loc, resTy, x).getResult();
   }
 
@@ -571,7 +556,7 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     if (!N) return {};
     Value x = getArg(0);
     if (!x) return {};
-    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    auto resTy = IntegerType::get(mlirCtx, *N);
     return asl::SignExtendOp::create(builder, loc, resTy, x).getResult();
   }
 
@@ -581,7 +566,7 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     if (!N) return {};
     Value x = getArg(0);
     if (!x) return {};
-    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    auto resTy = IntegerType::get(mlirCtx, *N);
     Value count = makeIntConst(*N);
     return asl::ReplicateOp::create(builder, loc, resTy, x, count).getResult();
   }
@@ -596,11 +581,11 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     // For simplicity, emit as a conditional.
     // Actually, isZero is a bool. We can emit:
     //   bit = if isZero then 0 else 1; replicate(bit, N)
-    auto bit1Ty = asl::BitsType::get(mlirCtx, 1);
+    auto bit1Ty = IntegerType::get(mlirCtx, 1);
     auto zeroAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 0);
     auto oneAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 1);
-    auto zero = asl::BitsConstantOp::create(builder, loc, bit1Ty, zeroAttr);
-    auto one = asl::BitsConstantOp::create(builder, loc, bit1Ty, oneAttr);
+    auto zero = arith::ConstantOp::create(builder, loc, zeroAttr);
+    auto one = arith::ConstantOp::create(builder, loc, oneAttr);
     // isZero is true when the bit should be zero.
     auto ifOp = scf::IfOp::create(builder, loc, TypeRange{bit1Ty}, isZero,
                                    /*withElseRegion=*/true);
@@ -610,7 +595,7 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     scf::YieldOp::create(builder, loc, ValueRange{one});
     builder.setInsertionPointAfter(ifOp);
     Value bit = ifOp.getResult(0);
-    auto resTy = asl::BitsType::get(mlirCtx, *N);
+    auto resTy = IntegerType::get(mlirCtx, *N);
     Value count = makeIntConst(*N);
     return asl::ReplicateOp::create(builder, loc, resTy, bit, count)
         .getResult();
@@ -747,11 +732,11 @@ Value Context::tryConvertStdlibCallDyn(const Call &call, Location loc) {
   if (name == "ReplicateBit") {
     Value isZero = getArg(0);
     if (!isZero) return {};
-    auto bit1Ty = asl::BitsType::get(mlirCtx, 1);
+    auto bit1Ty = IntegerType::get(mlirCtx, 1);
     auto zeroAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 0);
     auto oneAttr = IntegerAttr::get(IntegerType::get(mlirCtx, 1), 1);
-    auto zero = asl::BitsConstantOp::create(builder, loc, bit1Ty, zeroAttr);
-    auto one = asl::BitsConstantOp::create(builder, loc, bit1Ty, oneAttr);
+    auto zero = arith::ConstantOp::create(builder, loc, zeroAttr);
+    auto one = arith::ConstantOp::create(builder, loc, oneAttr);
     auto ifOp = scf::IfOp::create(builder, loc, TypeRange{bit1Ty}, isZero,
                                    /*withElseRegion=*/true);
     builder.setInsertionPointToStart(&ifOp.getThenRegion().front());
@@ -885,7 +870,7 @@ Type Context::convertExprType(const Expr &expr) {
       StringRef s = bv->value;
       if (s.starts_with("'") && s.ends_with("'"))
         s = s.drop_front().drop_back();
-      return asl::BitsType::get(mlirCtx, s.size());
+      return IntegerType::get(mlirCtx, s.size());
     }
     if (std::holds_alternative<LitReal>(lit->value))
       return asl::RealType::get(mlirCtx);
@@ -935,10 +920,10 @@ Type Context::convertExprType(const Expr &expr) {
     case BinOp::BV_CONCAT: {
       auto lhsTy = convertExprType(*binop->lhs);
       auto rhsTy = convertExprType(*binop->rhs);
-      auto lhsBits = mlir::dyn_cast_or_null<asl::BitsType>(lhsTy);
-      auto rhsBits = mlir::dyn_cast_or_null<asl::BitsType>(rhsTy);
+      auto lhsBits = mlir::dyn_cast_or_null<IntegerType>(lhsTy);
+      auto rhsBits = mlir::dyn_cast_or_null<IntegerType>(rhsTy);
       if (lhsBits && rhsBits)
-        return asl::BitsType::get(mlirCtx,
+        return IntegerType::get(mlirCtx,
                                   lhsBits.getWidth() + rhsBits.getWidth());
       return asl::DynBitsType::get(mlirCtx);
     }
@@ -990,7 +975,7 @@ Type Context::convertExprType(const Expr &expr) {
       const auto &s = slice->slices[0];
       unsigned w = getSliceStaticWidth(s, *this);
       if (w > 0)
-        return asl::BitsType::get(mlirCtx, w);
+        return IntegerType::get(mlirCtx, w);
       return asl::DynBitsType::get(mlirCtx);
     }
     return asl::DynBitsType::get(mlirCtx);
@@ -1007,7 +992,7 @@ Value Context::emitSlice(const ast::Slice &s, Value input, Location loc) {
     auto hiVal = evalConstUInt(*range->hi, currentParams);
     auto loVal = evalConstUInt(*range->lo, currentParams);
     if (hiVal && loVal) {
-      auto resTy = asl::BitsType::get(mlirCtx, *hiVal - *loVal + 1);
+      auto resTy = IntegerType::get(mlirCtx, *hiVal - *loVal + 1);
       return asl::SliceOp::create(builder, loc, resTy, input, hi, lo)
           .getResult();
     }
@@ -1024,7 +1009,7 @@ Value Context::emitSlice(const ast::Slice &s, Value input, Location loc) {
       return {};
     auto widthVal = evalConstUInt(*len->length, currentParams);
     if (widthVal) {
-      auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
+      auto resTy = IntegerType::get(mlirCtx, *widthVal);
       return asl::SliceWidthOp::create(builder, loc, resTy, input, lo, width)
           .getResult();
     }
@@ -1034,7 +1019,7 @@ Value Context::emitSlice(const ast::Slice &s, Value input, Location loc) {
     auto idx = convertExpr(*single->index);
     if (!idx)
       return {};
-    auto resTy = asl::BitsType::get(mlirCtx, 1);
+    auto resTy = IntegerType::get(mlirCtx, 1);
     return asl::GetBitOp::create(builder, loc, resTy, input, idx).getResult();
   }
   if (const auto *star = std::get_if<SliceStar>(&s)) {
@@ -1044,7 +1029,7 @@ Value Context::emitSlice(const ast::Slice &s, Value input, Location loc) {
       return {};
     auto widthVal = evalConstUInt(*star->length, currentParams);
     if (widthVal) {
-      auto resTy = asl::BitsType::get(mlirCtx, *widthVal);
+      auto resTy = IntegerType::get(mlirCtx, *widthVal);
       return asl::SliceElemOp::create(builder, loc, resTy, input, factor, width)
           .getResult();
     }
@@ -1106,7 +1091,7 @@ Value Context::convertExpr(const Expr &expr) {
       const auto &s0 = slice->slices[0];
       unsigned width = getSliceStaticWidth(s0, *this);
       if (width > 0) {
-        auto bvTy = asl::BitsType::get(mlirCtx, width);
+        auto bvTy = IntegerType::get(mlirCtx, width);
         input =
             asl::CvtIntBitsOp::create(builder, loc, bvTy, input).getResult();
       } else {
@@ -1132,11 +1117,11 @@ Value Context::convertExpr(const Expr &expr) {
     }
     Value result = parts[0];
     for (size_t i = 1; i < parts.size(); i++) {
-      auto lhsBits = mlir::dyn_cast<asl::BitsType>(result.getType());
-      auto rhsBits = mlir::dyn_cast<asl::BitsType>(parts[i].getType());
+      auto lhsBits = mlir::dyn_cast<IntegerType>(result.getType());
+      auto rhsBits = mlir::dyn_cast<IntegerType>(parts[i].getType());
       Type catTy;
       if (lhsBits && rhsBits)
-        catTy = asl::BitsType::get(mlirCtx,
+        catTy = IntegerType::get(mlirCtx,
                                     lhsBits.getWidth() + rhsBits.getWidth());
       else
         catTy = asl::DynBitsType::get(mlirCtx);
@@ -1349,11 +1334,11 @@ Value Context::convertExpr(const Expr &expr) {
     // Concatenate parts left-to-right (first field is MSB).
     Value result = parts[0];
     for (size_t i = 1; i < parts.size(); i++) {
-      auto lhsTy = mlir::dyn_cast<asl::BitsType>(result.getType());
-      auto rhsTy = mlir::dyn_cast<asl::BitsType>(parts[i].getType());
+      auto lhsTy = mlir::dyn_cast<IntegerType>(result.getType());
+      auto rhsTy = mlir::dyn_cast<IntegerType>(parts[i].getType());
       Type catTy;
       if (lhsTy && rhsTy)
-        catTy = asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+        catTy = IntegerType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
       else
         catTy = asl::DynBitsType::get(mlirCtx);
       result =
@@ -1391,11 +1376,11 @@ Value Context::convertExpr(const Expr &expr) {
     }
     Value result = parts[0];
     for (size_t i = 1; i < parts.size(); i++) {
-      auto lhsTy = mlir::dyn_cast<asl::BitsType>(result.getType());
-      auto rhsTy = mlir::dyn_cast<asl::BitsType>(parts[i].getType());
+      auto lhsTy = mlir::dyn_cast<IntegerType>(result.getType());
+      auto rhsTy = mlir::dyn_cast<IntegerType>(parts[i].getType());
       Type catTy;
       if (lhsTy && rhsTy)
-        catTy = asl::BitsType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
+        catTy = IntegerType::get(mlirCtx, lhsTy.getWidth() + rhsTy.getWidth());
       else
         catTy = asl::DynBitsType::get(mlirCtx);
       result =
