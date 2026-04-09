@@ -34,7 +34,7 @@ representations.
 
 4. **Monomorphization.** ASL type parameters are always supplied as
    concrete values at every call site. The IR monomorphizes all functions:
-   each `asl.bits<N>` has a concrete width. When a type parameter depends
+   each `iN` bitvector has a concrete width. When a type parameter depends
    on a runtime value (e.g., `bits(esize)` where `esize` is computed from
    instruction encoding), the `!asl.bits.dyn` type is used instead.
 
@@ -49,12 +49,18 @@ ASL also has constrained integer types (`integer{2,4,8}`,
 not represented in the IR. A constrained integer is just `!asl.int` at the
 IR level; integer range analysis can derive bounds independently.
 
-### `!asl.bits<N>`
+### `iN` (bitvectors)
 
-Bitvector of width `N`, where `N` is a non-negative integer attribute
-(zero-width bitvectors are permitted by the spec). Corresponds to ASL's
-`bits(N)` type when the width is statically known. Used when type
-parameters resolve to compile-time constants during monomorphization.
+Bitvectors use MLIR's native `IntegerType` (`i32` for `bits(32)`,
+`i1` for `bit`/`boolean`). The width `N` is statically known.
+This avoids type mismatches with MLIR's built-in constant folding
+and canonicalization passes, which operate on `IntegerType`.
+
+Bitvector constants use `arith.constant` directly:
+```mlir
+%x = arith.constant 255 : i8
+%b = arith.constant 0 : i1
+```
 
 ### `!asl.bits.dyn`
 
@@ -81,16 +87,16 @@ Operations that produce width-dependent results have `.dyn` variants:
 ```
 
 Standard bitvector operations (`asl.add_bits`, `asl.and_bits`, etc.)
-accept `!asl.bits.dyn` operands as well as `!asl.bits<N>`.
+accept `!asl.bits.dyn` operands as well as `iN`.
 
 Conversions between static and dynamic widths:
 
 ```mlir
 // Static to dynamic (always safe)
-%d = asl.bits.to_dyn %x : !asl.bits<32> -> !asl.bits.dyn
+%d = asl.bits.to_dyn %x : i32
 
 // Dynamic to static (asserts width matches at runtime)
-%s = asl.bits.from_dyn %x : !asl.bits.dyn -> !asl.bits<32>
+%s = asl.bits.from_dyn %x : !asl.bits.dyn -> i32
 ```
 
 For C lowering, `!asl.bits.dyn` maps to a `bv_t` with a runtime length
@@ -113,8 +119,9 @@ String type. Used for print statements and diagnostic operations.
 
 | ASL type   | MLIR type      | Notes                    |
 |------------|----------------|--------------------------|
-| `boolean`  | `i1`           | Standard MLIR integer    |
-| `bit`      | `!asl.bits<1>` | Collapsed into bits      |
+| `bits(N)`  | `iN`           | Standard MLIR integer    |
+| `boolean`  | `i1`           | Same as `bits(1)`        |
+| `bit`      | `i1`           | Syntactic sugar          |
 
 ### `!asl.enum<"Name">`
 
@@ -163,10 +170,10 @@ from call results and unpacked at `return` statements.
 
 ```mlir
 // Construct a tuple
-%t = asl.tuple(%a, %b) : !asl.tuple<!asl.bits<32>, !asl.bits<4>>
+%t = asl.tuple(%a, %b) : !asl.tuple<i32, i4>
 
 // Extract an element
-%x = asl.tuple.get %t[0] : !asl.tuple<!asl.bits<32>, !asl.bits<4>> -> !asl.bits<32>
+%x = asl.tuple.get %t[0] : !asl.tuple<i32, i4> -> i32
 ```
 
 A canonicalization fold eliminates `tuple.get(tuple(...))` by forwarding
@@ -178,15 +185,15 @@ the operand directly.
 
 ```mlir
 %c = asl.const.int 42
-%b = asl.const.bits 0xFF : !asl.bits<8>
+%b = arith.constant 255 : i8             // bitvector constant
 %s = asl.const.string "hello"
 %e = asl.enum_constant "AccType_NORMAL" : !asl.enum<"AccType">
-%t = arith.constant true
+%t = arith.constant 1 : i1               // boolean/bit constant
 %r = asl.const.real 157 / 50             // represents 3.14 exactly
 ```
 
-Bitvector constants carry both the value and the width in the result type.
-Boolean constants use `arith.constant` with `i1`. Real constants are
+Bitvector and boolean constants use `arith.constant` with the
+appropriate `IntegerType`. Real constants are
 backed by a `#asl.rational` attribute -- a numerator/denominator pair of
 arbitrary-precision integers, always stored in reduced form. This
 preserves exact arithmetic for expressions like `2.0^-52`. The assembly
@@ -225,12 +232,12 @@ All bitvector binary operations require both operands to have the same type.
 The result has the same type as the operands.
 
 ```mlir
-%r = asl.add_bits %a, %b : !asl.bits<32>
-%r = asl.sub_bits %a, %b : !asl.bits<32>
-%r = asl.and_bits %a, %b : !asl.bits<32>
-%r = asl.or_bits  %a, %b : !asl.bits<32>
-%r = asl.xor_bits %a, %b : !asl.bits<32>
-%r = asl.not_bits %a     : !asl.bits<32>
+%r = asl.add_bits %a, %b : i32
+%r = asl.sub_bits %a, %b : i32
+%r = asl.and_bits %a, %b : i32
+%r = asl.or_bits  %a, %b : i32
+%r = asl.xor_bits %a, %b : i32
+%r = asl.not_bits %a     : i32
 ```
 
 These are the ASL1 primitive bitvector operations. Note that `mul_bits`
@@ -245,15 +252,15 @@ The integer is converted to an unsigned value, the operation is performed
 modulo 2^N, and the result has the same bitvector type.
 
 ```mlir
-%r = asl.add_bits_int %bv, %i : !asl.bits<32>, !asl.int
-%r = asl.sub_bits_int %bv, %i : !asl.bits<32>, !asl.int
+%r = asl.add_bits_int %bv, %i : i32, !asl.int
+%r = asl.sub_bits_int %bv, %i : i32, !asl.int
 ```
 
 ### Bitvector Comparisons
 
 ```mlir
-%r = asl.eq_bits %a, %b : !asl.bits<32> -> i1
-%r = asl.ne_bits %a, %b : !asl.bits<32> -> i1
+%r = asl.eq_bits %a, %b : i32 -> i1
+%r = asl.ne_bits %a, %b : i32 -> i1
 ```
 
 Note: ASL does not define ordered comparisons (`<`, `>`) on bitvectors
@@ -267,10 +274,10 @@ primitives (the language only has `shl_int`/`shr_int` on integers), but
 are promoted from the stdlib because they are pervasive.
 
 ```mlir
-%r = asl.lsl %x, %shift : !asl.bits<32>, !asl.int
-%r = asl.lsr %x, %shift : !asl.bits<32>, !asl.int
-%r = asl.asr %x, %shift : !asl.bits<32>, !asl.int
-%r = asl.ror %x, %shift : !asl.bits<32>, !asl.int
+%r = asl.lsl %x, %shift : i32, !asl.int
+%r = asl.lsr %x, %shift : i32, !asl.int
+%r = asl.asr %x, %shift : i32, !asl.int
+%r = asl.ror %x, %shift : i32, !asl.int
 ```
 
 ### Slicing
@@ -281,25 +288,25 @@ and map directly to SMT `extract` / Lean `BitVec.extractLsb`.
 
 ```mlir
 // x[hi:lo] -- extract bits hi down to lo (inclusive)
-%r = asl.slice %x, %hi, %lo : !asl.bits<32> -> !asl.bits<8>
+%r = asl.slice %x, %hi, %lo : i32 -> i8
 
 // x[lo +: width] -- extract 'width' bits starting at 'lo'
-%r = asl.slice_width %x, %lo, %width : !asl.bits<32> -> !asl.bits<8>
+%r = asl.slice_width %x, %lo, %width : i32 -> i8
 
 // x[lo *: width] -- extract 'width' bits starting at lo*width
-%r = asl.slice_elem %x, %lo, %width : !asl.bits<32> -> !asl.bits<8>
+%r = asl.slice_elem %x, %lo, %width : i32 -> i8
 
 // x[hi:lo] = val -- set bits hi down to lo
-%r = asl.set_slice %x, %hi, %lo, %val : !asl.bits<32>, !asl.bits<8> -> !asl.bits<32>
+%r = asl.set_slice %x, %hi, %lo, %val : i32, i8 -> i32
 
 // x[lo +: width] = val
-%r = asl.set_slice_width %x, %lo, %width, %val : !asl.bits<32>, !asl.bits<8> -> !asl.bits<32>
+%r = asl.set_slice_width %x, %lo, %width, %val : i32, i8 -> i32
 
 // Single bit extraction: x[i]
-%r = asl.get_bit %x, %i : !asl.bits<32> -> !asl.bits<1>
+%r = asl.get_bit %x, %i : i32 -> i1
 
 // Single bit update: x[i] = b
-%r = asl.set_bit %x, %i, %b : !asl.bits<32>, !asl.bits<1> -> !asl.bits<32>
+%r = asl.set_bit %x, %i, %b : i32, i1 -> i32
 ```
 
 `set_slice` returns a new value (SSA). The IRGen pass converts ASL's
@@ -309,10 +316,10 @@ a new SSA value that replaces the variable binding.
 ### Concatenation and Replication
 
 ```mlir
-%r = asl.concat %hi, %lo : !asl.bits<16>, !asl.bits<16> -> !asl.bits<32>
-%r = asl.replicate %x, %count : !asl.bits<8>, !asl.int -> !asl.bits<32>
-%r = asl.zeros %width : !asl.int -> !asl.bits<32>
-%r = asl.ones %width : !asl.int -> !asl.bits<32>
+%r = asl.concat %hi, %lo : i16, i16 -> i32
+%r = asl.replicate %x, %count : i8, !asl.int -> i32
+%r = asl.zeros %width : !asl.int -> i32
+%r = asl.ones %width : !asl.int -> i32
 ```
 
 ### Conversions
@@ -322,16 +329,16 @@ cast operations. They are the bridge between the integer and bitvector domains.
 
 ```mlir
 // Bitvector to integer
-%r = asl.cvt_bits_uint %x : !asl.bits<32> -> !asl.int
-%r = asl.cvt_bits_sint %x : !asl.bits<32> -> !asl.int
+%r = asl.cvt_bits_uint %x : i32 -> !asl.int
+%r = asl.cvt_bits_sint %x : i32 -> !asl.int
 
 // Integer to bitvector (truncating)
-%r = asl.cvt_int_bits %x : !asl.int -> !asl.bits<32>
+%r = asl.cvt_int_bits %x : !asl.int -> i32
 
 // Width changes
-%r = asl.zero_extend %x : !asl.bits<32> -> !asl.bits<64>
-%r = asl.sign_extend %x : !asl.bits<32> -> !asl.bits<64>
-%r = asl.truncate %x : !asl.bits<64> -> !asl.bits<32>
+%r = asl.zero_extend %x : i32 -> i64
+%r = asl.sign_extend %x : i32 -> i64
+%r = asl.truncate %x : i64 -> i32
 ```
 
 The target width is encoded in the result type.
@@ -401,7 +408,7 @@ These are used primarily in the floating-point pseudocode subsystem.
 
 // Conversion to string (ASL's ++ operator auto-converts non-string operands)
 %s = asl.to_string %x : !asl.int -> !asl.string
-%s = asl.to_string %x : !asl.bits<32> -> !asl.string
+%s = asl.to_string %x : i32 -> !asl.string
 %s = asl.to_string %x : i1 -> !asl.string
 ```
 
@@ -410,20 +417,20 @@ These are used primarily in the floating-point pseudocode subsystem.
 ```mlir
 // Array element read
 %v = asl.array_get %arr, %idx
-    : !asl.array<4, !asl.bits<64>>, !asl.int -> !asl.bits<64>
+    : !asl.array<4, i64>, !asl.int -> i64
 
 // Array element update (returns new array, SSA)
 %arr2 = asl.array_set %arr, %idx, %val
-    : !asl.array<4, !asl.bits<64>>, !asl.int, !asl.bits<64>
-    -> !asl.array<4, !asl.bits<64>>
+    : !asl.array<4, i64>, !asl.int, i64
+    -> !asl.array<4, i64>
 
 // Enum-indexed array access
 %v = asl.enum_array_get %arr, %label
-    : !asl.enum_array<"Color", !asl.bits<8>>, !asl.enum<"Color">
-    -> !asl.bits<8>
+    : !asl.enum_array<"Color", i8>, !asl.enum<"Color">
+    -> i8
 %arr2 = asl.enum_array_set %arr, %label, %val
-    : !asl.enum_array<"Color", !asl.bits<8>>, !asl.enum<"Color">,
-      !asl.bits<8> -> !asl.enum_array<"Color", !asl.bits<8>>
+    : !asl.enum_array<"Color", i8>, !asl.enum<"Color">,
+      i8 -> !asl.enum_array<"Color", i8>
 ```
 
 ### Control Flow
@@ -553,7 +560,7 @@ or loop body simply terminates its block -- no restructuring is needed.
 ```mlir
   cf.cond_br %cond, ^then, ^else
 ^then:
-  return %val : !asl.bits<32>   // early return, no branch to merge
+  return %val : i32   // early return, no branch to merge
 ^else:
   // ... continues ...
 ```
@@ -564,16 +571,16 @@ Functions use the standard `func` dialect (`func.func`, `func.call`,
 `return`). No custom function ops are needed.
 
 ```mlir
-func.func private @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
-                                    %carry_in : !asl.bits<1>)
-    -> (!asl.bits<32>, !asl.bits<4>) {
+func.func private @AddWithCarry_32(%x : i32, %y : i32,
+                                    %carry_in : i1)
+    -> (i32, i4) {
   ...
-  return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
+  return %result, %nzcv : i32, i4
 }
 
 %r:2 = call @AddWithCarry_32(%x, %y, %cin)
-    : (!asl.bits<32>, !asl.bits<32>, !asl.bits<1>)
-    -> (!asl.bits<32>, !asl.bits<4>)
+    : (i32, i32, i1)
+    -> (i32, i4)
 ```
 
 All functions are emitted as `private` by default. Entry points are
@@ -594,14 +601,14 @@ bindings remain direct SSA values.
 
 ```mlir
 // var x : bits(32) = init_val;
-%x = asl.local : !asl.ref<!asl.bits<32>>
-asl.local.write %x, %init_val : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+%x = asl.local : !asl.ref<i32>
+asl.local.write %x, %init_val : !asl.ref<i32>, i32
 
 // reading x
-%v = asl.local.read %x : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
+%v = asl.local.read %x : !asl.ref<i32> -> i32
 
 // x = new_val;
-asl.local.write %x, %new_val : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+asl.local.write %x, %new_val : !asl.ref<i32>, i32
 ```
 
 This follows the same pattern as LLVM's `alloca` / `load` / `store`.
@@ -616,15 +623,15 @@ that is not threaded as an SSA value at the ASL dialect level.
 
 ```mlir
 // Register read/write
-%v = asl.read_reg "X"(%width, %n) : (!asl.int, !asl.int) -> !asl.bits<64>
-asl.write_reg "X"(%n), %val : (!asl.int), !asl.bits<64>
+%v = asl.read_reg "X"(%width, %n) : (!asl.int, !asl.int) -> i64
+asl.write_reg "X"(%n), %val : (!asl.int), i64
 
-%sp = asl.read_reg "SP"(%width) : (!asl.int) -> !asl.bits<64>
-asl.write_reg "SP"(), %val : !asl.bits<64>
+%sp = asl.read_reg "SP"(%width) : (!asl.int) -> i64
+asl.write_reg "SP"(), %val : i64
 
 // Memory read/write
-%v = asl.read_mem %addr, %size : !asl.bits<64>, !asl.int -> !asl.bits<32>
-asl.write_mem %addr, %size, %val : !asl.bits<64>, !asl.int, !asl.bits<32>
+%v = asl.read_mem %addr, %size : i64, !asl.int -> i32
+asl.write_mem %addr, %size, %val : i64, !asl.int, i32
 
 // Global variable read/write
 %v = asl.read_global "PSTATE" : !asl.record<"ProcState", {...}>
@@ -648,15 +655,15 @@ pass converts implicit state ops into explicit state-passing style.
 ```mlir
 // Construct a record
 %r = asl.record "ProcState" { N = %n, Z = %z, C = %c, V = %v }
-    : !asl.record<"ProcState", {N : !asl.bits<1>, Z : !asl.bits<1>,
-                                 C : !asl.bits<1>, V : !asl.bits<1>}>
+    : !asl.record<"ProcState", {N : i1, Z : i1,
+                                 C : i1, V : i1}>
 
 // Field access
-%n = asl.get_field "N" %r : !asl.record<"ProcState", {...}> -> !asl.bits<1>
+%n = asl.get_field "N" %r : !asl.record<"ProcState", {...}> -> i1
 
 // Field update (returns new record)
 %r2 = asl.set_field "N" %r, %new_n
-    : !asl.record<"ProcState", {...}>, !asl.bits<1>
+    : !asl.record<"ProcState", {...}>, i1
     -> !asl.record<"ProcState", {...}>
 ```
 
@@ -665,7 +672,7 @@ pass converts implicit state ops into explicit state-passing style.
 ```mlir
 asl.assert %cond, "assertion message"
 asl.print %a, %b, %c                 // for debugging; lowered to no-ops or printf
-%v = asl.arbitrary : !asl.bits<32>   // implementation-defined value
+%v = asl.arbitrary : i32   // implementation-defined value
 ```
 
 ASL's `Unreachable` statement is lowered to `func.return` with `ub.poison`
@@ -789,15 +796,15 @@ local slot.
 
 ```mlir
 // ASL: var x = a; if cond then x = b; end; return x;
-%ref = asl.local : !asl.ref<!asl.bits<32>>
-asl.local.write %ref, %a : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+%ref = asl.local : !asl.ref<i32>
+asl.local.write %ref, %a : !asl.ref<i32>, i32
 cf.cond_br %cond, ^then, ^merge
 ^then:
-  asl.local.write %ref, %b : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+  asl.local.write %ref, %b : !asl.ref<i32>, i32
   cf.br ^merge
 ^merge:
-  %x = asl.local.read %ref : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
-  return %x : !asl.bits<32>
+  %x = asl.local.read %ref : !asl.ref<i32> -> i32
+  return %x : i32
 ```
 
 **After mem2reg:** MLIR's `mem2reg` pass promotes locals to SSA with
@@ -807,8 +814,8 @@ block arguments, eliminating all `!asl.ref` types:
 cf.cond_br %cond, ^then, ^merge(%a)
 ^then:
   cf.br ^merge(%b)
-^merge(%x : !asl.bits<32>):
-  return %x : !asl.bits<32>
+^merge(%x : i32):
+  return %x : i32
 ```
 
 **Slice assignment:** `x[hi:lo] = val` is a read-modify-write:
@@ -886,7 +893,7 @@ Lower the ASL dialect to C code linking against `aslrt.h`:
 | ASL IR                   | C                                     |
 |--------------------------|---------------------------------------|
 | `!asl.int`               | `int64_t`                             |
-| `!asl.bits<N>`           | `bv_t`                                |
+| `iN` (bitvectors)        | `uint64_t`                             |
 | `!asl.bits.dyn`          | `bv_t` (with runtime length)          |
 | `!asl.real`              | `mpq_t` or `double` (approximate)     |
 | `!asl.record<"R", ...>`  | `struct R { ... }`                   |
@@ -916,7 +923,7 @@ unrolled.
 
 | ASL IR                   | SMT-LIB                               |
 |--------------------------|----------------------------------------|
-| `!asl.bits<N>`           | `(_ BitVec N)`                         |
+| `iN`                     | `(_ BitVec N)`                         |
 | `!asl.int`               | `Int`                                  |
 | `asl.add_bits`           | `bvadd`                                |
 | `asl.slice`              | `((_ extract hi lo) x)`                |
@@ -933,7 +940,7 @@ Lower to Lean 4 `BitVec` terms.
 
 | ASL IR                   | Lean 4                                 |
 |--------------------------|----------------------------------------|
-| `!asl.bits<N>`           | `BitVec N`                             |
+| `iN`                     | `BitVec N`                             |
 | `!asl.int`               | `Int`                                  |
 | `asl.add_bits`           | `BitVec.add`                           |
 | `asl.slice`              | `BitVec.extractLsb`                    |
@@ -964,36 +971,36 @@ end
 After IRGen (monomorphized at a call site with N=32):
 
 ```mlir
-func.func @AddWithCarry_32(%x : !asl.bits<32>, %y : !asl.bits<32>,
-                           %carry_in : !asl.bits<1>)
-    -> (!asl.bits<32>, !asl.bits<4>) {
-  %ux = asl.cvt_bits_uint %x : !asl.bits<32> -> !asl.int
-  %uy = asl.cvt_bits_uint %y : !asl.bits<32> -> !asl.int
-  %uc = asl.cvt_bits_uint %carry_in : !asl.bits<1> -> !asl.int
+func.func @AddWithCarry_32(%x : i32, %y : i32,
+                           %carry_in : i1)
+    -> (i32, i4) {
+  %ux = asl.cvt_bits_uint %x : i32 -> !asl.int
+  %uy = asl.cvt_bits_uint %y : i32 -> !asl.int
+  %uc = asl.cvt_bits_uint %carry_in : i1 -> !asl.int
   %s1 = asl.add_int %ux, %uy : !asl.int
   %unsigned_sum = asl.add_int %s1, %uc : !asl.int
-  %result = asl.cvt_int_bits %unsigned_sum : !asl.int -> !asl.bits<32>
+  %result = asl.cvt_int_bits %unsigned_sum : !asl.int -> i32
 
-  %c31 = asl.constant 31 : !asl.int
-  %n_flag = asl.get_bit %result, %c31 : !asl.bits<32> -> !asl.bits<1>
+  %c31 = asl.const.int 31
+  %n_flag = asl.get_bit %result, %c31 : i32 -> i1
 
-  %zeros32 = asl.constant 0 : !asl.bits<32>
-  %is_zero = asl.eq_bits %result, %zeros32 : !asl.bits<32> -> i1
-  %bv1 = asl.constant 1 : !asl.bits<1>
-  %bv0 = asl.constant 0 : !asl.bits<1>
-  %z_flag = scf.if %is_zero -> !asl.bits<1> {
-    scf.yield %bv1 : !asl.bits<1>
+  %c0_i32 = arith.constant 0 : i32
+  %is_zero = asl.eq_bits %result, %c0_i32 : i32 -> i1
+  %c1_i1 = arith.constant 1 : i1
+  %c0_i1 = arith.constant 0 : i1
+  %z_flag = scf.if %is_zero -> i1 {
+    scf.yield %c1_i1 : i1
   } else {
-    scf.yield %bv0 : !asl.bits<1>
+    scf.yield %c0_i1 : i1
   }
 
   %nzcv_nz = asl.concat %n_flag, %z_flag
-      : !asl.bits<1>, !asl.bits<1> -> !asl.bits<2>
-  %zeros2 = asl.constant 0 : !asl.bits<2>
-  %nzcv = asl.concat %nzcv_nz, %zeros2
-      : !asl.bits<2>, !asl.bits<2> -> !asl.bits<4>
+      : i1, i1 -> i2
+  %c0_i2 = arith.constant 0 : i2
+  %nzcv = asl.concat %nzcv_nz, %c0_i2
+      : i2, i2 -> i4
 
-  return %result, %nzcv : !asl.bits<32>, !asl.bits<4>
+  return %result, %nzcv : i32, i4
 }
 ```
 
