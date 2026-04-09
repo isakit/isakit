@@ -65,3 +65,65 @@ func asl_syscall(immediate : bits(16))
 begin
     pass;
 end;
+
+// ---------------------------------------------------------------------------
+// System register constants for userspace (EL0) execution.
+// Debug is disabled (MDE=0, SS=0, KDE=0, HDE=0).
+// ---------------------------------------------------------------------------
+
+let _MDSCR_EL1 : MDSCR_EL1_Type = Zeros{64} as MDSCR_EL1_Type;
+accessor MDSCR_EL1() <=> v : MDSCR_EL1_Type
+begin
+  readonly getter return _MDSCR_EL1; end;
+  setter pass; end;
+end;
+
+let _OSLSR_EL1 : OSLSR_EL1_Type = Zeros{64} as OSLSR_EL1_Type;
+accessor OSLSR_EL1() <=> v : OSLSR_EL1_Type
+begin
+  readonly getter return _OSLSR_EL1; end;
+  setter pass; end;
+end;
+
+let _EDSCR : EDSCR_Type = Zeros{32} as EDSCR_Type;
+accessor EDSCR() <=> v : EDSCR_Type
+begin
+  readonly getter return _EDSCR; end;
+  setter pass; end;
+end;
+
+let DBGEN : Signal = LOW;
+let SPIDEN : Signal = LOW;
+
+// ---------------------------------------------------------------------------
+// Exceptions: route faults to external runtime instead of modelling the
+// full exception dispatch, syndrome generation, and EL switching.
+// ---------------------------------------------------------------------------
+
+func AArch64_Abort(fault : FaultRecord)
+begin
+    asl_abort(fault);
+end;
+
+func AArch32_Abort(fault : FaultRecord)
+begin
+    asl_abort(fault);
+end;
+
+func asl_abort(fault : FaultRecord)
+begin
+    pass;
+end;
+
+noreturn func AArch64_TakeException(target_el : bits(2), exception_in : ExceptionRecord,
+                                    preferred_exception_return : bits(64), vect_offset_in : integer)
+begin
+    asl_take_exception(target_el, exception_in, preferred_exception_return, vect_offset_in);
+    Unimplemented();
+end;
+
+func asl_take_exception(target_el : bits(2), exception_in : ExceptionRecord,
+                        preferred_exception_return : bits(64), vect_offset_in : integer)
+begin
+    pass;
+end;

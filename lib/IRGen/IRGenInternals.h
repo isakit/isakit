@@ -66,6 +66,10 @@ struct Context {
   /// Maps global variable names to their MLIR types.
   llvm::StringMap<mlir::Type> globalTypes;
 
+  /// Maps constant globals (declared with 'let') to their initial value
+  /// expression. read_global is replaced by evaluating this expression.
+  llvm::StringMap<const ast::Expr *> constGlobals;
+
   /// Maps generic function names to their AST declarations. Built during
   /// registerTypes, used for monomorphization.
   llvm::StringMap<const ast::Func *> funcTable;
@@ -153,6 +157,12 @@ struct Context {
   /// constant and .dyn ops when they are not.
   mlir::Value emitSlice(const ast::Slice &s, mlir::Value input,
                         mlir::Location loc);
+
+  /// Coerce a bitvector value to a target type, inserting BitsToDynOp or
+  /// BitsFromDynOp as needed. Returns the value unchanged if no coercion
+  /// is needed.
+  mlir::Value coerceBits(mlir::Value val, mlir::Type targetTy,
+                         mlir::Location loc);
 
   /// Convert an ASL literal to an MLIR Value.
   mlir::Value convertLiteral(const ast::Literal &lit, mlir::Location loc);

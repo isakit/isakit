@@ -131,6 +131,10 @@ mlir::Operation *ASLDialect::materializeConstant(mlir::OpBuilder &builder,
     if (auto strAttr = mlir::dyn_cast<mlir::StringAttr>(value))
       return StringConstantOp::create(builder, loc, strAttr);
   }
+  if (mlir::isa<EnumType>(type)) {
+    if (auto strAttr = mlir::dyn_cast<mlir::StringAttr>(value))
+      return EnumConstantOp::create(builder, loc, type, strAttr);
+  }
   // i1 results from comparison folds.
   if (type.isInteger(1)) {
     if (auto intAttr = mlir::dyn_cast<mlir::IntegerAttr>(value))

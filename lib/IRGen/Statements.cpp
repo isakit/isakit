@@ -102,6 +102,13 @@ LogicalResult Context::convertStmt(const Stmt &stmt) {
         return failure();
       operands = std::move(vals);
     }
+    // Coerce return values to match function result types.
+    auto funcOp = builder.getBlock()->getParentOp();
+    if (auto fn = mlir::dyn_cast<func::FuncOp>(funcOp)) {
+      auto resultTypes = fn.getResultTypes();
+      for (size_t i = 0; i < operands.size() && i < resultTypes.size(); i++)
+        operands[i] = coerceBits(operands[i], resultTypes[i], loc);
+    }
     func::ReturnOp::create(builder, loc, operands);
     return success();
   }
@@ -294,6 +301,9 @@ LogicalResult Context::convertAssign(const ast::LExpr &lexpr, Value rhs) {
                      << "'";
       return failure();
     }
+    // Coerce dyn/static bitvector mismatches.
+    auto elemTy = mlir::cast<asl::RefType>(ref.getType()).getElementType();
+    rhs = coerceBits(rhs, elemTy, loc);
     asl::WriteLocalOp::create(builder, loc, ref, rhs);
     return success();
   }
@@ -555,7 +565,16 @@ Value Context::convertLExprToValue(const ast::LExpr &lexpr) {
   }
 
   if (const auto *setArr = std::get_if<LESetArray>(&lexpr.desc)) {
-    return convertLExprToValue(*setArr->lexpr);
+    auto arrVal = convertLExprToValue(*setArr->lexpr);
+    if (!arrVal)
+      return {};
+    auto idx = convertExpr(*setArr->index);
+    if (!idx)
+      return {};
+    auto arrTy = mlir::cast<asl::ArrayType>(arrVal.getType());
+    return asl::ArrayGetOp::create(builder, loc, arrTy.getElementType(), arrVal,
+                                   idx)
+        .getResult();
   }
 
   emitError(loc) << "unsupported l-expression in read";

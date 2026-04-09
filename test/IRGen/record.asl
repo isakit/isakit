@@ -30,7 +30,7 @@ begin
 end;
 
 // CHECK-LABEL: func.func private @GlobalField
-// CHECK:   asl.read_global "_G"
+// CHECK:   asl.read_global @_G
 // CHECK:   asl.get_field "x"
 func GlobalField() => bits(32)
 begin
@@ -38,9 +38,9 @@ begin
 end;
 
 // CHECK-LABEL: func.func private @SetGlobalField
-// CHECK:   asl.read_global "_G"
+// CHECK:   asl.read_global @_G
 // CHECK:   asl.set_field "y"
-// CHECK:   asl.write_global "_G"
+// CHECK:   asl.write_global @_G
 func SetGlobalField(v : bits(16))
 begin
   _G.y = v;

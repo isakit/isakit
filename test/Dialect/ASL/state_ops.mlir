@@ -20,9 +20,9 @@ func.func @test_read_write_mem(%addr : i64, %size : !asl.int, %val : i32) {
 
 // CHECK-LABEL: func.func @test_globals
 func.func @test_globals(%v : i32) {
-  // CHECK: asl.read_global "PSTATE" : i32
-  %pstate = asl.read_global "PSTATE" : i32
-  // CHECK: asl.write_global "PSTATE", %arg0 : i32
-  asl.write_global "PSTATE", %v : i32
+  // CHECK: asl.read_global @PSTATE : i32
+  %pstate = asl.read_global @PSTATE : i32
+  // CHECK: asl.write_global @PSTATE, %arg0 : i32
+  asl.write_global @PSTATE, %v : i32
   return
 }

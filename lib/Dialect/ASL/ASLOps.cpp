@@ -115,6 +115,14 @@ OpFoldResult RealConstantOp::fold(FoldAdaptor adaptor) {
 }
 
 //===----------------------------------------------------------------------===//
+// EnumConstantOp fold
+//===----------------------------------------------------------------------===//
+
+OpFoldResult EnumConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
+}
+
+//===----------------------------------------------------------------------===//
 // Integer arithmetic folds
 //===----------------------------------------------------------------------===//
 
@@ -370,7 +378,9 @@ OpFoldResult GeIntOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 OpFoldResult AddBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
   if (rhs && rhs.getValue().isZero())
@@ -383,7 +393,9 @@ OpFoldResult AddBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult SubBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   if (getLhs() == getRhs())
     return getBitsAttr(getContext(), width, APInt::getZero(width));
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
@@ -396,7 +408,9 @@ OpFoldResult SubBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult AndBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
   // x AND 0 -> 0
@@ -418,7 +432,9 @@ OpFoldResult AndBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult OrBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto lhs = dyn_cast_or_null<IntegerAttr>(adaptor.getLhs());
   auto rhs = dyn_cast_or_null<IntegerAttr>(adaptor.getRhs());
   // x OR 0 -> x
@@ -440,7 +456,9 @@ OpFoldResult OrBitsOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult XorBitsOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   // x XOR x -> 0
   if (getLhs() == getRhs())
     return getBitsAttr(getContext(), width, APInt::getZero(width));
@@ -459,7 +477,9 @@ OpFoldResult XorBitsOp::fold(FoldAdaptor adaptor) {
 OpFoldResult NotBitsOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned width = cast<IntegerType>(getType()).getWidth();
+    auto intTy = dyn_cast<IntegerType>(getType());
+    if (!intTy) return {};
+    unsigned width = intTy.getWidth();
     return getBitsAttr(getContext(), width, ~input.getValue());
   }
   return {};
@@ -494,7 +514,9 @@ OpFoldResult NeBitsOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 OpFoldResult AddBitsIntOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto bv = dyn_cast_or_null<IntegerAttr>(adaptor.getBv());
   auto intVal = dyn_cast_or_null<IntegerAttr>(adaptor.getInteger());
   if (intVal && intVal.getValue().isZero())
@@ -577,11 +599,241 @@ struct SliceThroughSetSlice : public OpRewritePattern<SliceWidthOp> {
     return failure();
   }
 };
+/// Helper: try to extract a constant APInt from a Value (arith.constant or
+/// asl.const.int).
+static std::optional<APInt> getConstantInt(Value v) {
+  if (auto constOp = v.getDefiningOp<mlir::arith::ConstantOp>())
+    if (auto intAttr = dyn_cast<IntegerAttr>(constOp.getValue()))
+      return intAttr.getValue();
+  if (auto constOp = v.getDefiningOp<IntConstantOp>())
+    return constOp.getValue();
+  return std::nullopt;
+}
+
+/// Helper: try to get lo and width as constants from a SliceWidthOp.
+static bool getSliceConstants(SliceWidthOp op, unsigned &lo, unsigned &width) {
+  auto loAttr = op.getLo().getDefiningOp<IntConstantOp>();
+  auto wAttr = op.getWidth().getDefiningOp<IntConstantOp>();
+  if (!loAttr || !wAttr)
+    return false;
+  lo = loAttr.getValue().getZExtValue();
+  width = wAttr.getValue().getZExtValue();
+  return true;
+}
+
+/// slice_width(and_bits(x, const), lo, w)
+///   → 0             when extracted mask bits are all zero
+///   → slice(x,lo,w) when extracted mask bits are all ones
+struct SliceThroughAnd : public OpRewritePattern<SliceWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SliceWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto andOp = op.getInput().getDefiningOp<AndBitsOp>();
+    if (!andOp)
+      return failure();
+    unsigned lo, width;
+    if (!getSliceConstants(op, lo, width))
+      return failure();
+
+    for (Value operand : {andOp.getLhs(), andOp.getRhs()}) {
+      auto mask = getConstantInt(operand);
+      if (!mask)
+        continue;
+      APInt extracted = mask->lshr(lo).zextOrTrunc(width);
+      if (extracted.isZero()) {
+        rewriter.replaceOpWithNewOp<mlir::arith::ConstantOp>(
+            op, op.getType(),
+            IntegerAttr::get(op.getType(), APInt(width, 0)));
+        return success();
+      }
+      if (extracted.isAllOnes()) {
+        Value other = (operand == andOp.getLhs()) ? andOp.getRhs()
+                                                  : andOp.getLhs();
+        rewriter.replaceOpWithNewOp<SliceWidthOp>(
+            op, op.getType(), other, op.getLo(), op.getWidth());
+        return success();
+      }
+    }
+    return failure();
+  }
+};
+
+/// slice_width(or_bits(x, const), lo, w)
+///   → slice(x,lo,w)  when extracted const bits are all zero
+///   → all-ones        when extracted const bits are all ones
+struct SliceThroughOr : public OpRewritePattern<SliceWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SliceWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto orOp = op.getInput().getDefiningOp<OrBitsOp>();
+    if (!orOp)
+      return failure();
+    unsigned lo, width;
+    if (!getSliceConstants(op, lo, width))
+      return failure();
+
+    for (Value operand : {orOp.getLhs(), orOp.getRhs()}) {
+      auto mask = getConstantInt(operand);
+      if (!mask)
+        continue;
+      APInt extracted = mask->lshr(lo).zextOrTrunc(width);
+      if (extracted.isZero()) {
+        Value other = (operand == orOp.getLhs()) ? orOp.getRhs()
+                                                 : orOp.getLhs();
+        rewriter.replaceOpWithNewOp<SliceWidthOp>(
+            op, op.getType(), other, op.getLo(), op.getWidth());
+        return success();
+      }
+      if (extracted.isAllOnes()) {
+        rewriter.replaceOpWithNewOp<mlir::arith::ConstantOp>(
+            op, op.getType(),
+            IntegerAttr::get(op.getType(), APInt::getAllOnes(width)));
+        return success();
+      }
+    }
+    return failure();
+  }
+};
+
+/// slice_width(xor_bits(x, const), lo, w)
+///   → slice(x,lo,w)              when extracted const bits are all zero
+///   → not(slice(x,lo,w))         when extracted const bits are all ones
+struct SliceThroughXor : public OpRewritePattern<SliceWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SliceWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto xorOp = op.getInput().getDefiningOp<XorBitsOp>();
+    if (!xorOp)
+      return failure();
+    unsigned lo, width;
+    if (!getSliceConstants(op, lo, width))
+      return failure();
+
+    for (Value operand : {xorOp.getLhs(), xorOp.getRhs()}) {
+      auto mask = getConstantInt(operand);
+      if (!mask)
+        continue;
+      APInt extracted = mask->lshr(lo).zextOrTrunc(width);
+      if (extracted.isZero()) {
+        Value other = (operand == xorOp.getLhs()) ? xorOp.getRhs()
+                                                  : xorOp.getLhs();
+        rewriter.replaceOpWithNewOp<SliceWidthOp>(
+            op, op.getType(), other, op.getLo(), op.getWidth());
+        return success();
+      }
+      if (extracted.isAllOnes()) {
+        Value other = (operand == xorOp.getLhs()) ? xorOp.getRhs()
+                                                  : xorOp.getLhs();
+        auto inner = SliceWidthOp::create(rewriter, op.getLoc(), op.getType(),
+                                          other, op.getLo(), op.getWidth());
+        rewriter.replaceOpWithNewOp<NotBitsOp>(op, inner.getResult());
+        return success();
+      }
+    }
+    return failure();
+  }
+};
+
+/// slice_width(not_bits(x), lo, w) → not_bits(slice_width(x, lo, w))
+/// Pushes NOT inside the extract to enable further folding.
+struct SliceThroughNot : public OpRewritePattern<SliceWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SliceWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto notOp = op.getInput().getDefiningOp<NotBitsOp>();
+    if (!notOp)
+      return failure();
+    auto inner = SliceWidthOp::create(rewriter, op.getLoc(), op.getType(),
+                                      notOp.getInput(), op.getLo(),
+                                      op.getWidth());
+    rewriter.replaceOpWithNewOp<NotBitsOp>(op, inner.getResult());
+    return success();
+  }
+};
+
+/// slice_width(concat(hi, lo), idx, w)
+///   → slice_width(lo, idx, w)      when range is entirely in lo
+///   → slice_width(hi, idx-loW, w)  when range is entirely in hi
+struct SliceThroughConcat : public OpRewritePattern<SliceWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SliceWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto concatOp = op.getInput().getDefiningOp<ConcatOp>();
+    if (!concatOp)
+      return failure();
+    unsigned lo, width;
+    if (!getSliceConstants(op, lo, width))
+      return failure();
+    auto loTy = dyn_cast<IntegerType>(concatOp.getLo().getType());
+    if (!loTy)
+      return failure();
+    unsigned loWidth = loTy.getWidth();
+
+    // Entirely within the low operand.
+    if (lo + width <= loWidth) {
+      rewriter.replaceOpWithNewOp<SliceWidthOp>(
+          op, op.getType(), concatOp.getLo(), op.getLo(), op.getWidth());
+      return success();
+    }
+    // Entirely within the high operand.
+    if (lo >= loWidth) {
+      auto newLo = IntConstantOp::create(
+          rewriter, op.getLoc(),
+          getIntAttr(op.getContext(), APInt(64, lo - loWidth)));
+      rewriter.replaceOpWithNewOp<SliceWidthOp>(
+          op, op.getType(), concatOp.getHi(), newLo, op.getWidth());
+      return success();
+    }
+    return failure();
+  }
+};
+
+/// concat(slice_width(x, lo1, w1), slice_width(x, lo2, w2))
+///   → slice_width(x, lo2, w1+w2)
+/// when lo1 == lo2 + w2 (adjacent extracts from the same value, hi::lo).
+struct ConcatAdjacentSlices : public OpRewritePattern<ConcatOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(ConcatOp op,
+                                PatternRewriter &rewriter) const override {
+    auto hiSlice = op.getHi().getDefiningOp<SliceWidthOp>();
+    auto loSlice = op.getLo().getDefiningOp<SliceWidthOp>();
+    if (!hiSlice || !loSlice)
+      return failure();
+    // Must extract from the same input.
+    if (hiSlice.getInput() != loSlice.getInput())
+      return failure();
+    unsigned hiLo, hiW, loLo, loW;
+    if (!getSliceConstants(hiSlice, hiLo, hiW) ||
+        !getSliceConstants(loSlice, loLo, loW))
+      return failure();
+    // hi bits must be immediately above lo bits: hiLo == loLo + loW.
+    if (hiLo != loLo + loW)
+      return failure();
+    auto newW = IntConstantOp::create(
+        rewriter, op.getLoc(),
+        getIntAttr(op.getContext(), APInt(64, hiW + loW)));
+    rewriter.replaceOpWithNewOp<SliceWidthOp>(
+        op, op.getType(), loSlice.getInput(), loSlice.getLo(), newW);
+    return success();
+  }
+};
 } // namespace
 
 void SliceWidthOp::getCanonicalizationPatterns(RewritePatternSet &results,
                                                MLIRContext *context) {
-  results.add<SliceThroughSetSlice>(context);
+  results.add<SliceThroughSetSlice, SliceThroughAnd, SliceThroughOr,
+              SliceThroughXor, SliceThroughNot, SliceThroughConcat>(context);
+}
+
+void ConcatOp::getCanonicalizationPatterns(RewritePatternSet &results,
+                                           MLIRContext *context) {
+  results.add<ConcatAdjacentSlices>(context);
 }
 
 //===----------------------------------------------------------------------===//
@@ -592,8 +844,11 @@ OpFoldResult ConcatOp::fold(FoldAdaptor adaptor) {
   auto hi = dyn_cast_or_null<IntegerAttr>(adaptor.getHi());
   auto lo = dyn_cast_or_null<IntegerAttr>(adaptor.getLo());
   if (hi && lo) {
-    unsigned hiWidth = cast<IntegerType>(getHi().getType()).getWidth();
-    unsigned loWidth = cast<IntegerType>(getLo().getType()).getWidth();
+    auto hiTy = dyn_cast<IntegerType>(getHi().getType());
+    auto loTy = dyn_cast<IntegerType>(getLo().getType());
+    if (!hiTy || !loTy) return {};
+    unsigned hiWidth = hiTy.getWidth();
+    unsigned loWidth = loTy.getWidth();
     unsigned resultWidth = hiWidth + loWidth;
     APInt hiVal = hi.getValue().zextOrTrunc(resultWidth);
     APInt loVal = lo.getValue().zextOrTrunc(resultWidth);
@@ -610,7 +865,9 @@ OpFoldResult ConcatOp::fold(FoldAdaptor adaptor) {
 OpFoldResult CvtIntBitsOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned width = cast<IntegerType>(getType()).getWidth();
+    auto intTy = dyn_cast<IntegerType>(getType());
+    if (!intTy) return {};
+    unsigned width = intTy.getWidth();
     return getBitsAttr(getContext(), width, input.getValue());
   }
   return {};
@@ -619,7 +876,9 @@ OpFoldResult CvtIntBitsOp::fold(FoldAdaptor adaptor) {
 OpFoldResult CvtBitsUIntOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
+    auto srcTy = dyn_cast<IntegerType>(getInput().getType());
+    if (!srcTy) return {};
+    unsigned srcWidth = srcTy.getWidth();
     APInt val = input.getValue().zextOrTrunc(srcWidth);
     // Zero-extend to 64 bits for the integer result.
     return getIntAttr(getContext(), val.zext(std::max(srcWidth, 64u)));
@@ -630,7 +889,9 @@ OpFoldResult CvtBitsUIntOp::fold(FoldAdaptor adaptor) {
 OpFoldResult CvtBitsSIntOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
+    auto srcTy = dyn_cast<IntegerType>(getInput().getType());
+    if (!srcTy) return {};
+    unsigned srcWidth = srcTy.getWidth();
     APInt val = input.getValue().zextOrTrunc(srcWidth);
     // Sign-extend to 64 bits for the integer result.
     return getIntAttr(getContext(), val.sext(std::max(srcWidth, 64u)));
@@ -645,7 +906,9 @@ OpFoldResult CvtBitsSIntOp::fold(FoldAdaptor adaptor) {
 OpFoldResult ZeroExtendOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned dstWidth = cast<IntegerType>(getType()).getWidth();
+    auto dstTy = dyn_cast<IntegerType>(getType());
+    if (!dstTy) return {};
+    unsigned dstWidth = dstTy.getWidth();
     return getBitsAttr(getContext(), dstWidth,
                        input.getValue().zextOrTrunc(dstWidth));
   }
@@ -655,8 +918,11 @@ OpFoldResult ZeroExtendOp::fold(FoldAdaptor adaptor) {
 OpFoldResult SignExtendOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   if (input) {
-    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
-    unsigned dstWidth = cast<IntegerType>(getType()).getWidth();
+    auto srcTy = dyn_cast<IntegerType>(getInput().getType());
+    auto dstTy = dyn_cast<IntegerType>(getType());
+    if (!srcTy || !dstTy) return {};
+    unsigned srcWidth = srcTy.getWidth();
+    unsigned dstWidth = dstTy.getWidth();
     APInt val = input.getValue().zextOrTrunc(srcWidth);
     return getBitsAttr(getContext(), dstWidth, val.sext(dstWidth));
   }
@@ -671,8 +937,11 @@ OpFoldResult ReplicateOp::fold(FoldAdaptor adaptor) {
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto count = dyn_cast_or_null<IntegerAttr>(adaptor.getCount());
   if (input && count) {
-    unsigned srcWidth = cast<IntegerType>(getInput().getType()).getWidth();
-    unsigned dstWidth = cast<IntegerType>(getType()).getWidth();
+    auto srcTy = dyn_cast<IntegerType>(getInput().getType());
+    auto dstTy = dyn_cast<IntegerType>(getType());
+    if (!srcTy || !dstTy) return {};
+    unsigned srcWidth = srcTy.getWidth();
+    unsigned dstWidth = dstTy.getWidth();
     if (srcWidth == 0)
       return getBitsAttr(getContext(), dstWidth, APInt(dstWidth, 0));
     APInt src = input.getValue().zextOrTrunc(srcWidth);
@@ -690,7 +959,9 @@ OpFoldResult ReplicateOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 OpFoldResult LSLOp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -707,7 +978,9 @@ OpFoldResult LSLOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult LSROp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -725,7 +998,9 @@ OpFoldResult LSROp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult ASROp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -741,7 +1016,9 @@ OpFoldResult ASROp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult ROROp::fold(FoldAdaptor adaptor) {
-  unsigned width = cast<IntegerType>(getType()).getWidth();
+  auto intTy = dyn_cast<IntegerType>(getType());
+  if (!intTy) return {};
+  unsigned width = intTy.getWidth();
   auto input = dyn_cast_or_null<IntegerAttr>(adaptor.getInput());
   auto shift = dyn_cast_or_null<IntegerAttr>(adaptor.getShift());
   if (shift && shift.getValue().isZero())
@@ -1470,5 +1747,39 @@ DeletionKind WriteLocalOp::removeBlockingUses(
     const SmallPtrSetImpl<OpOperand *> &blockingUses, OpBuilder &builder,
     Value reachingDefinition, const DataLayout &dataLayout) {
   return DeletionKind::Delete;
+}
+
+//===----------------------------------------------------------------------===//
+// GlobalOp
+//===----------------------------------------------------------------------===//
+
+// asl.global "name" : type { ... }
+// asl.global "name" : type
+void GlobalOp::print(OpAsmPrinter &p) {
+  p << " ";
+  p.printSymbolName(getSymName());
+  p.printOptionalAttrDict((*this)->getAttrs(), {"sym_name", "type"});
+  p << " : " << getType();
+  if (!getInitializer().empty()) {
+    p << " ";
+    p.printRegion(getInitializer(), /*printEntryBlockArgs=*/false);
+  }
+}
+
+ParseResult GlobalOp::parse(OpAsmParser &parser, OperationState &result) {
+  StringAttr nameAttr;
+  if (parser.parseSymbolName(nameAttr, "sym_name", result.attributes) ||
+      parser.parseOptionalAttrDict(result.attributes))
+    return failure();
+
+  Type type;
+  if (parser.parseColonType(type))
+    return failure();
+  result.addAttribute("type", TypeAttr::get(type));
+
+  // Optional initializer region.
+  Region *region = result.addRegion();
+  parser.parseOptionalRegion(*region);
+  return success();
 }
 

@@ -6,6 +6,7 @@
 
 #include "IRGenInternals.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Transforms/RegionUtils.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -15,6 +16,7 @@ using namespace aslkit::ast;
 using namespace mlir;
 
 LogicalResult Context::registerTypes(const ast::AST &ast) {
+  // First pass: register all type declarations and function signatures.
   for (const auto &decl : ast) {
     if (const auto *td = std::get_if<TypeDecl>(&decl.desc)) {
       typeDeclTable[td->name] = td;
@@ -26,7 +28,21 @@ LogicalResult Context::registerTypes(const ast::AST &ast) {
     }
     if (const auto *func = std::get_if<Func>(&decl.desc))
       funcTable[func->name] = func;
+  }
+  // Second pass: eagerly resolve all named types into typeTable so that
+  // bare inline types from aslref can be deduplicated against them.
+  for (const auto &[name, td] : typeDeclTable) {
+    if (!typeTable.count(name)) {
+      auto fakeTy = ast::Ty{{}, {}, ast::TNamed{std::string(name)}};
+      convertType(fakeTy);
+    }
+  }
+  // Third pass: register globals and emit asl.global declarations.
+  for (const auto &decl : ast) {
     if (const auto *gs = std::get_if<GlobalStorage>(&decl.desc)) {
+      if (gs->keyword == GlobalDeclKeyword::Let && gs->initialValue)
+        constGlobals[gs->name] = &**gs->initialValue;
+      Type ty;
       if (gs->ty) {
         // Inline collections on globals: synthesize a uniquely-named
         // record type to avoid bare TCollection errors.
@@ -38,12 +54,36 @@ LogicalResult Context::registerTypes(const ast::AST &ast) {
             auto recTy = asl::RecordType::get(mlirCtx, typeName, *fields);
             typeTable[typeName] = recTy;
             globalTypes[gs->name] = recTy;
+            ty = recTy;
           }
-          continue;
+        } else {
+          ty = convertType(**gs->ty);
+          if (ty)
+            globalTypes[gs->name] = ty;
         }
-        auto ty = convertType(**gs->ty);
-        if (ty)
-          globalTypes[gs->name] = ty;
+      }
+      // Emit asl.global declaration.
+      if (ty) {
+        auto savedIP = builder.saveInsertionPoint();
+        builder.setInsertionPointToStart(module.getBody());
+        auto globalOp = asl::GlobalOp::create(builder, unknownLoc, gs->name, ty);
+        globalOp.setVisibility(SymbolTable::Visibility::Private);
+        if (gs->initialValue) {
+          auto &region = globalOp.getInitializer();
+          auto *block = new Block();
+          region.push_back(block);
+          builder.setInsertionPointToStart(block);
+          auto val = convertExpr(**gs->initialValue);
+          if (val) {
+            val = coerceBits(val, ty, unknownLoc);
+            asl::GlobalYieldOp::create(builder, unknownLoc, val);
+          } else {
+            block->erase();
+            builder.restoreInsertionPoint(savedIP);
+            return failure();
+          }
+        }
+        builder.restoreInsertionPoint(savedIP);
       }
     }
   }
@@ -169,13 +209,25 @@ LogicalResult Context::convertFunc(const Func &func, Location loc,
   // Erase unreachable blocks (e.g. merge blocks after all branches return).
   {
     IRRewriter rewriter(mlirCtx);
-    eraseUnreachableBlocks(rewriter, funcOp.getBody());
+    (void)eraseUnreachableBlocks(rewriter, funcOp.getBody());
   }
 
-  // Add implicit void return for procedures.
+  // Add implicit return for unterminated blocks (procedures or noreturn paths).
   auto &lastBlock = funcOp.getBody().back();
-  if (lastBlock.empty() || !lastBlock.back().hasTrait<OpTrait::IsTerminator>())
-    func::ReturnOp::create(builder, loc, ValueRange{});
+  if (lastBlock.empty() || !lastBlock.back().hasTrait<OpTrait::IsTerminator>()) {
+    builder.setInsertionPointToEnd(&lastBlock);
+    auto retTypes = funcOp.getResultTypes();
+    if (retTypes.empty()) {
+      func::ReturnOp::create(builder, loc, ValueRange{});
+    } else {
+      // Unreachable path (e.g. after noreturn call) — return poison values.
+      SmallVector<Value> poisonVals;
+      for (auto ty : retTypes)
+        poisonVals.push_back(
+            mlir::ub::PoisonOp::create(builder, loc, ty).getResult());
+      func::ReturnOp::create(builder, loc, poisonVals);
+    }
+  }
 
   currentParams = std::move(savedParams);
   dynParamValues = std::move(savedDynParams);

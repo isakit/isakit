@@ -85,7 +85,6 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
       s = s.drop_front().drop_back();
     unsigned width = s.size();
     APInt val(width, s, 2);
-    auto ty = IntegerType::get(mlirCtx, width);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, width), val);
     return arith::ConstantOp::create(builder, loc, attr).getResult();
   }
@@ -121,6 +120,19 @@ Value Context::convertLiteral(const Literal &lit, Location loc) {
   }
 
   return {};
+}
+
+Value Context::coerceBits(Value val, Type targetTy, Location loc) {
+  Type valTy = val.getType();
+  if (valTy == targetTy)
+    return val;
+  // DynBits -> static IntegerType: narrow with BitsFromDynOp.
+  if (mlir::isa<asl::DynBitsType>(valTy) && mlir::isa<IntegerType>(targetTy))
+    return asl::BitsFromDynOp::create(builder, loc, targetTy, val).getResult();
+  // Static IntegerType -> DynBits: widen with BitsToDynOp.
+  if (mlir::isa<IntegerType>(valTy) && mlir::isa<asl::DynBitsType>(targetTy))
+    return asl::BitsToDynOp::create(builder, loc, targetTy, val).getResult();
+  return val;
 }
 
 /// Helper to create a binary op and return its single result.
@@ -330,6 +342,8 @@ Value Context::convertPattern(const Expr &scrutinee,
     if (!lhs)
       return {};
     StringRef s = mask->mask;
+    if (s.starts_with("'") && s.ends_with("'"))
+      s = s.drop_front().drop_back();
     unsigned width = s.size();
     APInt maskBits(width, 0);
     APInt valBits(width, 0);
@@ -348,10 +362,18 @@ Value Context::convertPattern(const Expr &scrutinee,
         builder, loc, IntegerAttr::get(intTy, maskBits));
     auto valConst = arith::ConstantOp::create(
         builder, loc, IntegerAttr::get(intTy, valBits));
+    Value maskVal = maskConst.getResult();
+    Value valVal = valConst.getResult();
+    // Coerce constants to dynamic bitvector if the scrutinee is dynamic.
+    if (mlir::isa<asl::DynBitsType>(lhs.getType())) {
+      auto dynTy = asl::DynBitsType::get(mlirCtx);
+      maskVal = asl::BitsToDynOp::create(builder, loc, dynTy, maskVal).getResult();
+      valVal = asl::BitsToDynOp::create(builder, loc, dynTy, valVal).getResult();
+    }
     auto masked =
-        asl::AndBitsOp::create(builder, loc, lhs, maskConst.getResult());
+        asl::AndBitsOp::create(builder, loc, lhs, maskVal);
     return asl::EqBitsOp::create(builder, loc, masked.getResult(),
-                                 valConst.getResult())
+                                 valVal)
         .getResult();
   }
 
@@ -501,7 +523,6 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
   if (name == "Zeros") {
     auto N = getParam(0);
     if (!N) return {};
-    auto ty = IntegerType::get(mlirCtx, *N);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, *N),
                                  APInt(*N, 0));
     return arith::ConstantOp::create(builder, loc, attr).getResult();
@@ -511,7 +532,6 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
   if (name == "Ones") {
     auto N = getParam(0);
     if (!N) return {};
-    auto ty = IntegerType::get(mlirCtx, *N);
     auto attr = IntegerAttr::get(IntegerType::get(mlirCtx, *N),
                                  APInt::getAllOnes(*N));
     return arith::ConstantOp::create(builder, loc, attr).getResult();
@@ -549,13 +569,17 @@ Value Context::tryConvertStdlibCall(const Call &call, Location loc) {
     return makeIntConst(*N);
   }
 
-  // ZeroExtend{N,M}(x) → zero_extend
+  // ZeroExtend{N,M}(x) → zero_extend or truncate
   if (name == "ZeroExtend") {
     auto N = getParam(0);
     if (!N) return {};
     Value x = getArg(0);
     if (!x) return {};
     auto resTy = IntegerType::get(mlirCtx, *N);
+    // If input is wider than output, truncate instead.
+    if (auto inTy = mlir::dyn_cast<IntegerType>(x.getType()))
+      if (inTy.getWidth() > *N)
+        return asl::TruncateOp::create(builder, loc, resTy, x).getResult();
     return asl::ZeroExtendOp::create(builder, loc, resTy, x).getResult();
   }
 
@@ -851,6 +875,15 @@ Value Context::convertCall(const Call &call, Location loc) {
   // Use the mangled name for parameterized calls, original name otherwise.
   StringRef calleeName =
       call.params.empty() ? StringRef(call.name) : StringRef(mangledName);
+
+  // Coerce arguments to match the callee's parameter types (e.g. static
+  // bitvector to !asl.bits.dyn).
+  if (auto calleeFn = module.lookupSymbol<func::FuncOp>(calleeName)) {
+    auto paramTypes = calleeFn.getArgumentTypes();
+    for (size_t i = 0; i < args.size() && i < paramTypes.size(); i++)
+      args[i] = coerceBits(args[i], paramTypes[i], loc);
+  }
+
   auto callOp =
       func::CallOp::create(builder, loc, calleeName, resultTypes, args);
 
@@ -894,16 +927,19 @@ Type Context::convertExprType(const Expr &expr) {
     return {};
   }
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
+    if (currentParams.count(var->name))
+      return asl::IntType::get(mlirCtx);
+    if (dynParamValues.count(var->name))
+      return asl::IntType::get(mlirCtx);
     auto val = valueSymbols.lookup(var->name);
     if (val) {
       if (auto refTy = mlir::dyn_cast<asl::RefType>(val.getType()))
         return refTy.getElementType();
       return val.getType();
     }
-    if (currentParams.count(var->name))
-      return asl::IntType::get(mlirCtx);
-    if (dynParamValues.count(var->name))
-      return asl::IntType::get(mlirCtx);
+    auto constIt = constGlobals.find(var->name);
+    if (constIt != constGlobals.end())
+      return convertExprType(*constIt->second);
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
       return it->second;
@@ -982,12 +1018,43 @@ Type Context::convertExprType(const Expr &expr) {
   if (const auto *slice = std::get_if<ESlice>(&expr.desc)) {
     if (slice->slices.size() == 1) {
       const auto &s = slice->slices[0];
-      unsigned w = getSliceStaticWidth(s, *this);
-      if (w > 0)
-        return IntegerType::get(mlirCtx, w);
+      if (const auto *range = std::get_if<SliceRange>(&s)) {
+        auto hi = evalConstUInt(*range->hi, currentParams);
+        auto lo = evalConstUInt(*range->lo, currentParams);
+        if (hi && lo)
+          return IntegerType::get(mlirCtx, *hi - *lo + 1);
+      } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+        auto w = evalConstUInt(*len->length, currentParams);
+        if (w)
+          return IntegerType::get(mlirCtx, *w);
+      } else if (std::holds_alternative<SliceSingle>(s)) {
+        return IntegerType::get(mlirCtx, 1);
+      }
       return asl::DynBitsType::get(mlirCtx);
     }
-    return asl::DynBitsType::get(mlirCtx);
+    // Multi-slice: sum up all widths.
+    unsigned totalWidth = 0;
+    for (const auto &s : slice->slices) {
+      if (const auto *range = std::get_if<SliceRange>(&s)) {
+        auto hi = evalConstUInt(*range->hi, currentParams);
+        auto lo = evalConstUInt(*range->lo, currentParams);
+        if (hi && lo)
+          totalWidth += *hi - *lo + 1;
+        else
+          return asl::DynBitsType::get(mlirCtx);
+      } else if (const auto *len = std::get_if<SliceLength>(&s)) {
+        auto w = evalConstUInt(*len->length, currentParams);
+        if (w)
+          totalWidth += *w;
+        else
+          return asl::DynBitsType::get(mlirCtx);
+      } else if (std::holds_alternative<SliceSingle>(s)) {
+        totalWidth += 1;
+      } else {
+        return asl::DynBitsType::get(mlirCtx);
+      }
+    }
+    return IntegerType::get(mlirCtx, totalWidth);
   }
   return {};
 }
@@ -1056,15 +1123,8 @@ Value Context::convertExpr(const Expr &expr) {
     return convertLiteral(lit->value, loc);
 
   if (const auto *var = std::get_if<EVar>(&expr.desc)) {
-    auto val = valueSymbols.lookup(var->name);
-    if (val) {
-      if (auto refTy = mlir::dyn_cast<asl::RefType>(val.getType()))
-        return asl::ReadLocalOp::create(builder, loc, refTy.getElementType(),
-                                        val)
-            .getResult();
-      return val;
-    }
-    // Check if it's a type parameter (e.g. N in a monomorphized function).
+    // Check type parameters first — they must shadow any outer-scope
+    // variables with the same name during lazy compilation.
     auto paramIt = currentParams.find(var->name);
     if (paramIt != currentParams.end()) {
       APInt apVal = paramIt->second;
@@ -1075,10 +1135,22 @@ Value Context::convertExpr(const Expr &expr) {
       auto attr = IntegerAttr::get(intTy, apVal);
       return asl::IntConstantOp::create(builder, loc, attr).getResult();
     }
-    // Check if it's a runtime type parameter (dynamic-width function).
+    // Check runtime type parameters (dynamic-width function).
     auto dynIt = dynParamValues.find(var->name);
     if (dynIt != dynParamValues.end())
       return dynIt->second;
+    auto val = valueSymbols.lookup(var->name);
+    if (val) {
+      if (auto refTy = mlir::dyn_cast<asl::RefType>(val.getType()))
+        return asl::ReadLocalOp::create(builder, loc, refTy.getElementType(),
+                                        val)
+            .getResult();
+      return val;
+    }
+    // Check if it's a constant global (let).
+    auto constIt = constGlobals.find(var->name);
+    if (constIt != constGlobals.end())
+      return convertExpr(*constIt->second);
     // Check if it's a global variable.
     auto it = globalTypes.find(var->name);
     if (it != globalTypes.end())
@@ -1194,12 +1266,14 @@ Value Context::convertExpr(const Expr &expr) {
     auto thenVal = convertExpr(*condE->thenE);
     if (!thenVal)
       return {};
+    thenVal = coerceBits(thenVal, resTy, loc);
     scf::YieldOp::create(builder, loc, ValueRange{thenVal});
 
     builder.setInsertionPointToStart(&ifOp.getElseRegion().front());
     auto elseVal = convertExpr(*condE->elseE);
     if (!elseVal)
       return {};
+    elseVal = coerceBits(elseVal, resTy, loc);
     scf::YieldOp::create(builder, loc, ValueRange{elseVal});
 
     builder.setInsertionPointAfter(ifOp);
@@ -1453,6 +1527,21 @@ Value Context::convertExpr(const Expr &expr) {
     }
     auto resultTy = tupTy.getTypes()[item->index];
     return asl::TupleGetOp::create(builder, loc, resultTy, tup, item->index)
+        .getResult();
+  }
+
+  if (const auto *arr = std::get_if<EArray>(&expr.desc)) {
+    auto length = convertExpr(*arr->length);
+    auto value = convertExpr(*arr->value);
+    if (!length || !value)
+      return {};
+    auto lenVal = evalConstUInt(*arr->length, currentParams);
+    if (!lenVal) {
+      emitError(loc) << "non-constant array length";
+      return {};
+    }
+    auto arrTy = asl::ArrayType::get(mlirCtx, *lenVal, value.getType());
+    return asl::ArrayCreateOp::create(builder, loc, arrTy, length, value)
         .getResult();
   }
 

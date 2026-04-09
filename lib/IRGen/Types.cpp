@@ -11,6 +11,25 @@ using namespace aslkit;
 using namespace aslkit::ast;
 using namespace mlir;
 
+/// Check if two field lists have the same fields regardless of order.
+static bool fieldsMatchUnordered(ArrayRef<asl::FieldInfo> a,
+                                 ArrayRef<asl::FieldInfo> b) {
+  if (a.size() != b.size())
+    return false;
+  for (const auto &fi : a) {
+    bool found = false;
+    for (const auto &ei : b) {
+      if (ei.name == fi.name && ei.type == fi.type) {
+        found = true;
+        break;
+      }
+    }
+    if (!found)
+      return false;
+  }
+  return true;
+}
+
 
 std::optional<SmallVector<asl::FieldInfo>>
 Context::convertFields(const std::vector<Field> &fields,
@@ -120,9 +139,10 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     if (!fields)
       return {};
     // Check if a named record with the same fields already exists.
+    // aslref may reorder fields when inlining, so compare as sets.
     for (const auto &[name, type] : typeTable) {
       if (auto recTy = mlir::dyn_cast<asl::RecordType>(type))
-        if (recTy.getFields() == llvm::ArrayRef(*fields))
+        if (fieldsMatchUnordered(recTy.getFields(), *fields))
           return recTy;
     }
     std::string name = "__record_" + std::to_string(anonTypeCounter++);
@@ -135,7 +155,7 @@ Type Context::convertType(const Ty &ty, const ParamBindings &params) {
     // Check if a named exception with the same fields already exists.
     for (const auto &[name, type] : typeTable) {
       if (auto excTy = mlir::dyn_cast<asl::ExceptionType>(type))
-        if (excTy.getFields() == llvm::ArrayRef(*fields))
+        if (fieldsMatchUnordered(excTy.getFields(), *fields))
           return excTy;
     }
     std::string name = "__exception_" + std::to_string(anonTypeCounter++);

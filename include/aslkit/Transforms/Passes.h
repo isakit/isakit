@@ -29,6 +29,15 @@ std::unique_ptr<mlir::Pass> createUpliftWhileToForPass();
 /// Create a pass that fully unrolls all scf.for loops with constant bounds.
 std::unique_ptr<mlir::Pass> createUnrollLoopsPass();
 
+/// Create a pass that splits record-typed globals into per-field scalar
+/// globals. Analogous to LLVM's SRA of globals in GlobalOpt.
+std::unique_ptr<mlir::Pass> createGlobalSRAPass();
+
+/// Create a pass that promotes never-written globals to constants. If a
+/// global has an initial value and no write_global ops target it in the
+/// module, all read_global ops are replaced with the initial value.
+std::unique_ptr<mlir::Pass> createGlobalConstPropPass();
+
 } // namespace aslkit
 
 #endif // ASLKIT_TRANSFORMS_PASSES_H

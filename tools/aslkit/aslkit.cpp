@@ -302,22 +302,65 @@ int main(int argc, char **argv) {
     }
 
     if (optimize) {
-      mlir::PassManager pm(&mlirCtx);
-      configurePM(pm);
-      pm.addPass(mlir::createLiftControlFlowToSCFPass());
-      pm.addPass(mlir::createCanonicalizerPass());
-      pm.addPass(mlir::createCSEPass());
-      pm.addPass(mlir::createSCCPPass());
-      pm.addPass(mlir::createLoopInvariantCodeMotionPass());
-      pm.addPass(mlir::createInlinerPass());
-      pm.addPass(mlir::createCanonicalizerPass());
-      pm.addPass(mlir::createCSEPass());
-      pm.addPass(mlir::createSCCPPass());
-      if (gcFunctions)
+      constexpr unsigned inlineOpThreshold = 50;
+      constexpr unsigned maxInlineIterations = 5;
+
+      // Initial simplification pass.
+      {
+        mlir::PassManager pm(&mlirCtx);
+        configurePM(pm);
+        pm.addPass(aslkit::createGlobalSRAPass());
+        pm.addPass(aslkit::createGlobalConstPropPass());
+        pm.addPass(mlir::createLiftControlFlowToSCFPass());
+        pm.addPass(mlir::createCanonicalizerPass());
+        pm.addPass(mlir::createCSEPass());
+        pm.addPass(mlir::createSCCPPass());
+        pm.addPass(mlir::createLoopInvariantCodeMotionPass());
+        if (mlir::failed(pm.run(module))) {
+          errs() << "error: optimization failed\n";
+          return 1;
+        }
+      }
+
+      // Iteratively inline small functions and simplify until fixpoint.
+      for (unsigned iter = 0; iter < maxInlineIterations; ++iter) {
+        // Re-evaluate function sizes and mark no_inline.
+        bool anyChanged = false;
+        module.walk([&](mlir::func::FuncOp fn) {
+          if (fn.isDeclaration()) return;
+          unsigned count = 0;
+          fn.walk([&](mlir::Operation *) { ++count; });
+          bool tooLarge = count > inlineOpThreshold;
+          if (fn.getNoInline() != tooLarge)
+            anyChanged = true;
+          fn.setNoInline(tooLarge);
+        });
+        if (!anyChanged && iter > 0)
+          break;
+
+        mlir::PassManager pm(&mlirCtx);
+        configurePM(pm);
+        pm.addPass(mlir::createInlinerPass());
+        pm.addPass(aslkit::createGlobalSRAPass());
+        pm.addPass(aslkit::createGlobalConstPropPass());
+        pm.addPass(mlir::createCanonicalizerPass());
+        pm.addPass(mlir::createCSEPass());
+        pm.addPass(mlir::createSCCPPass());
         pm.addPass(mlir::createSymbolDCEPass());
-      if (mlir::failed(pm.run(module))) {
-        errs() << "error: optimization failed\n";
-        return 1;
+        if (mlir::failed(pm.run(module))) {
+          errs() << "error: optimization failed\n";
+          return 1;
+        }
+      }
+
+      if (gcFunctions) {
+        mlir::PassManager pm(&mlirCtx);
+        configurePM(pm);
+        pm.addPass(mlir::createSymbolDCEPass());
+        if (mlir::failed(pm.run(module))) {
+          errs() << "error: symbol DCE failed\n";
+          return 1;
+        }
       }
     }
 
@@ -337,7 +380,8 @@ int main(int argc, char **argv) {
           break;
 
         mlir::PassManager pm(&mlirCtx);
-        pm.addPass(aslkit::createFullyInlinePass());
+        configurePM(pm);
+        pm.addPass(mlir::createInlinerPass());
         pm.addPass(mlir::createCanonicalizerPass());
         pm.addPass(mlir::createCSEPass());
         pm.addPass(mlir::createSCCPPass());
@@ -348,18 +392,17 @@ int main(int argc, char **argv) {
         }
       }
 
-      // Uplift while loops to for loops, recognize idioms, then unroll.
+      // Uplift while loops to for loops and run LICM.
       {
         mlir::PassManager pm(&mlirCtx);
+        configurePM(pm);
         pm.addPass(aslkit::createUpliftWhileToForPass());
         pm.addPass(mlir::createLoopInvariantCodeMotionPass());
-        pm.addPass(mlir::createCanonicalizerPass());
-        pm.addPass(aslkit::createUnrollLoopsPass());
         pm.addPass(mlir::createCanonicalizerPass());
         pm.addPass(mlir::createCSEPass());
         pm.addPass(mlir::createSCCPPass());
         if (mlir::failed(pm.run(module))) {
-          errs() << "error: loop unrolling failed\n";
+          errs() << "error: loop optimization failed\n";
           return 1;
         }
       }

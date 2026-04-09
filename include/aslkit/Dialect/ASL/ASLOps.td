@@ -130,6 +130,7 @@ def ASL_EnumConstantOp : ASLOp<"enum_constant", [Pure, ConstantLike]> {
   let arguments = (ins StrAttr:$value);
   let results = (outs ASL_AnyEnum:$result);
   let assemblyFormat = "$value attr-dict `:` type($result)";
+  let hasFolder = 1;
 }
 
 //===----------------------------------------------------------------------===//
@@ -309,6 +310,7 @@ def ASL_ConcatOp : ASLOp<"concat", [Pure]> {
     "$hi `,` $lo attr-dict `:` type($hi) `,` type($lo) `->` type($result)";
   let hasVerifier = 1;
   let hasFolder = 1;
+  let hasCanonicalizer = 1;
 }
 
 def ASL_ReplicateOp : ASLOp<"replicate", [Pure]> {
@@ -576,8 +578,16 @@ def ASL_ToStringOp : ASLOp<"to_string", [Pure]> {
 }
 
 //===----------------------------------------------------------------------===//
-// Array operations (4 ops)
+// Array operations (5 ops)
 //===----------------------------------------------------------------------===//
+
+def ASL_ArrayCreateOp : ASLOp<"array_create", [Pure]> {
+  let summary = "Create an array with all elements set to a value";
+  let arguments = (ins ASL_IntType:$length, AnyType:$value);
+  let results = (outs ASL_AnyArray:$result);
+  let assemblyFormat =
+    "$length `,` $value attr-dict `:` type($value) `->` type($result)";
+}
 
 def ASL_ArrayGetOp : ASLOp<"array_get", [Pure]> {
   let summary = "Read array element by integer index";
@@ -722,16 +732,46 @@ def ASL_WriteMemOp : ASLOp<"write_mem", [MemoryEffects<[MemWrite]>]> {
   }];
 }
 
+def ASL_GlobalOp : ASLOp<"global", [Symbol, IsolatedFromAbove]> {
+  let summary = "Declare a global variable";
+  let description = [{
+    Declares a global variable with a name, type, and optional initializer
+    region. The region, if present, contains ops that compute the initial
+    value and terminate with `asl.yield`. If the region is absent, the
+    initial value is UNKNOWN (arbitrary).
+
+    ```mlir
+    asl.global "x" : i32 {
+      %c = arith.constant 42 : i32
+      asl.yield %c : i32
+    }
+    asl.global "y" : i64   // no initializer, value is UNKNOWN
+    ```
+  }];
+  let arguments = (ins
+    SymbolNameAttr:$sym_name,
+    TypeAttr:$type
+  );
+  let regions = (region MaxSizedRegion<1>:$initializer);
+  let hasCustomAssemblyFormat = 1;
+}
+
+def ASL_GlobalYieldOp : ASLOp<"global.yield", [Pure, ReturnLike, Terminator]> {
+  let summary = "Yield a value from a global initializer region";
+  let arguments = (ins AnyType:$value);
+  let assemblyFormat = "$value attr-dict `:` type($value)";
+}
+
 def ASL_ReadGlobalOp : ASLOp<"read_global", [MemoryEffects<[MemRead]>]> {
   let summary = "Read a global variable";
-  let arguments = (ins StrAttr:$global_name);
+  let arguments = (ins FlatSymbolRefAttr:$global_name);
   let results = (outs AnyType:$result);
   let assemblyFormat = "$global_name attr-dict `:` type($result)";
 }
 
 def ASL_WriteGlobalOp : ASLOp<"write_global", [MemoryEffects<[MemWrite]>]> {
   let summary = "Write a global variable";
-  let arguments = (ins StrAttr:$global_name, AnyType:$value);
+  let arguments = (ins FlatSymbolRefAttr:$global_name, AnyType:$value);
   let assemblyFormat = "$global_name `,` $value attr-dict `:` type($value)";
 }
 
