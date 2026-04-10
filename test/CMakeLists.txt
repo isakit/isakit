@@ -9,7 +9,7 @@ add_custom_target(check
     ${CMAKE_CURRENT_BINARY_DIR}
     -v
     --path ${CMAKE_CURRENT_BINARY_DIR}/Output
-  DEPENDS aslc sl-opt sl-translate
+  DEPENDS sl-opt
   COMMENT "Running SLKit tests"
 )
 

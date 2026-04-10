@@ -150,21 +150,25 @@ void TryOp::getSuccessorRegions(RegionBranchPoint point,
     return;
   }
 
-  // Determine which region the terminator is in.
   auto terminator = point.getTerminatorPredecessorOrNull();
-  if (terminator) {
-    Region *sourceRegion = terminator->getParentRegion();
-    if (sourceRegion == &getBody()) {
-      // From body: can yield to parent or throw to any handler.
-      regions.push_back(RegionSuccessor::parent());
-      for (Region &handler : getHandlers())
-        regions.push_back(RegionSuccessor(&handler));
-      return;
-    }
+  if (terminator && isa<ThrowOp>(terminator.getOperation())) {
+    // A throw branches to catch/otherwise handlers.
+    for (Region &handler : getHandlers())
+      regions.push_back(RegionSuccessor(&handler));
+    return;
   }
 
-  // From any handler: yield to parent.
+  // A yield (from body or any handler) branches to parent.
   regions.push_back(RegionSuccessor::parent());
+}
+
+ValueRange TryOp::getSuccessorInputs(RegionSuccessor successor) {
+  if (successor.isParent())
+    return getResults();
+  Region *region = successor.getSuccessor();
+  if (!region->empty())
+    return region->front().getArguments();
+  return {};
 }
 
 #define GET_OP_CLASSES

@@ -33,7 +33,8 @@ def ThrowOp : ECFOp<"throw", [
 }
 
 def TryOp : ECFOp<"try", [
-    DeclareOpInterfaceMethods<RegionBranchOpInterface>,
+    DeclareOpInterfaceMethods<RegionBranchOpInterface,
+                              ["getSuccessorInputs"]>,
     RecursiveMemoryEffects
 ]> {
   let summary = "Try-catch-otherwise exception handling construct";
