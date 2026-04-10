@@ -1,0 +1,6 @@
+set(LLVM_TARGET_DEFINITIONS ECF.td)
+mlir_tablegen(ECF.h.inc -gen-op-decls)
+mlir_tablegen(ECF.cpp.inc -gen-op-defs)
+mlir_tablegen(ECFDialect.h.inc -gen-dialect-decls -dialect=ecf)
+mlir_tablegen(ECFDialect.cpp.inc -gen-dialect-defs -dialect=ecf)
+add_public_tablegen_target(MLIRECFIncGen)
