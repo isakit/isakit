@@ -9,8 +9,8 @@ add_custom_target(check
     ${CMAKE_CURRENT_BINARY_DIR}
     -v
     --path ${CMAKE_CURRENT_BINARY_DIR}/Output
-  DEPENDS aslkit asl-opt asl-translate
-  COMMENT "Running ASLKit tests"
+  DEPENDS aslc sl-opt sl-translate
+  COMMENT "Running SLKit tests"
 )
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Output)

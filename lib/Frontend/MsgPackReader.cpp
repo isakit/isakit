@@ -1,10 +1,10 @@
-#include "aslkit/Frontend/MsgPackReader.h"
+#include "slkit/Frontend/MsgPackReader.h"
 #include "llvm/BinaryFormat/MsgPackReader.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FormatVariadic.h"
 
-using namespace aslkit;
-using namespace aslkit::ast;
+using namespace slkit;
+using namespace slkit::ast;
 using namespace llvm;
 
 // ---------------------------------------------------------------------------
@@ -1565,14 +1565,14 @@ private:
 // Public API
 // ---------------------------------------------------------------------------
 
-Expected<ast::AST> aslkit::readMsgPackAST(StringRef filename) {
+Expected<ast::AST> slkit::readMsgPackAST(StringRef filename) {
   auto bufOrErr = MemoryBuffer::getFile(filename);
   if (!bufOrErr)
     return errorCodeToError(bufOrErr.getError());
   return readMsgPackAST((*bufOrErr)->getMemBufferRef());
 }
 
-Expected<ast::AST> aslkit::readMsgPackAST(MemoryBufferRef buffer) {
+Expected<ast::AST> slkit::readMsgPackAST(MemoryBufferRef buffer) {
   ASTReader reader(buffer.getBuffer());
   return reader.readAST();
 }

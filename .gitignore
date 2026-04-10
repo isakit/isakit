@@ -12,6 +12,7 @@ isa/features
 build*
 lean
 llvm
+circt
 truffle
 
 todo.txt

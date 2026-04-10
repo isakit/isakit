@@ -2,7 +2,7 @@ add_llvm_library(ASLFrontend
   MsgPackReader.cpp
 
   ADDITIONAL_HEADER_DIRS
-  ${ASLKIT_MAIN_INCLUDE_DIR}/aslkit/Frontend
+  ${SLKIT_MAIN_INCLUDE_DIR}/slkit/Frontend
 
   LINK_LIBS
   LLVMBinaryFormat

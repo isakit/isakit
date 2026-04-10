@@ -1,19 +1,19 @@
 import lit.formats
 
-config.name = "ASLKit"
+config.name = "SLKit"
 config.test_format = lit.formats.ShTest(True)
 config.suffixes = ['.c', '.cpp', '.asl', '.mlir']
 
-config.test_source_root = "@ASLKIT_SOURCE_DIR@/test"
-config.test_exec_root = "@ASLKIT_BINARY_DIR@/test"
+config.test_source_root = "@SLKIT_SOURCE_DIR@/test"
+config.test_exec_root = "@SLKIT_BINARY_DIR@/test"
 
-config.substitutions.append(('%aslkit', '@ASLKIT_BINARY_DIR@/bin/aslkit'))
-config.substitutions.append(('%asl-opt', '@ASLKIT_BINARY_DIR@/bin/asl-opt'))
-config.substitutions.append(('%asl-translate', '@ASLKIT_BINARY_DIR@/bin/asl-translate'))
+config.substitutions.append(('%aslc', '@SLKIT_BINARY_DIR@/bin/aslc'))
+config.substitutions.append(('%sl-opt', '@SLKIT_BINARY_DIR@/bin/sl-opt'))
+config.substitutions.append(('%sl-translate', '@SLKIT_BINARY_DIR@/bin/sl-translate'))
 config.substitutions.append(('%cc', '@CMAKE_C_COMPILER@'))
-config.substitutions.append(('%runtime', '@ASLKIT_SOURCE_DIR@/runtime'))
-config.substitutions.append(('%features', '@ASLKIT_SOURCE_DIR@/isa/extracted/features.asl'))
-config.substitutions.append(('%instructions', '@ASLKIT_SOURCE_DIR@/isa/extracted/instructions'))
+config.substitutions.append(('%runtime', '@SLKIT_SOURCE_DIR@/runtime'))
+config.substitutions.append(('%features', '@SLKIT_SOURCE_DIR@/isa/extracted/features.asl'))
+config.substitutions.append(('%instructions', '@SLKIT_SOURCE_DIR@/isa/extracted/instructions'))
 config.substitutions.append(('FileCheck', '@LLVM_TOOLS_BINARY_DIR@/FileCheck'))
 config.substitutions.append(('%not', '@LLVM_TOOLS_BINARY_DIR@/not'))
-config.substitutions.append(('%t', '@ASLKIT_BINARY_DIR@/test/Output'))
+config.substitutions.append(('%t', '@SLKIT_BINARY_DIR@/test/Output'))
