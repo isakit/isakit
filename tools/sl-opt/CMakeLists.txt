@@ -7,12 +7,14 @@ add_llvm_executable(sl-opt
 
   DEPENDS
   MLIRAPIncGen
+  MLIRDynIncGen
   MLIRECFIncGen
   MLIRVarIncGen
 )
 
 target_link_libraries(sl-opt PRIVATE
   SLKitAP
+  SLKitDyn
   SLKitECF
   SLKitVar
   MLIRIR
