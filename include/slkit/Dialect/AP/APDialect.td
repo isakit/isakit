@@ -17,6 +17,7 @@ def AP_Dialect : Dialect {
 
   let useDefaultTypePrinterParser = 1;
   let useDefaultAttributePrinterParser = 1;
+  let hasConstantMaterializer = 1;
 }
 
 class APOp<string mnemonic, list<Trait> traits = []> :

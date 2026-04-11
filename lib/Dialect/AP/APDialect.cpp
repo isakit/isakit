@@ -2,10 +2,12 @@
 #include "slkit/Dialect/AP/APAttributes.h"
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/AP/APTypes.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "llvm/ADT/TypeSwitch.h"
 
+using namespace mlir;
 using namespace slkit;
 using namespace slkit::ap;
 
@@ -16,6 +18,18 @@ using namespace slkit::ap;
 
 #define GET_TYPEDEF_CLASSES
 #include "slkit/Dialect/AP/APTypes.cpp.inc"
+
+Operation *APDialect::materializeConstant(OpBuilder &builder, Attribute value,
+                                           Type type, Location loc) {
+  if (auto intAttr = dyn_cast<IntegerAttr>(value)) {
+    if (isa<IntType>(type))
+      return ConstantOp::create(builder, loc, type, intAttr);
+    // Handle builtin integer types (e.g., i1 from cmpi).
+    if (isa<IntegerType>(type))
+      return arith::ConstantOp::create(builder, loc, intAttr);
+  }
+  return nullptr;
+}
 
 void APDialect::initialize() {
   addOperations<

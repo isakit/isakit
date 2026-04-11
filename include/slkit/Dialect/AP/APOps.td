@@ -56,6 +56,7 @@ class AP_IntBinaryOp<string mnemonic, list<Trait> traits = []>
   let results = (outs APIntLike:$result);
   let assemblyFormat =
     "$lhs `,` $rhs attr-dict `:` type($lhs) `,` type($rhs) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_AddIOp      : AP_IntBinaryOp<"addi"> {
@@ -106,6 +107,7 @@ class AP_IntUnaryOp<string mnemonic, list<Trait> traits = []>
   let results = (outs APIntLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_NegIOp : AP_IntUnaryOp<"negi"> {
@@ -133,6 +135,7 @@ def AP_CmpIOp : APOp<"cmpi", [Pure, SameTypeOperands]> {
   let results = (outs I1:$result);
   let assemblyFormat =
     "$predicate `,` $lhs `,` $rhs attr-dict `:` type($lhs)";
+  let hasFolder = 1;
 }
 
 // Real binary arithmetic
@@ -249,6 +252,7 @@ def AP_ExtSIOp : APOp<"extsi", [Pure]> {
   let results = (outs APIntLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_ExtUIOp : APOp<"extui", [Pure]> {
@@ -257,6 +261,7 @@ def AP_ExtUIOp : APOp<"extui", [Pure]> {
   let results = (outs APIntLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_TruncIOp : APOp<"trunci", [Pure]> {
@@ -265,6 +270,7 @@ def AP_TruncIOp : APOp<"trunci", [Pure]> {
   let results = (outs SignlessIntegerLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_IndexCastOp : APOp<"index_cast", [Pure]> {
@@ -273,6 +279,7 @@ def AP_IndexCastOp : APOp<"index_cast", [Pure]> {
   let results = (outs APIntLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 // Constraint operations
@@ -294,6 +301,7 @@ def AP_ConstrainOp : APOp<"constrain", [Pure]> {
   let assemblyFormat =
     "$input attr-dict `:` type($input) `to` type($result)";
   let hasVerifier = 1;
+  let hasFolder = 1;
 }
 
 def AP_RelaxOp : APOp<"relax", [Pure]> {
@@ -313,6 +321,7 @@ def AP_RelaxOp : APOp<"relax", [Pure]> {
   let assemblyFormat =
     "$input attr-dict `:` type($input) `to` type($result)";
   let hasVerifier = 1;
+  let hasFolder = 1;
 }
 
 #endif // SLKIT_DIALECT_AP_APOPS_TD

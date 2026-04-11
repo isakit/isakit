@@ -10,6 +10,7 @@ add_llvm_library(SLKitAP
   MLIRAPIncGen
 
   LINK_LIBS
+  MLIRArithDialect
   MLIRIR
   MLIRSideEffectInterfaces
 )
