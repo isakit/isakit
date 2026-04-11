@@ -41,6 +41,7 @@ cmake --build circt/build
 ```
 cmake -G Ninja -S . -B build \
     -DMLIR_DIR=$PWD/circt/llvm/build/lib/cmake/mlir \
+    -DCIRCT_DIR=$PWD/circt/build/lib/cmake/circt \
     -DCMAKE_C_COMPILER=clang \
     -DCMAKE_CXX_COMPILER=clang++ \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo
