@@ -6,10 +6,12 @@ add_llvm_executable(sl-opt
   sl-opt.cpp
 
   DEPENDS
+  MLIRAPIncGen
   MLIRECFIncGen
 )
 
 target_link_libraries(sl-opt PRIVATE
+  SLKitAP
   SLKitECF
   MLIRIR
   MLIRArithDialect

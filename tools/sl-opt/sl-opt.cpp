@@ -1,3 +1,5 @@
+#include "slkit/Dialect/AP/APDialect.h"
+#include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/ECF/ECFDialect.h"
 #include "slkit/Dialect/ECF/ECFOps.h"
 #include "circt/Dialect/Comb/CombDialect.h"
@@ -19,6 +21,7 @@ int main(int argc, char **argv) {
   mlir::registerTransformsPasses();
 
   mlir::DialectRegistry registry;
+  registry.insert<slkit::ap::APDialect>();
   registry.insert<slkit::ecf::ECFDialect>();
   registry.insert<circt::comb::CombDialect>();
   registry.insert<circt::hw::HWDialect>();

@@ -16,15 +16,17 @@ set describing the possible values.
 !ap.int                     // unconstrained
 !ap.int<8>                  // exactly 8
 !ap.int<32, 64>             // exactly 32 or 64
-!ap.int<0..255>             // range [0, 255]
-!ap.int<0..7, 16..23>       // disjoint ranges
+!ap.int<0 to 255>           // range [0, 255]
+!ap.int<0 to 7, 16 to 23>  // disjoint ranges
 ```
 
 **Internal representation**: sorted, non-overlapping list of `[lo, hi]`
-inclusive range pairs. Each bound is an `APInt` (arbitrary precision). Exact
-value N is `[N, N]`. Canonicalized by merging adjacent/overlapping ranges.
+inclusive range pairs. Each bound is an `int64_t`. Exact value N is `[N, N]`.
+Canonicalized by merging adjacent/overlapping ranges. Constraint bounds that
+exceed `int64_t` range are accepted during parsing but the constraint set is
+silently dropped, producing an unconstrained `!ap.int`.
 
-**Syntax**: bare integers are exact values, `..` denotes inclusive ranges,
+**Syntax**: bare integers are exact values, `to` denotes inclusive ranges,
 commas separate constraint elements.
 
 All `ap` integer operations accept any `!ap.int` variant via an `APIntLike`
@@ -117,7 +119,8 @@ Same predicates as `ap.cmpi`.
 ```mlir
 %x = ap.extsi %hw_val : i32 -> !ap.int
 %y = ap.trunci %ap_val : !ap.int -> i16
-%r = ap.real_to_int %v {rounding_mode = "floor"} : !ap.real -> !ap.int
+%r = ap.real_to_int %v {rounding_mode = #ap<rounding_mode floor>}
+       : !ap.real -> !ap.int
 ```
 
 ### Constraint Operations
@@ -138,10 +141,10 @@ Not built into ops — a dedicated analysis pass propagates constraints through
 arithmetic using interval arithmetic over constraint sets:
 
 ```
-addi(!ap.int<0..10>, !ap.int<0..20>)   -> !ap.int<0..30>
-muli(!ap.int<-5..5>, !ap.int<0..10>)   -> !ap.int<-50..50>
-negi(!ap.int<0..255>)                   -> !ap.int<-255..0>
-addi(!ap.int<32, 64>, !ap.int<0>)      -> !ap.int<32, 64>
+addi(!ap.int<0 to 10>, !ap.int<0 to 20>)   -> !ap.int<0 to 30>
+muli(!ap.int<-5 to 5>, !ap.int<0 to 10>)   -> !ap.int<-50 to 50>
+negi(!ap.int<0 to 255>)                     -> !ap.int<-255 to 0>
+addi(!ap.int<32, 64>, !ap.int<0>)           -> !ap.int<32, 64>
 ```
 
 This pass tightens result types, enabling downstream lowering and
@@ -161,14 +164,14 @@ monomorphization to use the minimal set of concrete types.
 ## Example
 
 ```mlir
-func.func @add_constrained(%a: !ap.int<32, 64>, %b: !ap.int<0..10>) -> !ap.int {
-  %sum = ap.addi %a, %b : !ap.int<32, 64>, !ap.int<0..10> -> !ap.int
+func.func @add_constrained(%a: !ap.int<32, 64>, %b: !ap.int<0 to 10>) -> !ap.int {
+  %sum = ap.addi %a, %b : !ap.int<32, 64>, !ap.int<0 to 10> -> !ap.int
   return %sum : !ap.int
 }
 
 // After constraint inference:
-func.func @add_constrained(%a: !ap.int<32, 64>, %b: !ap.int<0..10>) -> !ap.int<32..74> {
-  %sum = ap.addi %a, %b : !ap.int<32, 64>, !ap.int<0..10> -> !ap.int<32..74>
-  return %sum : !ap.int<32..74>
+func.func @add_constrained(%a: !ap.int<32, 64>, %b: !ap.int<0 to 10>) -> !ap.int<32 to 74> {
+  %sum = ap.addi %a, %b : !ap.int<32, 64>, !ap.int<0 to 10> -> !ap.int<32 to 74>
+  return %sum : !ap.int<32 to 74>
 }
 ```
