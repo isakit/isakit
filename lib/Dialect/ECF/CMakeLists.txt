@@ -1,4 +1,4 @@
-add_llvm_library(SLKITECF
+add_llvm_library(SLKitECF
   ECFDialect.cpp
   ECFOps.cpp
 

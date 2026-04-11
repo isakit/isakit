@@ -1,5 +1,9 @@
+#include "slkit/Dialect/ASL/ASLDialect.h"
 #include "slkit/Frontend/AST.h"
 #include "slkit/Frontend/MsgPackReader.h"
+#include "slkit/IRGen/IRGen.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
@@ -18,6 +22,9 @@ static cl::opt<bool> typeCheckOnly("type-check-only",
 static cl::opt<bool> noTypeCheck("no-type-check",
                                  cl::desc("Skip type-checking"),
                                  cl::init(false));
+static cl::opt<bool> emitMLIR("emit-mlir",
+                               cl::desc("Emit MLIR (ASL dialect)"),
+                               cl::init(false));
 
 static cl::list<std::string>
     inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
@@ -43,7 +50,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  // --parse / --sema: run aslref directly without serialization.
+  // --parse / --type-check-only: run aslref directly without serialization.
   if (parseOnly || typeCheckOnly) {
     std::vector<StringRef> args;
     args.emplace_back(*aslref);
@@ -123,7 +130,26 @@ int main(int argc, char **argv) {
 
   auto &ast = *astOrErr;
 
-  // Print summary.
+  if (emitMLIR) {
+    mlir::DialectRegistry registry;
+    registry.insert<slkit::asl::ASLDialect>();
+
+    mlir::MLIRContext ctx(registry);
+    ctx.loadDialect<slkit::asl::ASLDialect>();
+
+    auto moduleOrErr = slkit::convertASTToMLIR(ctx, ast);
+    if (!moduleOrErr) {
+      errs() << "error: IRGen failed: "
+             << toString(moduleOrErr.takeError()) << "\n";
+      return 1;
+    }
+
+    (*moduleOrErr)->print(outs());
+    outs() << "\n";
+    return 0;
+  }
+
+  // Default: print summary.
   outs() << "loaded " << ast.size() << " declarations\n";
   size_t funcs = 0, globals = 0, types = 0, pragmas = 0;
   for (const auto &decl : ast) {

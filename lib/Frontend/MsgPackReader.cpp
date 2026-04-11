@@ -1409,7 +1409,9 @@ private:
     auto pos = readPositionWrapperFrom(obj);
     if (!pos)
       return pos.takeError();
-    auto [posStart, posEnd] = std::move(*pos);
+    auto posStartEnd = std::move(*pos);
+    auto posStart = std::move(posStartEnd.first);
+    auto posEnd = std::move(posStartEnd.second);
 
     auto tag_info = readTag();
     if (!tag_info)
