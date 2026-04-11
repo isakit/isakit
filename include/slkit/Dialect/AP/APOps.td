@@ -31,7 +31,7 @@ def AP_ConstantOp : APOp<"constant", [ConstantLike, Pure]> {
   let hasFolder = 1;
 }
 
-def AP_RConstantOp : APOp<"rconstant", [Pure]> {
+def AP_RConstantOp : APOp<"rconstant", [ConstantLike, Pure]> {
   let summary = "Arbitrary-precision rational constant";
   let description = [{
     Produces an exact rational value from a numerator/denominator pair.
@@ -42,10 +42,11 @@ def AP_RConstantOp : APOp<"rconstant", [Pure]> {
     ```
   }];
 
-  let arguments = (ins APIntAttr:$numerator, APIntAttr:$denominator);
+  let arguments = (ins AP_RationalAttrConstraint:$value);
   let results = (outs APRealLike:$result);
 
   let hasCustomAssemblyFormat = 1;
+  let hasFolder = 1;
 }
 
 // Integer binary arithmetic
@@ -146,6 +147,7 @@ class AP_RealBinaryOp<string mnemonic, list<Trait> traits = []>
   let results = (outs APRealLike:$result);
   let assemblyFormat =
     "$lhs `,` $rhs attr-dict `:` type($lhs)";
+  let hasFolder = 1;
 }
 
 def AP_AddROp : AP_RealBinaryOp<"addr"> {
@@ -175,6 +177,7 @@ class AP_RealUnaryOp<string mnemonic, list<Trait> traits = []>
   let results = (outs APRealLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input)";
+  let hasFolder = 1;
 }
 
 def AP_NegROp : AP_RealUnaryOp<"negr"> {
@@ -196,6 +199,7 @@ def AP_PowROp : APOp<"powr", [Pure]> {
   let results = (outs APRealLike:$result);
   let assemblyFormat =
     "$base `,` $exponent attr-dict `:` type($base) `,` type($exponent) `->` type($result)";
+  let hasFolder = 1;
 }
 
 // Real comparison
@@ -216,6 +220,7 @@ def AP_CmpROp : APOp<"cmpr", [Pure, SameTypeOperands]> {
   let results = (outs I1:$result);
   let assemblyFormat =
     "$predicate `,` $lhs `,` $rhs attr-dict `:` type($lhs)";
+  let hasFolder = 1;
 }
 
 // Conversions
@@ -226,6 +231,7 @@ def AP_IntToRealOp : APOp<"int_to_real", [Pure]> {
   let results = (outs APRealLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_RealToIntOp : APOp<"real_to_int", [Pure]> {
@@ -244,6 +250,7 @@ def AP_RealToIntOp : APOp<"real_to_int", [Pure]> {
   let results = (outs APIntLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def AP_ExtSIOp : APOp<"extsi", [Pure]> {

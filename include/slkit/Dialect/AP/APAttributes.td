@@ -2,6 +2,7 @@
 #define SLKIT_DIALECT_AP_APATTRIBUTES_TD
 
 include "slkit/Dialect/AP/APDialect.td"
+include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/EnumAttr.td"
 
 // Comparison predicates (shared by cmpi and cmpr)
@@ -39,5 +40,35 @@ def AP_RoundingMode : I64EnumAttr<"RoundingMode",
 }
 
 def RoundingModeAttr : EnumAttr<AP_Dialect, AP_RoundingMode, "rounding_mode">;
+
+// Rational attribute
+
+class AP_Attr<string name, string attrMnemonic, list<Trait> traits = []>
+    : AttrDef<AP_Dialect, name, traits> {
+  let mnemonic = attrMnemonic;
+}
+
+def AP_RationalAttr : AP_Attr<"Rational", "rational"> {
+  let summary = "Exact rational number attribute (numerator/denominator)";
+  let description = [{
+    Stores an exact rational number as a reduced numerator/denominator pair.
+    The denominator is always positive; the sign is in the numerator.
+    Both are stored as APInt with minimum significant bits.
+  }];
+  let parameters = (ins
+    APIntParameter<"numerator">:$numerator,
+    APIntParameter<"denominator">:$denominator
+  );
+  let hasCustomAssemblyFormat = 1;
+  let genVerifyDecl = 1;
+}
+
+def AP_RationalAttrConstraint : Attr<
+  CPred<"::llvm::isa<::slkit::ap::RationalAttr>($_self)">,
+  "AP rational attribute"> {
+  let storageType = [{ ::slkit::ap::RationalAttr }];
+  let returnType = [{ ::slkit::ap::RationalAttr }];
+  let convertFromStorage = "$_self";
+}
 
 #endif // SLKIT_DIALECT_AP_APATTRIBUTES_TD

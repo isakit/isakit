@@ -5,6 +5,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "llvm/ADT/APInt.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace mlir;
@@ -19,14 +20,95 @@ using namespace slkit::ap;
 #define GET_TYPEDEF_CLASSES
 #include "slkit/Dialect/AP/APTypes.cpp.inc"
 
+// RationalAttr helpers
+
+// Parse an optionally-negative arbitrary-precision integer.
+static ParseResult parseSignedAPInt(AsmParser &parser, APInt &result) {
+  bool negative = succeeded(parser.parseOptionalMinus());
+  if (failed(*parser.parseOptionalInteger(result)))
+    return failure();
+  if (negative) {
+    result = result.zext(result.getBitWidth() + 1);
+    result.negate();
+    result = result.trunc(result.getSignificantBits());
+  }
+  return success();
+}
+
+RationalAttr slkit::ap::makeRationalAttr(MLIRContext *ctx, APInt num,
+                                          APInt den) {
+  // Extend to common width for arithmetic.
+  unsigned w = std::max(num.getBitWidth(), den.getBitWidth()) + 1;
+  num = num.sext(w);
+  den = den.sext(w);
+
+  // Ensure denominator is positive.
+  if (den.isNegative()) {
+    num = -num;
+    den = -den;
+  }
+
+  // Reduce by GCD.
+  APInt absNum = num.isNegative() ? (-num) : num;
+  APInt g = llvm::APIntOps::GreatestCommonDivisor(absNum, den);
+  if (g.ugt(1)) {
+    num = num.sdiv(g);
+    den = den.sdiv(g);
+  }
+
+  // Truncate to minimum significant bits.
+  unsigned numBits = num.getSignificantBits();
+  unsigned denBits = den.getSignificantBits();
+  num = num.trunc(numBits);
+  den = den.trunc(denBits);
+  return RationalAttr::get(ctx, num, den);
+}
+
+// RationalAttr: #ap.rational<num / den>
+
+Attribute RationalAttr::parse(AsmParser &parser, Type odsType) {
+  if (parser.parseLess())
+    return {};
+
+  APInt num, den;
+  if (parseSignedAPInt(parser, num) || parser.parseSlash() ||
+      parseSignedAPInt(parser, den) || parser.parseGreater())
+    return {};
+
+  return makeRationalAttr(parser.getContext(), num, den);
+}
+
+void RationalAttr::print(AsmPrinter &printer) const {
+  printer << '<';
+  getNumerator().print(printer.getStream(), /*isSigned=*/true);
+  printer << " / ";
+  getDenominator().print(printer.getStream(), /*isSigned=*/true);
+  printer << '>';
+}
+
+LogicalResult
+RationalAttr::verify(function_ref<InFlightDiagnostic()> emitError,
+                     APInt numerator, APInt denominator) {
+  if (denominator.isZero())
+    return emitError() << "denominator must not be zero";
+  if (denominator.isNegative())
+    return emitError() << "denominator must be positive";
+  return success();
+}
+
+// Dialect
+
 Operation *APDialect::materializeConstant(OpBuilder &builder, Attribute value,
                                            Type type, Location loc) {
   if (auto intAttr = dyn_cast<IntegerAttr>(value)) {
     if (isa<IntType>(type))
       return ConstantOp::create(builder, loc, type, intAttr);
-    // Handle builtin integer types (e.g., i1 from cmpi).
     if (isa<IntegerType>(type))
       return arith::ConstantOp::create(builder, loc, intAttr);
+  }
+  if (auto ratAttr = dyn_cast<RationalAttr>(value)) {
+    if (isa<RealType>(type))
+      return RConstantOp::create(builder, loc, type, ratAttr);
   }
   return nullptr;
 }

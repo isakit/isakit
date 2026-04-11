@@ -47,62 +47,43 @@ void ConstantOp::print(OpAsmPrinter &printer) {
 
 // ap.rconstant <numerator> / <denominator> : <type>
 
+static ParseResult parseSignedAPInt(AsmParser &parser, APInt &result) {
+  bool negative = succeeded(parser.parseOptionalMinus());
+  auto loc = parser.getCurrentLocation();
+  OptionalParseResult intResult = parser.parseOptionalInteger(result);
+  if (!intResult.has_value())
+    return parser.emitError(loc, "expected integer literal");
+  if (failed(*intResult))
+    return failure();
+  if (negative) {
+    result = result.zext(result.getBitWidth() + 1);
+    result.negate();
+    result = result.trunc(result.getSignificantBits());
+  }
+  return success();
+}
+
 ParseResult RConstantOp::parse(OpAsmParser &parser, OperationState &result) {
-  // Parse numerator.
-  bool numNeg = succeeded(parser.parseOptionalMinus());
-  APInt numRaw;
-  auto numLoc = parser.getCurrentLocation();
-  OptionalParseResult numResult = parser.parseOptionalInteger(numRaw);
-  if (!numResult.has_value())
-    return parser.emitError(numLoc, "expected integer literal for numerator");
-  if (failed(*numResult))
+  APInt num, den;
+  if (parseSignedAPInt(parser, num) || parser.parseSlash() ||
+      parseSignedAPInt(parser, den))
     return failure();
-
-  if (numNeg) {
-    numRaw = numRaw.zext(numRaw.getBitWidth() + 1);
-    numRaw.negate();
-    numRaw = numRaw.trunc(numRaw.getSignificantBits());
-  }
-
-  if (parser.parseSlash())
-    return failure();
-
-  // Parse denominator.
-  bool denNeg = succeeded(parser.parseOptionalMinus());
-  APInt denRaw;
-  auto denLoc = parser.getCurrentLocation();
-  OptionalParseResult denResult = parser.parseOptionalInteger(denRaw);
-  if (!denResult.has_value())
-    return parser.emitError(denLoc,
-                            "expected integer literal for denominator");
-  if (failed(*denResult))
-    return failure();
-
-  if (denNeg) {
-    denRaw = denRaw.zext(denRaw.getBitWidth() + 1);
-    denRaw.negate();
-    denRaw = denRaw.trunc(denRaw.getSignificantBits());
-  }
 
   Type resultType;
   if (parser.parseColon() || parser.parseType(resultType))
     return failure();
 
-  unsigned numWidth = std::max(numRaw.getBitWidth(), (unsigned)1);
-  unsigned denWidth = std::max(denRaw.getBitWidth(), (unsigned)1);
-  auto numType = IntegerType::get(parser.getContext(), numWidth);
-  auto denType = IntegerType::get(parser.getContext(), denWidth);
-  result.addAttribute("numerator", IntegerAttr::get(numType, numRaw));
-  result.addAttribute("denominator", IntegerAttr::get(denType, denRaw));
+  result.addAttribute("value",
+                       makeRationalAttr(parser.getContext(), num, den));
   result.addTypes(resultType);
   return success();
 }
 
 void RConstantOp::print(OpAsmPrinter &printer) {
   printer << ' ';
-  getNumerator().print(printer.getStream(), /*isSigned=*/true);
+  getValue().getNumerator().print(printer.getStream(), /*isSigned=*/true);
   printer << " / ";
-  getDenominator().print(printer.getStream(), /*isSigned=*/true);
+  getValue().getDenominator().print(printer.getStream(), /*isSigned=*/true);
   printer << " : " << getType();
 }
 
@@ -133,6 +114,10 @@ static void matchWidth(APInt &a, APInt &b) {
 // Constant fold
 
 OpFoldResult ConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
+}
+
+OpFoldResult RConstantOp::fold(FoldAdaptor adaptor) {
   return getValueAttr();
 }
 
@@ -278,7 +263,8 @@ OpFoldResult ShrIOp::fold(FoldAdaptor adaptor) {
   APInt val = *l, shift = *r;
   if (shift.uge(val.getBitWidth())) {
     // All bits shifted out: 0 for non-negative, -1 for negative.
-    return makeAttr(getContext(), APInt(1, val.isNegative() ? -1ULL : 0));
+    APInt result = val.isNegative() ? APInt::getAllOnes(1) : APInt(1, 0);
+    return makeAttr(getContext(), result);
   }
   unsigned k = (unsigned)shift.getZExtValue();
   val = val.ashr(k);
@@ -418,6 +404,242 @@ OpFoldResult RelaxOp::fold(FoldAdaptor adaptor) {
     return {};
   // Relaxing drops constraints; the value is unchanged.
   return makeAttr(getContext(), *v);
+}
+
+// Real fold helpers
+
+static std::optional<std::pair<APInt, APInt>> getRational(Attribute attr) {
+  if (auto ratAttr = dyn_cast_or_null<RationalAttr>(attr))
+    return std::make_pair(ratAttr.getNumerator(), ratAttr.getDenominator());
+  return std::nullopt;
+}
+
+// Extend all four APInts (two rationals) to a common width suitable for
+// cross-multiplication.
+static void matchRationalWidth(APInt &an, APInt &ad, APInt &bn, APInt &bd) {
+  unsigned w = std::max({an.getBitWidth(), ad.getBitWidth(),
+                         bn.getBitWidth(), bd.getBitWidth()}) *
+                   2 +
+               1;
+  an = an.sext(w);
+  ad = ad.sext(w);
+  bn = bn.sext(w);
+  bd = bd.sext(w);
+}
+
+// Real binary folds
+
+OpFoldResult AddROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  matchRationalWidth(an, ad, bn, bd);
+  // a/b + c/d = (a*d + b*c) / (b*d)
+  return makeRationalAttr(getContext(), an * bd + ad * bn, ad * bd);
+}
+
+OpFoldResult SubROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  matchRationalWidth(an, ad, bn, bd);
+  return makeRationalAttr(getContext(), an * bd - ad * bn, ad * bd);
+}
+
+OpFoldResult MulROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  matchRationalWidth(an, ad, bn, bd);
+  return makeRationalAttr(getContext(), an * bn, ad * bd);
+}
+
+OpFoldResult DivROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  if (bn.isZero())
+    return {};
+  matchRationalWidth(an, ad, bn, bd);
+  return makeRationalAttr(getContext(), an * bd, ad * bn);
+}
+
+OpFoldResult MinROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  matchRationalWidth(an, ad, bn, bd);
+  // a/ad < b/bd iff a*bd < b*ad (denominators positive).
+  APInt lhs = an * bd, rhs = bn * ad;
+  if (lhs.slt(rhs))
+    return makeRationalAttr(getContext(), l->first, l->second);
+  return makeRationalAttr(getContext(), r->first, r->second);
+}
+
+OpFoldResult MaxROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  matchRationalWidth(an, ad, bn, bd);
+  APInt lhs = an * bd, rhs = bn * ad;
+  if (lhs.sgt(rhs))
+    return makeRationalAttr(getContext(), l->first, l->second);
+  return makeRationalAttr(getContext(), r->first, r->second);
+}
+
+// Real unary folds
+
+OpFoldResult NegROp::fold(FoldAdaptor adaptor) {
+  auto v = getRational(adaptor.getInput());
+  if (!v)
+    return {};
+  auto [n, d] = *v;
+  n = n.sext(n.getBitWidth() + 1);
+  return makeRationalAttr(getContext(), -n, d);
+}
+
+OpFoldResult AbsROp::fold(FoldAdaptor adaptor) {
+  auto v = getRational(adaptor.getInput());
+  if (!v)
+    return {};
+  auto [n, d] = *v;
+  n = n.sext(n.getBitWidth() + 1);
+  if (n.isNegative())
+    n = -n;
+  return makeRationalAttr(getContext(), n, d);
+}
+
+// powr fold: (a/b)^n
+
+OpFoldResult PowROp::fold(FoldAdaptor adaptor) {
+  auto base = getRational(adaptor.getBase());
+  auto exp = getInt(adaptor.getExponent());
+  if (!base || !exp)
+    return {};
+  auto [bn, bd] = *base;
+  APInt e = *exp;
+
+  // Handle negative exponent: (a/b)^(-n) = (b/a)^n.
+  bool negExp = e.isNegative();
+  if (negExp) {
+    if (bn.isZero())
+      return {};
+    std::swap(bn, bd);
+    // Ensure denominator is positive after swap.
+    if (bd.isNegative()) {
+      bn = bn.sext(bn.getBitWidth() + 1);
+      bn = -bn;
+      bd = bd.sext(bd.getBitWidth() + 1);
+      bd = -bd;
+    }
+    e = e.sext(e.getBitWidth() + 1);
+    e = -e;
+  }
+
+  if (e.getSignificantBits() > 16)
+    return {};
+  unsigned n = (unsigned)e.getZExtValue();
+  if (n == 0)
+    return makeRationalAttr(getContext(), APInt(2, 1), APInt(2, 1));
+
+  // Sequential exponentiation.
+  APInt rn = bn, rd = bd;
+  for (unsigned i = 1; i < n; ++i) {
+    unsigned nw = rn.getSignificantBits() + bn.getSignificantBits();
+    rn = rn.sext(nw);
+    APInt bnExt = bn.sext(nw);
+    rn *= bnExt;
+    unsigned dw = rd.getSignificantBits() + bd.getSignificantBits();
+    rd = rd.sext(dw);
+    APInt bdExt = bd.sext(dw);
+    rd *= bdExt;
+  }
+  return makeRationalAttr(getContext(), rn, rd);
+}
+
+// cmpr fold
+
+OpFoldResult CmpROp::fold(FoldAdaptor adaptor) {
+  auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
+  if (!l || !r)
+    return {};
+  auto [an, ad] = *l;
+  auto [bn, bd] = *r;
+  matchRationalWidth(an, ad, bn, bd);
+  APInt lhs = an * bd, rhs = bn * ad;
+  bool result;
+  switch (getPredicate()) {
+  case Predicate::EQ: result = lhs == rhs; break;
+  case Predicate::NE: result = lhs != rhs; break;
+  case Predicate::LT: result = lhs.slt(rhs); break;
+  case Predicate::LE: result = lhs.sle(rhs); break;
+  case Predicate::GT: result = lhs.sgt(rhs); break;
+  case Predicate::GE: result = lhs.sge(rhs); break;
+  }
+  auto boolTy = IntegerType::get(getContext(), 1);
+  return IntegerAttr::get(boolTy, result ? 1 : 0);
+}
+
+// Cross-domain folds
+
+OpFoldResult IntToRealOp::fold(FoldAdaptor adaptor) {
+  auto v = getInt(adaptor.getInput());
+  if (!v)
+    return {};
+  return makeRationalAttr(getContext(), *v, APInt(2, 1));
+}
+
+OpFoldResult RealToIntOp::fold(FoldAdaptor adaptor) {
+  auto v = getRational(adaptor.getInput());
+  if (!v)
+    return {};
+  auto [num, den] = *v;
+  matchWidth(num, den);
+
+  APInt q = num.sdiv(den);
+  APInt rem = num.srem(den);
+
+  switch (getRoundingMode()) {
+  case RoundingMode::Truncate:
+    return makeAttr(getContext(), q);
+  case RoundingMode::Floor:
+    if (!rem.isZero() && (num.isNegative() != den.isNegative()))
+      q -= 1;
+    return makeAttr(getContext(), q);
+  case RoundingMode::Ceil:
+    if (!rem.isZero() && (num.isNegative() == den.isNegative()))
+      q += 1;
+    return makeAttr(getContext(), q);
+  case RoundingMode::Nearest: {
+    APInt absRem = rem.isNegative() ? (-rem) : rem;
+    APInt absDen = den.isNegative() ? (-den) : den;
+    unsigned w = std::max(absRem.getBitWidth(), absDen.getBitWidth()) + 1;
+    absRem = absRem.zext(w);
+    absDen = absDen.zext(w);
+    APInt twoRem = absRem << 1;
+    if (twoRem.ugt(absDen)) {
+      q += num.isNegative() ? -1 : 1;
+    } else if (twoRem == absDen) {
+      // Tie: round toward +infinity.
+      if (!num.isNegative())
+        q += 1;
+    }
+    return makeAttr(getContext(), q);
+  }
+  }
+  llvm_unreachable("unknown rounding mode");
 }
 
 // Verifiers

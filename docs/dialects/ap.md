@@ -36,6 +36,23 @@ type constraint.
 
 Represents an exact rational number (Q). No constraint variant.
 
+## Attributes
+
+### `#ap.rational` — Rational number attribute
+
+Stores an exact rational as a reduced `numerator / denominator` pair.
+Invariants: denominator is always positive, the fraction is reduced by GCD,
+and both APInts use minimum significant bits. This ensures that two
+mathematically equal rationals have identical storage representations.
+
+```mlir
+#ap.rational<3 / 7>
+#ap.rational<-1 / 2>
+```
+
+Canonicalization during construction: `6 / 14` becomes `3 / 7`,
+`3 / -7` becomes `-3 / 7`, `0 / 5` becomes `0 / 1`.
+
 ## Operations
 
 All arithmetic operations are `Pure`. A type constraint `APIntLike` matches
@@ -45,8 +62,8 @@ any `!ap.int` regardless of constraints; `APRealLike` matches `!ap.real`.
 
 | Op | Signature | Notes |
 |---|---|---|
-| `ap.constant` | `() -> !ap.int` | Arbitrary-precision integer attribute |
-| `ap.rconstant` | `() -> !ap.real` | Rational attribute (numerator/denominator) |
+| `ap.constant` | `() -> !ap.int` | `ConstantLike`; integer attribute; folds to itself |
+| `ap.rconstant` | `() -> !ap.real` | `ConstantLike`; `RationalAttr` (numerator/denominator); folds to itself |
 
 ```mlir
 %a = ap.constant 42 : !ap.int
@@ -134,6 +151,20 @@ Same predicates as `ap.cmpi`.
 %x = ap.constrain %v : !ap.int to !ap.int<32, 64>
 %y = ap.relax %x : !ap.int<32, 64> to !ap.int
 ```
+
+## Constant Folding
+
+All integer and real operations fold when all operands are constants. The
+canonicalize pass (`--canonicalize`) performs this automatically.
+
+Integer folds use LLVM's `APInt` arithmetic. Real folds use cross-multiplication
+on the `RationalAttr` numerator/denominator pairs, with automatic GCD reduction.
+Cross-domain folds work: `int_to_real` converts an integer constant to a
+rational `n/1`, and `real_to_int` divides numerator by denominator with the
+specified rounding mode.
+
+The `constrain` fold emits a compile-time error if a constant provably violates
+the constraint set.
 
 ## Constraint Propagation
 

@@ -31,6 +31,76 @@ func.func @rconstant() -> !ap.real {
   return %r : !ap.real
 }
 
+// CHECK-LABEL: func.func @rconstant_gcd
+// GCD reduction: 6/14 canonicalizes to 3/7.
+func.func @rconstant_gcd() -> !ap.real {
+  // CHECK: %[[R:.+]] = ap.rconstant 3 / 7 : !ap.real
+  %r = ap.rconstant 6 / 14 : !ap.real
+  return %r : !ap.real
+}
+
+// CHECK-LABEL: func.func @rconstant_neg_den
+// Negative denominator is normalized.
+func.func @rconstant_neg_den() -> !ap.real {
+  // CHECK: %[[R:.+]] = ap.rconstant -3 / 7 : !ap.real
+  %r = ap.rconstant 3 / -7 : !ap.real
+  return %r : !ap.real
+}
+
+// CHECK-LABEL: func.func @rconstant_zero
+func.func @rconstant_zero() -> !ap.real {
+  // CHECK: %[[R:.+]] = ap.rconstant 0 / 1 : !ap.real
+  %r = ap.rconstant 0 / 5 : !ap.real
+  return %r : !ap.real
+}
+
+// CHECK-LABEL: func.func @rconstant_both_neg
+// Both negative: -3 / -7 normalizes to 3 / 7.
+func.func @rconstant_both_neg() -> !ap.real {
+  // CHECK: %[[R:.+]] = ap.rconstant 3 / 7 : !ap.real
+  %r = ap.rconstant -3 / -7 : !ap.real
+  return %r : !ap.real
+}
+
+// CHECK-LABEL: func.func @rconstant_one
+// Integer-valued rational.
+func.func @rconstant_one() -> !ap.real {
+  // CHECK: %[[R:.+]] = ap.rconstant 1 / 1 : !ap.real
+  %r = ap.rconstant 5 / 5 : !ap.real
+  return %r : !ap.real
+}
+
+// CHECK-LABEL: func.func @rconstant_large
+func.func @rconstant_large() -> !ap.real {
+  // CHECK: %[[R:.+]] = ap.rconstant 999999999 / 1000000000 : !ap.real
+  %r = ap.rconstant 999999999 / 1000000000 : !ap.real
+  return %r : !ap.real
+}
+
+// CHECK-LABEL: func.func @single_value_constraint
+func.func @single_value_constraint(%a: !ap.int<42>) -> !ap.int {
+  // CHECK: %arg0: !ap.int<42>
+  %0 = ap.relax %a : !ap.int<42> to !ap.int
+  return %0 : !ap.int
+}
+
+// CHECK-LABEL: func.func @real_compare_all_preds
+func.func @real_compare_all_preds(%a: !ap.real, %b: !ap.real) {
+  // CHECK: ap.cmpr eq, %arg0, %arg1 : !ap.real
+  %0 = ap.cmpr eq, %a, %b : !ap.real
+  // CHECK: ap.cmpr ne, %arg0, %arg1 : !ap.real
+  %1 = ap.cmpr ne, %a, %b : !ap.real
+  // CHECK: ap.cmpr lt, %arg0, %arg1 : !ap.real
+  %2 = ap.cmpr lt, %a, %b : !ap.real
+  // CHECK: ap.cmpr le, %arg0, %arg1 : !ap.real
+  %3 = ap.cmpr le, %a, %b : !ap.real
+  // CHECK: ap.cmpr gt, %arg0, %arg1 : !ap.real
+  %4 = ap.cmpr gt, %a, %b : !ap.real
+  // CHECK: ap.cmpr ge, %arg0, %arg1 : !ap.real
+  %5 = ap.cmpr ge, %a, %b : !ap.real
+  return
+}
+
 // CHECK-LABEL: func.func @constant_zero
 func.func @constant_zero() -> !ap.int {
   // CHECK: %[[C:.+]] = ap.constant 0 : !ap.int
