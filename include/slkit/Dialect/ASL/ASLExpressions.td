@@ -21,8 +21,8 @@ class ASL_IntBinOp<string mnemonic, string desc>
 class ASL_BitsBinOp<string mnemonic, string desc>
     : ASL_ExprOp<"binop." # mnemonic, [SameOperandsAndResultType]> {
   let summary = desc;
-  let arguments = (ins ASL_BitsType:$lhs, ASL_BitsType:$rhs);
-  let results = (outs ASL_BitsType:$result);
+  let arguments = (ins ASL_AnyBitsType:$lhs, ASL_AnyBitsType:$rhs);
+  let results = (outs ASL_AnyBitsType:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($result)";
 }
 
@@ -171,8 +171,8 @@ def BinopBicOp   : ASL_BitsBinOp<"bic",  "Bit clear">;
 
 def BinopConcatOp : ASL_ExprOp<"binop.concat"> {
   let summary = "Bitvector concatenation";
-  let arguments = (ins ASL_BitsType:$lhs, ASL_BitsType:$rhs);
-  let results = (outs ASL_BitsType:$result);
+  let arguments = (ins ASL_AnyBitsType:$lhs, ASL_AnyBitsType:$rhs);
+  let results = (outs ASL_AnyBitsType:$result);
   let assemblyFormat = "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
 }
 
@@ -215,7 +215,7 @@ def SliceStarOp : ASL_ExprOp<"slice.star"> {
 def ExprSliceOp : ASL_ExprOp<"expr.slice"> {
   let summary = "Apply slices to a bitvector or integer";
   let arguments = (ins AnyType:$base, Variadic<ASL_SliceType>:$slices);
-  let results = (outs ASL_BitsType:$result);
+  let results = (outs ASL_AnyBitsType:$result);
   let assemblyFormat = "$base `[` $slices `]` attr-dict `:` functional-type(operands, results)";
 }
 

@@ -50,7 +50,8 @@ class ASL_Op<string mnemonic, list<Trait> traits = []>
 | Type | Mnemonic | Parameters | Notes |
 |---|---|---|---|
 | `IntType` | `int` | `ConstraintKindAttr` | Arbitrary-precision integer with constraints |
-| `BitsType` | `bits` | `IntegerAttr width`, `ArrayAttr bitfields` | Bitvector; width=-1 for unresolved |
+| `BitsType` | `bits` | `IntegerAttr width`, `ArrayAttr bitfields` | Fixed-width bitvector |
+| `BitsDynType` | `bits.dyn` | *(none)* | Dynamically-sized bitvector |
 | `RealType` | `real` | *(none)* | Exact rational |
 | `StringType` | `string` | *(none)* | |
 | `LabelType` | `label` | *(none)* | Enum label values |
@@ -142,12 +143,12 @@ parameters) and arguments (value parameters) are both block arguments;
 Functions with `primitive = true` have an empty body.
 
 ```mlir
-asl.func @ZeroExtend(%N: !asl.int, %x: !asl.bits<-1>)
-    -> !asl.bits<-1>
+asl.func @ZeroExtend(%N: !asl.int, %x: !asl.bits.dyn)
+    -> !asl.bits.dyn
     attributes {params_count = 1, subprogram_type = #asl.function,
                 qualifier = #asl.pure} {
   // body
-  asl.return %result : !asl.bits<-1>
+  asl.return %result : !asl.bits.dyn
 }
 ```
 
@@ -303,7 +304,7 @@ Slice ops produce `!asl.slice` values consumed by `asl.expr.slice` and
 %s3 = asl.slice.star   %factor, %n : (!asl.int, !asl.int) -> !asl.slice
 
 %result = asl.expr.slice %bv[%s0, %s1]
-    : (!asl.bits<64>, !asl.slice, !asl.slice) -> !asl.bits<-1>
+    : (!asl.bits<64>, !asl.slice, !asl.slice) -> !asl.bits.dyn
 ```
 
 ### Call (Expression)
@@ -314,7 +315,7 @@ Function call that returns a value. Not `Pure` -- defined directly on
 ```mlir
 %result = asl.expr.call @ZeroExtend(%N, %x)
     {params_count = 1, call_type = #asl.function}
-    : (!asl.int, !asl.bits<-1>) -> !asl.bits<-1>
+    : (!asl.int, !asl.bits.dyn) -> !asl.bits.dyn
 ```
 
 ### Conditional Expression
@@ -367,7 +368,7 @@ A family of ops implementing ASL's type assertion/narrowing:
 
 // Bitvector ATC with width and bitfields
 %c = asl.atc.bits %expr, %width, [...bitfields]
-    : ... -> !asl.bits<-1>
+    : ... -> !asl.bits.dyn
 
 // Array ATC with length
 %d = asl.atc.array %expr, %length : ... -> !asl.array<...>

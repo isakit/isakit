@@ -69,6 +69,27 @@ Return the runtime width of a bitvector.
 |---------|-------------|
 | `bv`    | `!dyn.bits` |
 
+#### `dyn.arbitrary`
+
+Create a non-deterministic bitvector. The result is a valid value but which
+specific value is unspecified. Has two forms: a dynamic form that takes a runtime
+width and returns `!dyn.bits`, and a static form that returns `iN` directly.
+
+```mlir
+// Dynamic: arbitrary bitvector of runtime-determined width
+%0 = dyn.arbitrary %width : !dyn.bits
+
+// Static: arbitrary bitvector of statically known width
+%1 = dyn.arbitrary : i32
+```
+
+| Operand | Type    | Notes               |
+|---------|---------|---------------------|
+| `width` | `index` | Dynamic form only   |
+
+Lowers per-backend: to a free variable for SMT, `undef` for LLVM, or zero for
+simulation.
+
 ### Arithmetic
 
 Modular arithmetic. Results are truncated to the operand width.

@@ -289,6 +289,42 @@ def AP_IndexCastOp : APOp<"index_cast", [Pure]> {
   let hasFolder = 1;
 }
 
+// Arbitrary value constructors
+
+def AP_ArbitraryOp : APOp<"arbitrary", [Pure]> {
+  let summary = "Non-deterministic arbitrary-precision integer";
+  let description = [{
+    Produces a non-deterministic integer value. The result is a valid value
+    but which specific value is unspecified. Used to lower ASL's ARBITRARY
+    expression for integer types.
+
+    Example:
+    ```mlir
+    %x = ap.arbitrary : !ap.int
+    ```
+  }];
+
+  let results = (outs APIntLike:$result);
+  let assemblyFormat = "attr-dict `:` type($result)";
+}
+
+def AP_RArbitraryOp : APOp<"rarbitrary", [Pure]> {
+  let summary = "Non-deterministic arbitrary-precision real";
+  let description = [{
+    Produces a non-deterministic real value. The result is a valid value
+    but which specific value is unspecified. Used to lower ASL's ARBITRARY
+    expression for real types.
+
+    Example:
+    ```mlir
+    %x = ap.rarbitrary : !ap.real
+    ```
+  }];
+
+  let results = (outs APRealLike:$result);
+  let assemblyFormat = "attr-dict `:` type($result)";
+}
+
 // Constraint operations
 
 def AP_ConstrainOp : APOp<"constrain", [Pure]> {

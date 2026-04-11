@@ -300,6 +300,27 @@ func.func @constrained_conversions(%hw: i32) {
   return
 }
 
+// CHECK-LABEL: func.func @arbitrary_int
+func.func @arbitrary_int() -> !ap.int {
+  // CHECK: %[[X:.+]] = ap.arbitrary : !ap.int
+  %x = ap.arbitrary : !ap.int
+  return %x : !ap.int
+}
+
+// CHECK-LABEL: func.func @arbitrary_real
+func.func @arbitrary_real() -> !ap.real {
+  // CHECK: %[[X:.+]] = ap.rarbitrary : !ap.real
+  %x = ap.rarbitrary : !ap.real
+  return %x : !ap.real
+}
+
+// CHECK-LABEL: func.func @arbitrary_constrained
+func.func @arbitrary_constrained() -> !ap.int<0 to 255> {
+  // CHECK: %[[X:.+]] = ap.arbitrary : !ap.int<0 to 255>
+  %x = ap.arbitrary : !ap.int<0 to 255>
+  return %x : !ap.int<0 to 255>
+}
+
 // CHECK-LABEL: func.func @overflow_bounds
 // Constraint bounds exceeding int64_t are silently dropped to unconstrained.
 func.func @overflow_bounds(

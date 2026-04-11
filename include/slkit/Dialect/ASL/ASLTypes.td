@@ -43,14 +43,24 @@ def ASL_SliceType : ASL_Type<"Slice", "slice"> {
 // Simple parameterized types
 
 def ASL_BitsType : ASL_Type<"Bits", "bits"> {
-  let summary = "Bitvector type";
+  let summary = "Fixed-width bitvector type";
   let description = [{
-    Fixed-width bitvector. Width of -1 indicates an unresolved/parameterized
-    width.
+    Fixed-width bitvector of a statically known width.
   }];
   let parameters = (ins "int64_t":$width);
   let assemblyFormat = "`<` $width `>`";
 }
+
+def ASL_BitsDynType : ASL_Type<"BitsDyn", "bits.dyn"> {
+  let summary = "Dynamically-sized bitvector type";
+  let description = [{
+    Bitvector whose width is not statically known. Used for parameterized
+    function signatures and operations where the width depends on a runtime
+    value.
+  }];
+}
+
+def ASL_AnyBitsType : AnyTypeOf<[ASL_BitsType, ASL_BitsDynType]>;
 
 def ASL_NamedType : ASL_Type<"Named", "named"> {
   let summary = "Named type alias";

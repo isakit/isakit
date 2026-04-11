@@ -122,6 +122,21 @@ distinction — arbitrary-precision integers are inherently signed.
 
 Same predicates as `ap.cmpi`.
 
+### Arbitrary Values
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.arbitrary` | `() -> !ap.int` | Non-deterministic integer; valid but unspecified value |
+| `ap.rarbitrary` | `() -> !ap.real` | Non-deterministic real; valid but unspecified value |
+
+```mlir
+%x = ap.arbitrary : !ap.int
+%r = ap.rarbitrary : !ap.real
+```
+
+These lower per-backend: to a free variable for SMT, `undef` for LLVM, or zero
+for simulation.
+
 ### Conversions
 
 | Op | Signature | Description |
