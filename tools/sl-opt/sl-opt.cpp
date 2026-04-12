@@ -1,3 +1,4 @@
+#include "slkit/Conversion/ConversionPasses.h"
 #include "slkit/Dialect/AP/APDialect.h"
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/AP/APPasses.h"
@@ -26,6 +27,7 @@
 
 int main(int argc, char **argv) {
   mlir::registerTransformsPasses();
+  slkit::registerPasses();
   slkit::ap::registerPasses();
   slkit::dyn::registerPasses();
   slkit::var::registerPasses();
