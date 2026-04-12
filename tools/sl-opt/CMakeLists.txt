@@ -8,11 +8,13 @@ add_llvm_executable(sl-opt
   DEPENDS
   MLIRAPIncGen
   MLIRECFIncGen
+  MLIRVarIncGen
 )
 
 target_link_libraries(sl-opt PRIVATE
   SLKitAP
   SLKitECF
+  SLKitVar
   MLIRIR
   MLIRArithDialect
   MLIRControlFlowDialect

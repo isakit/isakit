@@ -2,6 +2,8 @@
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/ECF/ECFDialect.h"
 #include "slkit/Dialect/ECF/ECFOps.h"
+#include "slkit/Dialect/Var/VarDialect.h"
+#include "slkit/Dialect/Var/VarOps.h"
 #include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/HW/HWDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -23,6 +25,7 @@ int main(int argc, char **argv) {
   mlir::DialectRegistry registry;
   registry.insert<slkit::ap::APDialect>();
   registry.insert<slkit::ecf::ECFDialect>();
+  registry.insert<slkit::var::VarDialect>();
   registry.insert<circt::comb::CombDialect>();
   registry.insert<circt::hw::HWDialect>();
   registry.insert<mlir::arith::ArithDialect>();
