@@ -17,6 +17,7 @@ add_llvm_executable(sl-opt
 )
 
 target_link_libraries(sl-opt PRIVATE
+  SLKitAPToArith
   SLKitSCFToComb
   SLKitAP
   SLKitAPTransforms

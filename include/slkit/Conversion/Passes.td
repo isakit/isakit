@@ -19,4 +19,20 @@ def SCFToComb : Pass<"scf-to-comb", "mlir::func::FuncOp"> {
   ];
 }
 
+def APToArith : Pass<"ap-to-arith", "mlir::func::FuncOp"> {
+  let summary = "Lower constrained AP integer ops to fixed-width arith ops";
+  let description = [{
+    For each AP integer value with a known constraint range (from ap.constrain),
+    selects the narrowest iN that covers the range and replaces ap ops with
+    arith equivalents. Unconstrained values are left as !ap.int for bigint
+    lowering. The ap.constrain ops are erased.
+
+    This is a dialect conversion pass: it uses MLIR's type conversion framework
+    to systematically replace !ap.int with iN throughout the IR.
+  }];
+  let dependentDialects = [
+    "mlir::arith::ArithDialect"
+  ];
+}
+
 #endif // SLKIT_CONVERSION_PASSES_TD
