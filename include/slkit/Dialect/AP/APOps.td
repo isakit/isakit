@@ -52,11 +52,11 @@ def AP_RConstantOp : APOp<"rconstant", [ConstantLike, Pure]> {
 // Integer binary arithmetic
 
 class AP_IntBinaryOp<string mnemonic, list<Trait> traits = []>
-    : APOp<mnemonic, traits # [Pure]> {
+    : APOp<mnemonic, traits # [Pure, SameOperandsAndResultType]> {
   let arguments = (ins APIntLike:$lhs, APIntLike:$rhs);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
-    "$lhs `,` $rhs attr-dict `:` type($lhs) `,` type($rhs) `->` type($result)";
+    "$lhs `,` $rhs attr-dict `:` type($result)";
   let hasFolder = 1;
 }
 
@@ -103,11 +103,11 @@ def AP_MaxIOp      : AP_IntBinaryOp<"maxi"> {
 // Integer unary ops
 
 class AP_IntUnaryOp<string mnemonic, list<Trait> traits = []>
-    : APOp<mnemonic, traits # [Pure]> {
+    : APOp<mnemonic, traits # [Pure, SameOperandsAndResultType]> {
   let arguments = (ins APIntLike:$input);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
-    "$input attr-dict `:` type($input) `->` type($result)";
+    "$input attr-dict `:` type($result)";
   let hasFolder = 1;
 }
 
@@ -176,7 +176,7 @@ class AP_RealUnaryOp<string mnemonic, list<Trait> traits = []>
   let arguments = (ins APRealLike:$input);
   let results = (outs APRealLike:$result);
   let assemblyFormat =
-    "$input attr-dict `:` type($input)";
+    "$input attr-dict `:` type($result)";
   let hasFolder = 1;
 }
 
@@ -187,18 +187,15 @@ def AP_AbsROp : AP_RealUnaryOp<"absr"> {
   let summary = "Real absolute value";
 }
 
-// Real exponentiation with integer exponent
+// Real power (integer exponent)
 
 def AP_PowROp : APOp<"powr", [Pure]> {
-  let summary = "Real exponentiation with integer exponent";
-  let description = [{
-    Raises a real to an integer power. The result is exact.
-  }];
-
+  let summary = "Real exponentiation (integer exponent)";
   let arguments = (ins APRealLike:$base, APIntLike:$exponent);
   let results = (outs APRealLike:$result);
   let assemblyFormat =
-    "$base `,` $exponent attr-dict `:` type($base) `,` type($exponent) `->` type($result)";
+    "$base `,` $exponent attr-dict `:` type($base) `,` type($exponent)"
+    " `->` type($result)";
   let hasFolder = 1;
 }
 
@@ -206,16 +203,6 @@ def AP_PowROp : APOp<"powr", [Pure]> {
 
 def AP_CmpROp : APOp<"cmpr", [Pure, SameTypeOperands]> {
   let summary = "Real comparison";
-  let description = [{
-    Compares two arbitrary-precision reals using the given predicate.
-    Returns an i1 result.
-
-    Example:
-    ```mlir
-    %r = ap.cmpr lt, %a, %b : !ap.real
-    ```
-  }];
-
   let arguments = (ins PredicateAttr:$predicate, APRealLike:$lhs, APRealLike:$rhs);
   let results = (outs I1:$result);
   let assemblyFormat =
@@ -226,7 +213,7 @@ def AP_CmpROp : APOp<"cmpr", [Pure, SameTypeOperands]> {
 // Conversions
 
 def AP_IntToRealOp : APOp<"int_to_real", [Pure]> {
-  let summary = "Exact conversion from integer to real";
+  let summary = "Convert integer to real (exact)";
   let arguments = (ins APIntLike:$input);
   let results = (outs APRealLike:$result);
   let assemblyFormat =
@@ -236,16 +223,6 @@ def AP_IntToRealOp : APOp<"int_to_real", [Pure]> {
 
 def AP_RealToIntOp : APOp<"real_to_int", [Pure]> {
   let summary = "Convert real to integer with rounding";
-  let description = [{
-    Converts a real to an integer using the specified rounding mode.
-
-    Example:
-    ```mlir
-    %r = ap.real_to_int %v {rounding_mode = #ap<rounding_mode floor>}
-           : !ap.real -> !ap.int
-    ```
-  }];
-
   let arguments = (ins APRealLike:$input, RoundingModeAttr:$rounding_mode);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
@@ -254,7 +231,7 @@ def AP_RealToIntOp : APOp<"real_to_int", [Pure]> {
 }
 
 def AP_ExtSIOp : APOp<"extsi", [Pure]> {
-  let summary = "Sign-extend fixed-width integer to AP integer";
+  let summary = "Signed fixed-width to AP integer";
   let arguments = (ins SignlessIntegerLike:$input);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
@@ -263,7 +240,7 @@ def AP_ExtSIOp : APOp<"extsi", [Pure]> {
 }
 
 def AP_ExtUIOp : APOp<"extui", [Pure]> {
-  let summary = "Zero-extend fixed-width integer to AP integer";
+  let summary = "Unsigned fixed-width to AP integer";
   let arguments = (ins SignlessIntegerLike:$input);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
@@ -272,7 +249,7 @@ def AP_ExtUIOp : APOp<"extui", [Pure]> {
 }
 
 def AP_TruncIOp : APOp<"trunci", [Pure]> {
-  let summary = "Truncate AP integer to fixed-width";
+  let summary = "Modular reduction to fixed-width";
   let arguments = (ins APIntLike:$input);
   let results = (outs SignlessIntegerLike:$result);
   let assemblyFormat =
@@ -312,11 +289,11 @@ def AP_ToIndexOp : APOp<"to_index", [Pure]> {
 // Arbitrary value constructors
 
 def AP_ArbitraryOp : APOp<"arbitrary", [Pure]> {
-  let summary = "Non-deterministic arbitrary-precision integer";
+  let summary = "Non-deterministic integer";
   let description = [{
-    Produces a non-deterministic integer value. The result is a valid value
-    but which specific value is unspecified. Used to lower ASL's ARBITRARY
-    expression for integer types.
+    Produces a valid but unspecified arbitrary-precision integer.
+    Lowers per-backend: free variable for SMT, undef for LLVM, zero for
+    simulation.
 
     Example:
     ```mlir
@@ -329,15 +306,13 @@ def AP_ArbitraryOp : APOp<"arbitrary", [Pure]> {
 }
 
 def AP_RArbitraryOp : APOp<"rarbitrary", [Pure]> {
-  let summary = "Non-deterministic arbitrary-precision real";
+  let summary = "Non-deterministic real";
   let description = [{
-    Produces a non-deterministic real value. The result is a valid value
-    but which specific value is unspecified. Used to lower ASL's ARBITRARY
-    expression for real types.
+    Produces a valid but unspecified exact rational value.
 
     Example:
     ```mlir
-    %x = ap.rarbitrary : !ap.real
+    %r = ap.rarbitrary : !ap.real
     ```
   }];
 
@@ -345,46 +320,36 @@ def AP_RArbitraryOp : APOp<"rarbitrary", [Pure]> {
   let assemblyFormat = "attr-dict `:` type($result)";
 }
 
-// Constraint operations
+// Constraint operation
 
-def AP_ConstrainOp : APOp<"constrain", [Pure]> {
+def AP_ConstrainOp : APOp<"constrain", [Pure, AttrSizedOperandSegments]> {
   let summary = "Assert value satisfies constraint";
   let description = [{
-    Asserts that the input integer satisfies the output type's constraint set.
-    Lowers to a runtime check or is elided if provably safe.
+    Asserts that the input integer belongs to the union of the given exact
+    values and inclusive ranges. The result is the same value with the
+    constraint attached for analysis purposes. Lowers to a runtime check
+    or is elided if provably safe.
+
+    The op takes one input value, a variadic list of exact values, and a
+    variadic list of range bounds (lo/hi pairs).
 
     Example:
     ```mlir
-    %x = ap.constrain %v : !ap.int to !ap.int<32, 64>
+    %x = ap.constrain %v, {%c4, %c8} : !ap.int
+    %y = ap.constrain %v, [%c0, %c255] : !ap.int
+    %z = ap.constrain %v, {%c7}, [%c1, %c5], [%c20, %N] : !ap.int
     ```
   }];
 
-  let arguments = (ins APIntLike:$input);
+  let arguments = (ins
+    APIntLike:$input,
+    Variadic<APIntLike>:$exactValues,
+    Variadic<APIntLike>:$rangeBounds
+  );
   let results = (outs APIntLike:$result);
-  let assemblyFormat =
-    "$input attr-dict `:` type($input) `to` type($result)";
+
+  let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
-  let hasFolder = 1;
-}
-
-def AP_RelaxOp : APOp<"relax", [Pure]> {
-  let summary = "Drop constraints (zero cost)";
-  let description = [{
-    Drops the constraint set from an integer type. This is a zero-cost
-    operation.
-
-    Example:
-    ```mlir
-    %y = ap.relax %x : !ap.int<32, 64> to !ap.int
-    ```
-  }];
-
-  let arguments = (ins APIntLike:$input);
-  let results = (outs APIntLike:$result);
-  let assemblyFormat =
-    "$input attr-dict `:` type($input) `to` type($result)";
-  let hasVerifier = 1;
-  let hasFolder = 1;
 }
 
 #endif // SLKIT_DIALECT_AP_APOPS_TD

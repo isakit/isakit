@@ -12,24 +12,14 @@ class AP_Type<string name, string typeMnemonic, list<Trait> traits = []>
 def AP_IntType : AP_Type<"Int", "int"> {
   let summary = "Arbitrary-precision integer type";
   let description = [{
-    Represents a mathematical integer (Z). Optionally carries a static
-    constraint set describing the possible values. The constraint set is a
-    sorted, non-overlapping list of [lo, hi] inclusive range pairs.
+    Represents a mathematical integer (Z). Constraints on the value set are
+    expressed as `ap.constrain` operations, not as type parameters.
 
-    Examples:
+    Example:
     ```mlir
-    !ap.int                     // unconstrained
-    !ap.int<8>                  // exactly 8
-    !ap.int<32, 64>             // exactly 32 or 64
-    !ap.int<0 to 255>             // range [0, 255]
-    !ap.int<0 to 7, 16 to 23>       // disjoint ranges
+    !ap.int
     ```
   }];
-  let parameters = (ins
-    ArrayRefParameter<"int64_t", "constraint range bounds (lo/hi pairs)">:$constraintBounds
-  );
-  let hasCustomAssemblyFormat = 1;
-  let genVerifyDecl = 1;
 }
 
 def AP_RealType : AP_Type<"Real", "real"> {

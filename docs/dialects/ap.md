@@ -1,4 +1,4 @@
-# AP Dialect — Arbitrary Precision Arithmetic
+# AP Dialect -- Arbitrary Precision Arithmetic
 
 The `ap` dialect provides operations on arbitrary-precision integers and reals.
 It is the arbitrary-precision analog of MLIR's `arith` dialect: same role, same
@@ -7,38 +7,30 @@ source language.
 
 ## Types
 
-### `!ap.int` — Arbitrary-precision integer
+### `!ap.int` -- Arbitrary-precision integer
 
-Represents a mathematical integer (Z). Optionally carries a static constraint
-set describing the possible values.
+Represents a mathematical integer (Z). The type itself carries no constraint
+information -- constraints are expressed as operations (see
+[Constraints](#constraints)).
 
 ```mlir
-!ap.int                     // unconstrained
-!ap.int<8>                  // exactly 8
-!ap.int<32, 64>             // exactly 32 or 64
-!ap.int<0 to 255>           // range [0, 255]
-!ap.int<0 to 7, 16 to 23>  // disjoint ranges
+!ap.int
 ```
 
-**Internal representation**: sorted, non-overlapping list of `[lo, hi]`
-inclusive range pairs. Each bound is an `int64_t`. Exact value N is `[N, N]`.
-Canonicalized by merging adjacent/overlapping ranges. Constraint bounds that
-exceed `int64_t` range are accepted during parsing but the constraint set is
-silently dropped, producing an unconstrained `!ap.int`.
+All `ap` integer operations accept `!ap.int` via the `APIntLike` type
+constraint.
 
-**Syntax**: bare integers are exact values, `to` denotes inclusive ranges,
-commas separate constraint elements.
+### `!ap.real` -- Arbitrary-precision real
 
-All `ap` integer operations accept any `!ap.int` variant via an `APIntLike`
-type constraint.
+Represents an exact rational number (Q).
 
-### `!ap.real` — Arbitrary-precision real
-
-Represents an exact rational number (Q). No constraint variant.
+```mlir
+!ap.real
+```
 
 ## Attributes
 
-### `#ap.rational` — Rational number attribute
+### `#ap.rational` -- Rational number attribute
 
 Stores an exact rational as a reduced `numerator / denominator` pair.
 Invariants: denominator is always positive, the fraction is reduced by GCD,
@@ -55,8 +47,8 @@ Canonicalization during construction: `6 / 14` becomes `3 / 7`,
 
 ## Operations
 
-All arithmetic operations are `Pure`. A type constraint `APIntLike` matches
-any `!ap.int` regardless of constraints; `APRealLike` matches `!ap.real`.
+All arithmetic operations are `Pure`. `APIntLike` matches `!ap.int`;
+`APRealLike` matches `!ap.real`.
 
 ### Constants
 
@@ -98,7 +90,7 @@ any `!ap.int` regardless of constraints; `APRealLike` matches `!ap.real`.
 ```
 
 Predicates: `eq`, `ne`, `lt`, `le`, `gt`, `ge`. No signed/unsigned
-distinction — arbitrary-precision integers are inherently signed.
+distinction -- arbitrary-precision integers are inherently signed.
 
 ### Real Arithmetic
 
@@ -156,17 +148,40 @@ for simulation.
        : !ap.real -> !ap.int
 ```
 
-### Constraint Operations
+### Constraints
 
-| Op | Signature | Description |
-|---|---|---|
-| `ap.constrain` | `(!ap.int) -> !ap.int<C>` | Assert value satisfies constraint; lowers to runtime check or is elided if provably safe |
-| `ap.relax` | `(!ap.int<C>) -> !ap.int` | Drop constraints (zero cost) |
+Constraints restrict the set of values an `!ap.int` can hold. They are
+expressed as ops rather than type parameters, so constraint bounds can
+reference SSA values (e.g., function type parameters).
+
+#### `ap.constrain`
+
+Assert that a value belongs to a set of exact values and/or inclusive ranges.
+The result is the same value with the constraint attached for analysis purposes.
+Lowers to a runtime check or is elided if provably safe.
+
+Takes one `!ap.int` input, an optional set of exact `!ap.int` values in
+braces, and an optional set of `[lo, hi]` inclusive ranges in brackets. At
+least one exact value or range must be provided.
 
 ```mlir
-%x = ap.constrain %v : !ap.int to !ap.int<32, 64>
-%y = ap.relax %x : !ap.int<32, 64> to !ap.int
+// Exact values: integer{4, 8}
+%x = ap.constrain %v, {%c4, %c8} : !ap.int
+
+// Range: integer{0..255}
+%y = ap.constrain %v, [%c0, %c255] : !ap.int
+
+// Mixed: integer{7, 1..5, 20..N}
+%z = ap.constrain %v, {%c7}, [%c1, %c5], [%c20, %N] : !ap.int
+
+// Parametric constraint: integer{0..N-1}
+%w = ap.constrain %v, [%c0, %n_minus_1] : !ap.int
 ```
+
+When all bound operands are `ap.constant`, the constraint is statically
+known and can be used by analysis passes. When bounds are dynamic (e.g.,
+function type parameters), the constraint becomes fully static after
+monomorphization resolves the parameters.
 
 ## Constant Folding
 
@@ -180,45 +195,60 @@ rational `n/1`, and `real_to_int` divides numerator by denominator with the
 specified rounding mode.
 
 The `constrain` fold emits a compile-time error if a constant provably violates
-the constraint set.
+a fully-static constraint set.
 
 ## Constraint Propagation
 
-Not built into ops — a dedicated analysis pass propagates constraints through
-arithmetic using interval arithmetic over constraint sets:
+A dedicated analysis pass (`ap-propagate-constraints`) inserts `ap.constrain`
+ops after arithmetic operations based on the constraints of their operands.
+It uses interval arithmetic over constraint sets:
 
-```
-addi(!ap.int<0 to 10>, !ap.int<0 to 20>)   -> !ap.int<0 to 30>
-muli(!ap.int<-5 to 5>, !ap.int<0 to 10>)   -> !ap.int<-50 to 50>
-negi(!ap.int<0 to 255>)                     -> !ap.int<-255 to 0>
-addi(!ap.int<32, 64>, !ap.int<0>)           -> !ap.int<32, 64>
+```mlir
+// Before:
+%a = ap.constrain %raw_a, [%c0, %c10] : !ap.int
+%b = ap.constrain %raw_b, [%c0, %c20] : !ap.int
+%sum = ap.addi %a, %b : !ap.int
+
+// After constraint propagation:
+%a = ap.constrain %raw_a, [%c0, %c10] : !ap.int
+%b = ap.constrain %raw_b, [%c0, %c20] : !ap.int
+%sum_raw = ap.addi %a, %b : !ap.int
+%sum = ap.constrain %sum_raw, [%c0, %c30] : !ap.int
 ```
 
-This pass tightens result types, enabling downstream lowering and
-monomorphization to use the minimal set of concrete types.
+This enables downstream passes (width selection, `ap-expand-to-index`) to
+determine concrete ranges for values.
 
 ## Lowering Strategy
 
-1. **Constraint inference** — propagate constraints through the IR.
-2. **Monomorphization** — specialize generic functions based on constraint sets.
-3. **Width selection** — choose the narrowest `iN` covering each constraint
+1. **Constraint propagation** -- insert `ap.constrain` ops through the IR based
+   on arithmetic rules.
+2. **Expand to index** (`ap-expand-to-index`) -- for `ap.to_index` with small
+   discrete constraint sets, expand to `scf.if` chains yielding constant
+   indices.
+3. **Monomorphization** -- specialize generic functions for concrete type
+   parameter values, making parametric constraints static.
+4. **Width selection** -- choose the narrowest `iN` covering each constraint
    range.
-4. **Lower to `arith`** — replace `ap.addi` with `arith.addi` on `iN`, insert
+5. **Lower to `arith`** -- replace `ap.addi` with `arith.addi` on `iN`, insert
    overflow checks where needed.
-5. **Fallback** — unconstrained integers lower to a runtime bigint library;
+6. **Fallback** -- unconstrained integers lower to a runtime bigint library;
    reals lower to a rational arithmetic library.
 
 ## Example
 
 ```mlir
-func.func @add_constrained(%a: !ap.int<32, 64>, %b: !ap.int<0 to 10>) -> !ap.int {
-  %sum = ap.addi %a, %b : !ap.int<32, 64>, !ap.int<0 to 10> -> !ap.int
+func.func @add_constrained(%a: !ap.int, %b: !ap.int) -> !ap.int {
+  %c32 = ap.constant 32 : !ap.int
+  %c64 = ap.constant 64 : !ap.int
+  %a_c = ap.constrain %a, {%c32, %c64} : !ap.int
+  %c0 = ap.constant 0 : !ap.int
+  %c10 = ap.constant 10 : !ap.int
+  %b_c = ap.constrain %b, [%c0, %c10] : !ap.int
+  %sum = ap.addi %a_c, %b_c : !ap.int
   return %sum : !ap.int
 }
 
-// After constraint inference:
-func.func @add_constrained(%a: !ap.int<32, 64>, %b: !ap.int<0 to 10>) -> !ap.int<32 to 74> {
-  %sum = ap.addi %a, %b : !ap.int<32, 64>, !ap.int<0 to 10> -> !ap.int<32 to 74>
-  return %sum : !ap.int<32 to 74>
-}
+// After constraint propagation, an ap.constrain is inserted on %sum
+// with the range [32, 74] (= {32,64} + {0..10}).
 ```

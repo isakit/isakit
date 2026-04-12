@@ -24,4 +24,17 @@ def APExpandToIndex : Pass<"ap-expand-to-index", "mlir::func::FuncOp"> {
   ];
 }
 
+def APPropagateConstraints : Pass<"ap-propagate-constraints", "mlir::func::FuncOp"> {
+  let summary = "Propagate integer constraints through arithmetic";
+  let description = [{
+    For each AP integer arithmetic op whose inputs have constraints (via
+    ap.constrain), inserts an ap.constrain on the result with bounds computed
+    from the input bounds using interval arithmetic. The bound computations
+    are expressed as AP ops so that canonicalize folds them to constants.
+  }];
+  let dependentDialects = [
+    "slkit::ap::APDialect"
+  ];
+}
+
 #endif // SLKIT_DIALECT_AP_PASSES_TD

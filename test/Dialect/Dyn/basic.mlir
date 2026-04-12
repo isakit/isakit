@@ -167,12 +167,11 @@ func.func @ap_conversions(%bv: !dyn.bits, %ai: !ap.int, %w: index) {
   return
 }
 
-// CHECK-LABEL: func.func @ap_conversions_constrained
-func.func @ap_conversions_constrained(%bv: !dyn.bits, %ai: !ap.int<0 to 255>,
-                                      %w: index) {
-  // CHECK: dyn.from_int %arg1, %arg2 : (!ap.int<0 to 255>, index) -> !dyn.bits
-  %0 = dyn.from_int %ai, %w : (!ap.int<0 to 255>, index) -> !dyn.bits
-  // CHECK: dyn.to_uint %arg0 : !dyn.bits -> !ap.int<0 to 255>
-  %1 = dyn.to_uint %bv : !dyn.bits -> !ap.int<0 to 255>
+// CHECK-LABEL: func.func @ap_conversions_int
+func.func @ap_conversions_int(%bv: !dyn.bits, %ai: !ap.int, %w: index) {
+  // CHECK: dyn.from_int %arg1, %arg2 : (!ap.int, index) -> !dyn.bits
+  %0 = dyn.from_int %ai, %w : (!ap.int, index) -> !dyn.bits
+  // CHECK: dyn.to_uint %arg0 : !dyn.bits -> !ap.int
+  %1 = dyn.to_uint %bv : !dyn.bits -> !ap.int
   return
 }

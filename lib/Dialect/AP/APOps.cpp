@@ -383,40 +383,70 @@ OpFoldResult ToIndexOp::fold(FoldAdaptor adaptor) {
   return IntegerAttr::get(indexTy, val);
 }
 
-// Constraint folds
+// ap.constrain: custom parsing and printing.
+//
+// Syntax: ap.constrain %input, {%v0, %v1}, [%lo0, %hi0], [%lo1, %hi1] : !ap.int
 
-OpFoldResult ConstrainOp::fold(FoldAdaptor adaptor) {
-  auto v = getInt(adaptor.getInput());
-  if (!v)
-    return {};
-  APInt val = *v;
-  // Check if the constant satisfies all constraint ranges.
-  auto resultType = cast<IntType>(getResult().getType());
-  ArrayRef<int64_t> bounds = resultType.getConstraintBounds();
-  int64_t sval = val.getSExtValue();
-  bool satisfied = false;
-  for (size_t i = 0; i < bounds.size(); i += 2) {
-    if (sval >= bounds[i] && sval <= bounds[i + 1]) {
-      satisfied = true;
-      break;
+ParseResult ConstrainOp::parse(OpAsmParser &parser, OperationState &result) {
+  OpAsmParser::UnresolvedOperand input;
+  if (parser.parseOperand(input))
+    return failure();
+
+  SmallVector<OpAsmParser::UnresolvedOperand> exactValues;
+  SmallVector<OpAsmParser::UnresolvedOperand> rangeBounds;
+
+  // Parse comma-separated constraint specs: {v, v, ...} and [lo, hi].
+  while (succeeded(parser.parseOptionalComma())) {
+    if (succeeded(parser.parseOptionalLBrace())) {
+      // Exact values: {v0, v1, ...}
+      if (parser.parseOperandList(exactValues) || parser.parseRBrace())
+        return failure();
+    } else if (succeeded(parser.parseOptionalLSquare())) {
+      // Range: [lo, hi]
+      OpAsmParser::UnresolvedOperand lo, hi;
+      if (parser.parseOperand(lo) || parser.parseComma() ||
+          parser.parseOperand(hi) || parser.parseRSquare())
+        return failure();
+      rangeBounds.push_back(lo);
+      rangeBounds.push_back(hi);
+    } else {
+      return parser.emitError(parser.getCurrentLocation(),
+                              "expected '{' or '['");
     }
   }
-  if (!satisfied) {
-    SmallString<16> valStr;
-    val.toStringSigned(valStr);
-    emitError("constant value ")
-        << valStr << " does not satisfy constraint " << resultType;
-    return {};
-  }
-  return makeAttr(getContext(), val);
+
+  Type intTy;
+  if (parser.parseColon() || parser.parseType(intTy))
+    return failure();
+
+  if (parser.resolveOperand(input, intTy, result.operands))
+    return failure();
+  if (parser.resolveOperands(exactValues, intTy, result.operands))
+    return failure();
+  if (parser.resolveOperands(rangeBounds, intTy, result.operands))
+    return failure();
+
+  result.addAttribute(
+      ConstrainOp::getOperandSegmentSizeAttr(),
+      parser.getBuilder().getDenseI32ArrayAttr(
+          {1, static_cast<int32_t>(exactValues.size()),
+           static_cast<int32_t>(rangeBounds.size())}));
+  result.addTypes(intTy);
+  return success();
 }
 
-OpFoldResult RelaxOp::fold(FoldAdaptor adaptor) {
-  auto v = getInt(adaptor.getInput());
-  if (!v)
-    return {};
-  // Relaxing drops constraints; the value is unchanged.
-  return makeAttr(getContext(), *v);
+void ConstrainOp::print(OpAsmPrinter &printer) {
+  printer << ' ' << getInput();
+  if (!getExactValues().empty()) {
+    printer << ", {";
+    llvm::interleaveComma(getExactValues(), printer);
+    printer << '}';
+  }
+  for (unsigned i = 0; i < getRangeBounds().size(); i += 2) {
+    printer << ", [" << getRangeBounds()[i] << ", "
+            << getRangeBounds()[i + 1] << ']';
+  }
+  printer << " : " << getResult().getType();
 }
 
 // Real fold helpers
@@ -658,16 +688,10 @@ OpFoldResult RealToIntOp::fold(FoldAdaptor adaptor) {
 // Verifiers
 
 LogicalResult ConstrainOp::verify() {
-  auto resultType = mlir::cast<IntType>(getResult().getType());
-  if (resultType.getConstraintBounds().empty())
-    return emitOpError("result type must be constrained");
-  return success();
-}
-
-LogicalResult RelaxOp::verify() {
-  auto resultType = mlir::cast<IntType>(getResult().getType());
-  if (!resultType.getConstraintBounds().empty())
-    return emitOpError("result type must be unconstrained");
+  if (getExactValues().empty() && getRangeBounds().empty())
+    return emitOpError("requires at least one exact value or range");
+  if (getRangeBounds().size() % 2 != 0)
+    return emitOpError("range bounds must be lo/hi pairs");
   return success();
 }
 
