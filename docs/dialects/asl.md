@@ -473,10 +473,12 @@ Returns `!asl.ref<T>`, the SSA value used by subsequent reads and assigns.
 
 ### Assignment
 
-Writes a value through an l-expression ref. Carries `MemWrite` effect.
+Writes a value to a variable ref. Carries `MemWrite` effect. Assigns always
+write to a root variable ref (from `asl.decl`), never to an intermediate
+l-expression ref.
 
 ```mlir
-asl.assign %lexpr, %value : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+asl.assign %x_ref, %value : !asl.ref<!asl.bits<32>>, !asl.bits<32>
 ```
 
 ### Procedure Call
@@ -564,48 +566,58 @@ asl.stmt.pragma "name"(%args...)
 
 `asl.unreachable` has trait `Terminator`.
 
-## L-Expression Ops
+## Functional Update Ops
 
-L-expressions build a reference chain for assignment targets. They mirror the
-`LExprDesc` variants in the AST and produce `!asl.ref<T>`.
-
-```tablegen
-class ASL_LExprOp<string mnemonic, list<Trait> traits = []>
-    : ASL_Op<mnemonic, traits>;
-```
-
-### LEVar
-
-No op needed. The `%ref` SSA value from `asl.decl` is used directly as the
-assignment target. This is a natural consequence of the ref-based model --
-variable identity is tracked by the SSA value, not a string name.
-
-### Other L-Expressions
+L-expression chains from the AST are desugared during IRGen into
+read-modify-write sequences. For example, `x[7:0] = val` becomes:
 
 ```mlir
-// LEDiscard -- write-only sink
+%old = asl.read %x_ref : !asl.ref<!asl.bits<32>> -> !asl.bits<32>
+%new = asl.set_slice %old[%s], %val : ...
+asl.assign %x_ref, %new : !asl.ref<!asl.bits<32>>, !asl.bits<32>
+```
+
+This keeps the IR simple: assigns always write to a root variable ref, and
+MLIR's built-in mem2reg can promote refs to SSA values directly (via
+`PromotableAllocationOpInterface` on `asl.decl` and
+`PromotableMemOpInterface` on `asl.read`/`asl.assign`).
+
+Nested l-expressions are handled recursively during IRGen. For
+`r.data[7:0] = val`:
+
+```mlir
+%old_r = asl.read %r_ref : ...
+%old_data = asl.get_field %old_r, "data" : ...
+%new_data = asl.set_slice %old_data[%s], %val : ...
+%new_r = asl.set_field %old_r, "data", %new_data : ...
+asl.assign %r_ref, %new_r : ...
+```
+
+### Update Ops
+
+```mlir
+// Replace a bitslice
+%new = asl.set_slice %base[%s0, %s1], %val : ...
+
+// Replace a record field
+%new = asl.set_field %base, "N", %val : ...
+
+// Replace multiple record fields
+%new = asl.set_fields %base, ["N", "Z"], %val : ...
+
+// Replace an array element
+%new = asl.set_array %base[%idx], %val : ...
+
+// Replace an enum-indexed array element
+%new = asl.set_enum_array %base[%key], %val : ...
+```
+
+### Discard
+
+Write-only sink for assignments whose result is unused (e.g., `- = f()`).
+
+```mlir
 %d = asl.lexpr.discard : !asl.ref<!asl.bits<32>>
-
-// LESlice -- narrow ref to a bitslice
-%sr = asl.lexpr.slice %ref[%s0, %s1] : !asl.ref<!asl.bits<64>>
-
-// LESetArray -- index into array ref
-%ar = asl.lexpr.set_array %ref[%idx] : !asl.ref<!asl.array<...>>
-
-// LESetEnumArray -- enum index into array ref
-%er = asl.lexpr.set_enum_array %ref[%key] : !asl.ref<!asl.array<...>>
-
-// LESetField -- field of record ref
-%fr = asl.lexpr.set_field %ref, "N" : !asl.ref<!asl.record<...>>
-
-// LESetFields -- multiple fields (bit-packing)
-%mr = asl.lexpr.set_fields %ref, ["N", "Z"] : !asl.ref<!asl.record<...>>
-
-// LESetCollectionFields -- global collection fields
-%cr = asl.lexpr.set_collection_fields "PSTATE", ["N", "Z"]
-
-// LEDestructuring -- tuple destructuring
-%a, %b = asl.lexpr.destructure %ref : !asl.ref<!asl.tuple<...>>
 ```
 
 ## AST Node Mapping
@@ -616,9 +628,9 @@ variable identity is tracked by the SSA value, not a string name.
 | `SPass` | No-op | Eliminated -- produces no ops |
 | `ExprDesc` (19 variants) | Expressions | ~15 Pure ops + call + read |
 | `StmtDesc` (16 variants) | Statements | 14 ops (minus SSeq, SPass) |
-| `LExprDesc` (9 variants) | L-expressions | 8 ops (LEVar uses ref directly) |
+| `LExprDesc` (9 variants) | L-expressions | Desugared during IRGen into read-modify-write sequences using functional update ops |
 | `DeclDesc` (4 variants) | Top-level decls | 4 structure ops |
-| `TypeDesc` (12 variants) | Types | 14 custom MLIR types |
+| `TypeDesc` (12 variants) | Types | 15 custom MLIR types |
 | `PatternDesc` (9 variants) | Patterns | 9 pattern ops |
 | `Slice` (4 variants) | Slice descriptors | 4 slice ops |
 

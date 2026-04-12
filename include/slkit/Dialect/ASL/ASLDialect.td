@@ -38,8 +38,4 @@ class ASL_ExprOp<string mnemonic, list<Trait> traits = []>
 class ASL_StmtOp<string mnemonic, list<Trait> traits = []>
     : ASL_Op<mnemonic, traits>;
 
-/// Base class for l-expression ops.
-class ASL_LExprOp<string mnemonic, list<Trait> traits = []>
-    : ASL_Op<mnemonic, traits>;
-
 #endif // SLKIT_DIALECT_ASL_ASLDIALECT_TD

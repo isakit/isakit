@@ -4,59 +4,58 @@
 include "slkit/Dialect/ASL/ASLDialect.td"
 include "slkit/Dialect/ASL/ASLTypes.td"
 
-def LExprDiscardOp : ASL_LExprOp<"lexpr.discard"> {
+// Functional update ops for compound assignment targets.
+//
+// L-expression chains are desugared during IRGen into read-modify-write
+// sequences using these ops. For example, `x[7:0] = val` becomes:
+//
+//   %old = asl.read %x_ref
+//   %new = asl.set_slice %old, %hi, %lo, %val
+//   asl.assign %x_ref, %new
+//
+// This keeps the IR simple: assigns always write to a root variable ref,
+// and mem2reg can promote refs to SSA values directly.
+
+def SetSliceOp : ASL_ExprOp<"set_slice"> {
+  let summary = "Functional update: replace a bitslice";
+  let arguments = (ins AnyType:$base, Variadic<ASL_SliceType>:$slices,
+                       AnyType:$value);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$base `[` $slices `]` `,` $value attr-dict `:` functional-type(operands, results)";
+}
+
+def SetFieldOp : ASL_ExprOp<"set_field"> {
+  let summary = "Functional update: replace a record field";
+  let arguments = (ins AnyType:$base, StrAttr:$field, AnyType:$value);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$base `,` $field `,` $value attr-dict `:` functional-type(operands, results)";
+}
+
+def SetFieldsOp : ASL_ExprOp<"set_fields"> {
+  let summary = "Functional update: replace multiple record fields";
+  let arguments = (ins AnyType:$base, ArrayAttr:$fields, AnyType:$value);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$base `,` $fields `,` $value attr-dict `:` functional-type(operands, results)";
+}
+
+def SetArrayOp : ASL_ExprOp<"set_array"> {
+  let summary = "Functional update: replace an array element";
+  let arguments = (ins AnyType:$base, AnyType:$index, AnyType:$value);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$base `[` $index `]` `,` $value attr-dict `:` functional-type(operands, results)";
+}
+
+def SetEnumArrayOp : ASL_ExprOp<"set_enum_array"> {
+  let summary = "Functional update: replace an enum-indexed array element";
+  let arguments = (ins AnyType:$base, AnyType:$key, AnyType:$value);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = "$base `[` $key `]` `,` $value attr-dict `:` functional-type(operands, results)";
+}
+
+def LExprDiscardOp : ASL_Op<"lexpr.discard"> {
   let summary = "Write-only sink (discard assignment target)";
   let results = (outs ASL_RefType:$result);
   let assemblyFormat = "attr-dict `:` type($result)";
-}
-
-def LExprSliceOp : ASL_LExprOp<"lexpr.slice"> {
-  let summary = "Narrow ref to a bitslice";
-  let arguments = (ins ASL_RefType:$ref, Variadic<ASL_SliceType>:$slices);
-  let results = (outs ASL_RefType:$result);
-  let assemblyFormat = "$ref `[` $slices `]` attr-dict `:` functional-type(operands, results)";
-}
-
-def LExprSetArrayOp : ASL_LExprOp<"lexpr.set_array"> {
-  let summary = "Index into an array ref";
-  let arguments = (ins ASL_RefType:$ref, AnyType:$index);
-  let results = (outs ASL_RefType:$result);
-  let assemblyFormat = "$ref `[` $index `]` attr-dict `:` functional-type(operands, results)";
-}
-
-def LExprSetEnumArrayOp : ASL_LExprOp<"lexpr.set_enum_array"> {
-  let summary = "Enum-index into an array ref";
-  let arguments = (ins ASL_RefType:$ref, AnyType:$key);
-  let results = (outs ASL_RefType:$result);
-  let assemblyFormat = "$ref `[` $key `]` attr-dict `:` functional-type(operands, results)";
-}
-
-def LExprSetFieldOp : ASL_LExprOp<"lexpr.set_field"> {
-  let summary = "Field of a record ref";
-  let arguments = (ins ASL_RefType:$ref, StrAttr:$field);
-  let results = (outs ASL_RefType:$result);
-  let assemblyFormat = "$ref `,` $field attr-dict `:` functional-type(operands, results)";
-}
-
-def LExprSetFieldsOp : ASL_LExprOp<"lexpr.set_fields"> {
-  let summary = "Multiple fields of a record ref";
-  let arguments = (ins ASL_RefType:$ref, ArrayAttr:$fields);
-  let results = (outs ASL_RefType:$result);
-  let assemblyFormat = "$ref `,` $fields attr-dict `:` functional-type(operands, results)";
-}
-
-def LExprSetCollectionFieldsOp : ASL_LExprOp<"lexpr.set_collection_fields"> {
-  let summary = "Global collection field access";
-  let arguments = (ins StrAttr:$name, ArrayAttr:$fields);
-  let results = (outs ASL_RefType:$result);
-  let assemblyFormat = "$name `,` $fields attr-dict `:` type($result)";
-}
-
-def LExprDestructureOp : ASL_LExprOp<"lexpr.destructure"> {
-  let summary = "Tuple destructuring into multiple refs";
-  let arguments = (ins ASL_RefType:$ref);
-  let results = (outs Variadic<ASL_RefType>:$results);
-  let assemblyFormat = "$ref attr-dict `:` functional-type(operands, results)";
 }
 
 #endif // SLKIT_DIALECT_ASL_ASLLEXPRESSIONS_TD

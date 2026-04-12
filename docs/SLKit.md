@@ -9,3 +9,4 @@ For ASL we will have an ASL dialect that will match the AST ops produced by the 
 * `ap` for arbitrary precision integers and reals -- new dialect that we will implement.
 * `ecf` for exceptional control flow -- new dialect that we will implement.
 * `dyn` for dynamically sized bitvectors -- new dialect that we will implement.
+* `var` for local and global mutable state -- new dialect that we will implement.

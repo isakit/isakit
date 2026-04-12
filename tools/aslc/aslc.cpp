@@ -1,6 +1,7 @@
 #include "slkit/Dialect/ASL/ASLDialect.h"
 #include "slkit/Frontend/AST.h"
 #include "slkit/Frontend/ASTDump.h"
+#include "slkit/Frontend/ASTPrint.h"
 #include "slkit/Frontend/MsgPackReader.h"
 #include "slkit/IRGen/IRGen.h"
 #include "mlir/IR/MLIRContext.h"
@@ -25,6 +26,9 @@ static cl::opt<bool> noTypeCheck("no-type-check",
                                  cl::init(false));
 static cl::opt<bool> dumpAST("dump-ast",
                               cl::desc("Dump the parsed AST"),
+                              cl::init(false));
+static cl::opt<bool> emitASL("emit-asl",
+                              cl::desc("Pretty-print ASL source"),
                               cl::init(false));
 static cl::opt<bool> emitMLIR("emit-mlir",
                                cl::desc("Emit MLIR (ASL dialect)"),
@@ -136,6 +140,11 @@ int main(int argc, char **argv) {
 
   if (dumpAST) {
     slkit::ast::dump(ast, outs());
+    return 0;
+  }
+
+  if (emitASL) {
+    slkit::ast::print(ast, outs());
     return 0;
   }
 

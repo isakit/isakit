@@ -1,4 +1,6 @@
 add_llvm_library(SLKitFrontend
+  ASTDump.cpp
+  ASTPrint.cpp
   MsgPackReader.cpp
 
   ADDITIONAL_HEADER_DIRS
