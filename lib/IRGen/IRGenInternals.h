@@ -2,11 +2,30 @@
 #define SLKIT_IRGEN_IRGENINTERNALS_H
 
 #include "slkit/Frontend/AST.h"
+#include "slkit/Dialect/AP/APDialect.h"
+#include "slkit/Dialect/AP/APOps.h"
+#include "slkit/Dialect/AP/APTypes.h"
+#include "slkit/Dialect/Dyn/DynDialect.h"
+#include "slkit/Dialect/Dyn/DynOps.h"
+#include "slkit/Dialect/Dyn/DynTypes.h"
+#include "slkit/Dialect/ECF/ECFDialect.h"
+#include "slkit/Dialect/ECF/ECFOps.h"
+#include "slkit/Dialect/Var/VarDialect.h"
+#include "slkit/Dialect/Var/VarOps.h"
+#include "slkit/Dialect/Var/VarTypes.h"
+#include "circt/Dialect/Comb/CombOps.h"
+#include "circt/Dialect/HW/HWOps.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Math/IR/Math.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Location.h"
 #include "llvm/ADT/ScopedHashTable.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Error.h"
 
 namespace slkit {
@@ -34,13 +53,39 @@ private:
   // Global variable name -> MLIR type.
   llvm::StringMap<mlir::Type> globalTypes;
 
+  // Type parameter names for the current function being converted.
+  llvm::StringSet<> typeParams;
+
+  // Bitfield layout: type name -> list of (field_name, lo_bit, width).
+  llvm::StringMap<llvm::SmallVector<std::tuple<std::string, int, int>>>
+      bitfieldTable;
+
+  // Function name -> MLIR FunctionType signature.
+  llvm::StringMap<mlir::FunctionType> funcSignatures;
+
+  // Function name -> type parameter names.
+  llvm::StringMap<llvm::SmallVector<std::string>> funcTypeParamNames;
+
+  // Enum label name -> (enum type name, label index).
+  llvm::StringMap<std::pair<std::string, unsigned>> labelTable;
+
+  // The current function's return type (for return statements).
+  mlir::FunctionType currentFuncType;
+
   mlir::Location loc(const ast::Position &start, const ast::Position &end);
 
-  // First pass: register types and globals (Types.cpp)
+  // Try to evaluate a width expression as a compile-time constant.
+  std::optional<int64_t> tryEvalConstWidth(const ast::Expr &expr);
+
+  // Check if an expression references any type parameter.
+  bool refsTypeParam(const ast::Expr &expr);
+
+  // First pass: register types, globals, and function signatures (Types.cpp)
 
   mlir::LogicalResult registerDecls(const ast::AST &ast);
   mlir::LogicalResult registerTypeDecl(const ast::TypeDecl &typeDecl);
   mlir::LogicalResult registerGlobal(const ast::GlobalStorage &global);
+  mlir::LogicalResult registerFunc(const ast::Func &func);
 
   // Top-level declarations (IRGen.cpp)
 
@@ -52,7 +97,6 @@ private:
   // Expressions (Expressions.cpp)
 
   llvm::Expected<mlir::Value> convertExpr(const ast::Expr &expr);
-
   llvm::Expected<mlir::Value> convertLiteral(const ast::ELiteral &lit,
                                              mlir::Location loc);
   llvm::Expected<mlir::Value> convertVar(const ast::EVar &var,
@@ -94,6 +138,9 @@ private:
                                                mlir::Location loc);
   llvm::Expected<mlir::Value> convertPattern(const ast::EPattern &pat,
                                              mlir::Location loc);
+  llvm::Expected<mlir::Value> evaluatePattern(const ast::Pattern &pat,
+                                              mlir::Value matchVal,
+                                              mlir::Location loc);
 
   // L-expression assignment (LExpressions.cpp)
 
@@ -129,7 +176,13 @@ private:
   // Types (Types.cpp)
 
   llvm::Expected<mlir::Type> convertType(const ast::Ty &ty);
-  mlir::Value emitBaseValue(mlir::Type ty, mlir::Location loc);
+  mlir::Value emitBaseValue(mlir::Type ty, mlir::Location loc,
+                            mlir::Value dynWidth = nullptr);
+
+  // Coerce a value to a target type, handling dyn<->static and struct field
+  // conversions recursively.
+  mlir::Value coerceValue(mlir::Value val, mlir::Type targetTy,
+                          mlir::Location loc);
 };
 
 } // namespace slkit

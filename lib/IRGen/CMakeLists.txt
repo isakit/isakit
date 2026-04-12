@@ -10,5 +10,16 @@ add_llvm_library(SLKitIRGen
 
   LINK_LIBS
   SLKitFrontend
+  SLKitAP
+  SLKitDyn
+  SLKitECF
+  SLKitVar
+  CIRCTComb
+  CIRCTHW
   MLIRIR
+  MLIRArithDialect
+  MLIRControlFlowDialect
+  MLIRFuncDialect
+  MLIRMathDialect
+  MLIRSCFDialect
 )
