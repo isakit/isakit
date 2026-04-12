@@ -1,6 +1,6 @@
 #include "slkit/Conversion/ConversionPasses.h"
 #include "slkit/Dialect/AP/APOps.h"
-#include "slkit/Dialect/AP/APTypes.h"
+#include "slkit/Dialect/AP/APUtils.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 
@@ -13,46 +13,6 @@ namespace slkit {
 } // namespace slkit
 
 namespace {
-
-// Compute the minimum signed bit width needed to represent [lo, hi].
-static unsigned getMinWidth(int64_t lo, int64_t hi) {
-  unsigned loBits = APInt(64, lo, true).getSignificantBits();
-  unsigned hiBits = APInt(64, hi, true).getSignificantBits();
-  return std::max(std::max(loBits, hiBits), 1u);
-}
-
-// Try to extract static [lo, hi] from an ap.constrain op.
-static bool getStaticBounds(ConstrainOp constrainOp,
-                             int64_t &lo, int64_t &hi) {
-  lo = INT64_MAX;
-  hi = INT64_MIN;
-  auto getConst = [](Value v) -> std::optional<int64_t> {
-    auto constOp = v.getDefiningOp<ConstantOp>();
-    if (!constOp)
-      return std::nullopt;
-    APInt val = constOp.getValue();
-    if (val.getSignificantBits() > 64)
-      return std::nullopt;
-    return val.getSExtValue();
-  };
-  for (Value v : constrainOp.getExactValues()) {
-    auto c = getConst(v);
-    if (!c)
-      return false;
-    lo = std::min(lo, *c);
-    hi = std::max(hi, *c);
-  }
-  auto rangeBounds = constrainOp.getRangeBounds();
-  for (unsigned i = 0; i < rangeBounds.size(); i += 2) {
-    auto rlo = getConst(rangeBounds[i]);
-    auto rhi = getConst(rangeBounds[i + 1]);
-    if (!rlo || !rhi)
-      return false;
-    lo = std::min(lo, *rlo);
-    hi = std::max(hi, *rhi);
-  }
-  return lo <= hi;
-}
 
 // Map an AP comparison predicate to arith signed comparison.
 static arith::CmpIPredicate mapPredicate(Predicate pred) {

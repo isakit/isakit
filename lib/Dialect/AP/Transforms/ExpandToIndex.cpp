@@ -1,6 +1,6 @@
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/AP/APPasses.h"
-#include "slkit/Dialect/AP/APTypes.h"
+#include "slkit/Dialect/AP/APUtils.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -17,47 +17,6 @@ namespace ap {
 } // namespace slkit
 
 namespace {
-
-// Try to extract a constant int64_t from an ap.constant op.
-static std::optional<int64_t> getConstantInt(Value v) {
-  auto constOp = v.getDefiningOp<ConstantOp>();
-  if (!constOp)
-    return std::nullopt;
-  APInt val = constOp.getValue();
-  if (val.getSignificantBits() > 64)
-    return std::nullopt;
-  return val.getSExtValue();
-}
-
-// Enumerate the discrete values from an ap.constrain op. Returns false if
-// the total count exceeds maxValues or if any range bound is non-constant.
-static bool enumerateConstrainValues(ConstrainOp constrainOp,
-                                     unsigned maxValues,
-                                     SmallVectorImpl<int64_t> &values) {
-  // Exact values.
-  for (Value v : constrainOp.getExactValues()) {
-    auto c = getConstantInt(v);
-    if (!c)
-      return false;
-    values.push_back(*c);
-    if (values.size() > maxValues)
-      return false;
-  }
-  // Ranges.
-  auto rangeBounds = constrainOp.getRangeBounds();
-  for (unsigned i = 0; i < rangeBounds.size(); i += 2) {
-    auto lo = getConstantInt(rangeBounds[i]);
-    auto hi = getConstantInt(rangeBounds[i + 1]);
-    if (!lo || !hi)
-      return false;
-    for (int64_t v = *lo; v <= *hi; ++v) {
-      values.push_back(v);
-      if (values.size() > maxValues)
-        return false;
-    }
-  }
-  return !values.empty();
-}
 
 // Build a nested scf.if chain that compares the AP value against each
 // possible constant and yields the corresponding arith.constant index.
