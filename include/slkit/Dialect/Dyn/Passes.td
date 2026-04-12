@@ -30,4 +30,23 @@ def DynMonomorphize : Pass<"dyn-monomorphize", "mlir::ModuleOp"> {
   ];
 }
 
+def DynToComb : Pass<"dyn-to-comb", "mlir::ModuleOp"> {
+  let summary = "Lower statically-resolvable dyn ops to comb";
+  let description = [{
+    Convert `dyn` dialect operations to `comb` dialect equivalents when the
+    bitvector width can be statically resolved. Values originating from
+    `dyn.from_static`, `dyn.constant`, or width-constant `dyn.zeros`/`dyn.ones`
+    are traced through the dataflow graph; any downstream `dyn` op whose
+    `!dyn.bits` operands are all statically resolved is replaced by the
+    corresponding `comb` op on `iN` types.
+
+    Operations that cannot be resolved (e.g., truly dynamic widths or
+    `!ap.int` conversions) are left unchanged.
+  }];
+  let dependentDialects = [
+    "circt::comb::CombDialect",
+    "mlir::arith::ArithDialect"
+  ];
+}
+
 #endif // SLKIT_DIALECT_DYN_PASSES_TD

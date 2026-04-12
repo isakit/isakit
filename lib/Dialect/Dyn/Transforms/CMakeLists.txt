@@ -1,4 +1,5 @@
 add_llvm_library(SLKitDynTransforms
+  DynToComb.cpp
   Monomorphize.cpp
 
   ADDITIONAL_HEADER_DIRS
@@ -10,10 +11,11 @@ add_llvm_library(SLKitDynTransforms
   LINK_LIBS
   SLKitAP
   SLKitDyn
-  MLIRArithDialect
-  MLIRFuncDialect
   MLIRIR
   MLIRPass
+  MLIRArithDialect
+  MLIRFuncDialect
   MLIRSCFDialect
   MLIRTransformUtils
+  CIRCTComb
 )
