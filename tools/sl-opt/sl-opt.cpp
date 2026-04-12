@@ -2,6 +2,7 @@
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/Dyn/DynDialect.h"
 #include "slkit/Dialect/Dyn/DynOps.h"
+#include "slkit/Dialect/Dyn/DynPasses.h"
 #include "slkit/Dialect/ECF/ECFDialect.h"
 #include "slkit/Dialect/ECF/ECFOps.h"
 #include "slkit/Dialect/Var/VarDialect.h"
@@ -24,6 +25,7 @@
 
 int main(int argc, char **argv) {
   mlir::registerTransformsPasses();
+  slkit::dyn::registerPasses();
   slkit::var::registerPasses();
 
   mlir::DialectRegistry registry;

@@ -14,10 +14,9 @@ def VarGlobalDSE : Pass<"var-global-dse", "mlir::ModuleOp"> {
 def VarGlobalSROA : Pass<"var-global-sroa", "mlir::ModuleOp"> {
   let summary = "Decompose private globals of aggregate type";
   let description = [{
-    Replace private globals whose type implements `DestructurableTypeInterface`
-    (e.g., `!hw.struct`) with one global per sub-element. Reads are replaced
-    with per-field reads and a reconstruction of the aggregate. Writes are
-    replaced with field extractions and per-field writes.
+    Replace private globals of `!hw.struct` type with one global per field.
+    Reads are replaced with per-field reads and `hw.struct_create`. Writes
+    are replaced with `hw.struct_extract` per field and per-field writes.
   }];
 }
 

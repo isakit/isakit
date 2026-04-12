@@ -232,6 +232,7 @@ def Dyn_FromStaticOp : DynOp<"from_static", [Pure]> {
   let results = (outs DynBitsLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def Dyn_ToStaticOp : DynOp<"to_static", [Pure]> {
@@ -240,6 +241,7 @@ def Dyn_ToStaticOp : DynOp<"to_static", [Pure]> {
   let results = (outs SignlessIntegerLike:$result);
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
 }
 
 def Dyn_FromIntOp : DynOp<"from_int", [Pure]> {

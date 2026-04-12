@@ -40,6 +40,10 @@ func.func @write_public(%arg0: i32) {
   return
 }
 
+// Private global with no uses at all -- should be removed.
+// CHECK-NOT: var.global private @unused
+var.global private @unused : i64
+
 // Private global with only writes from multiple functions -- should be removed.
 // CHECK-NOT: var.global private @multi_write
 var.global private @multi_write : i64

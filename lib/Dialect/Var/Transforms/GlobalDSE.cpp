@@ -1,5 +1,6 @@
 #include "slkit/Dialect/Var/VarOps.h"
 #include "slkit/Dialect/Var/VarPasses.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/SymbolTable.h"
 
 using namespace mlir;
@@ -21,7 +22,6 @@ struct GlobalDSEPass : public slkit::var::impl::VarGlobalDSEBase<GlobalDSEPass> 
 
 void GlobalDSEPass::runOnOperation() {
   ModuleOp module = getOperation();
-  SymbolTable symbolTable(module);
 
   // Collect private globals that have no reads.
   SmallVector<GlobalOp> deadGlobals;

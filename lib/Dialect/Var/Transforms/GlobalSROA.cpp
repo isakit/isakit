@@ -1,6 +1,7 @@
 #include "slkit/Dialect/Var/VarOps.h"
 #include "slkit/Dialect/Var/VarPasses.h"
 #include "circt/Dialect/HW/HWOps.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/SymbolTable.h"
 
@@ -22,8 +23,7 @@ struct GlobalSROAPass
 };
 } // namespace
 
-// Build per-field values from an aggregate value. For struct types, emits
-// hw.struct_extract per field. For array types, emits hw.array_get per element.
+// Emit hw.struct_extract per field, returning the extracted values.
 static SmallVector<Value>
 extractFields(OpBuilder &builder, Location loc, Value aggregate,
               circt::hw::StructType structTy) {
@@ -32,13 +32,6 @@ extractFields(OpBuilder &builder, Location loc, Value aggregate,
     fields.push_back(circt::hw::StructExtractOp::create(
         builder, loc, field.type, aggregate, static_cast<uint32_t>(i)));
   return fields;
-}
-
-// Reconstruct an aggregate value from per-field values.
-static Value createAggregate(OpBuilder &builder, Location loc,
-                             circt::hw::StructType structTy,
-                             ValueRange fields) {
-  return circt::hw::StructCreateOp::create(builder, loc, structTy, fields);
 }
 
 void GlobalSROAPass::runOnOperation() {
@@ -121,8 +114,8 @@ void GlobalSROAPass::runOnOperation() {
               FlatSymbolRefAttr::get(fieldGlobals[i].getSymNameAttr()));
           fieldValues.push_back(fieldRead);
         }
-        Value aggregate =
-            createAggregate(b, readOp.getLoc(), structTy, fieldValues);
+        Value aggregate = circt::hw::StructCreateOp::create(
+            b, readOp.getLoc(), structTy, fieldValues);
         readOp.getResult().replaceAllUsesWith(aggregate);
         readOp.erase();
       } else if (auto writeOp = dyn_cast<GlobalWriteOp>(user)) {

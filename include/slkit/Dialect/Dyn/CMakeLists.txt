@@ -10,3 +10,7 @@ mlir_tablegen(DynAttributes.cpp.inc -gen-attrdef-defs -attrdefs-dialect=dyn)
 mlir_tablegen(DynEnums.h.inc -gen-enum-decls)
 mlir_tablegen(DynEnums.cpp.inc -gen-enum-defs)
 add_public_tablegen_target(MLIRDynIncGen)
+
+set(LLVM_TARGET_DEFINITIONS Passes.td)
+mlir_tablegen(Passes.h.inc -gen-pass-decls)
+add_public_tablegen_target(MLIRDynTransformsIncGen)

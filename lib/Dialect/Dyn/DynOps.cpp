@@ -75,6 +75,22 @@ void ConstantOp::print(OpAsmPrinter &printer) {
 
 OpFoldResult ConstantOp::fold(FoldAdaptor adaptor) { return getValueAttr(); }
 
+// to_static(from_static(%x)) -> %x when the types match.
+OpFoldResult ToStaticOp::fold(FoldAdaptor adaptor) {
+  if (auto fromStatic = getInput().getDefiningOp<FromStaticOp>()) {
+    if (fromStatic.getInput().getType() == getResult().getType())
+      return fromStatic.getInput();
+  }
+  return {};
+}
+
+// from_static(to_static(%x)) -> %x.
+OpFoldResult FromStaticOp::fold(FoldAdaptor adaptor) {
+  if (auto toStatic = getInput().getDefiningOp<ToStaticOp>())
+    return toStatic.getInput();
+  return {};
+}
+
 // Concat verifier (SameOperandsAndResultType handles this for other variadic ops)
 
 LogicalResult ConcatOp::verify() {
