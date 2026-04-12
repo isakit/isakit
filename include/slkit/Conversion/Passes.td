@@ -35,6 +35,22 @@ def VarToEmitC : Pass<"var-to-emitc", "mlir::ModuleOp"> {
   ];
 }
 
+def VarToLLVM : Pass<"var-to-llvm", "mlir::ModuleOp"> {
+  let summary = "Lower var dialect ops to LLVM dialect ops";
+  let description = [{
+    Converts var.global, var.global.read, var.global.write, and var.yield ops
+    to their LLVM equivalents (llvm.mlir.global, llvm.mlir.addressof, llvm.load,
+    llvm.store). Also lowers var.local, var.local.read, and var.local.write
+    to llvm.alloca, llvm.load, and llvm.store.
+
+    var.field_ref and var.array_ref must be eliminated (e.g. by SROA) before
+    running this pass.
+  }];
+  let dependentDialects = [
+    "mlir::LLVM::LLVMDialect"
+  ];
+}
+
 def APToArith : Pass<"ap-to-arith", "mlir::func::FuncOp"> {
   let summary = "Lower constrained AP integer ops to fixed-width arith ops";
   let description = [{
