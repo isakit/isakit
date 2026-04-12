@@ -242,6 +242,8 @@ func.func @conversions(%i: !ap.int, %r: !ap.real, %hw: i32, %idx: index) {
   %4 = ap.trunci %i : !ap.int -> i16
   // CHECK: ap.index_cast %arg3 : index -> !ap.int
   %5 = ap.index_cast %idx : index -> !ap.int
+  // CHECK: ap.to_index %arg0 : !ap.int -> index
+  %6 = ap.to_index %i : !ap.int -> index
   return
 }
 

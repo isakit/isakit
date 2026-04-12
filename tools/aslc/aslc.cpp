@@ -1,4 +1,3 @@
-#include "slkit/Dialect/ASL/ASLDialect.h"
 #include "slkit/Frontend/AST.h"
 #include "slkit/Frontend/ASTDump.h"
 #include "slkit/Frontend/ASTPrint.h"
@@ -31,7 +30,7 @@ static cl::opt<bool> emitASL("emit-asl",
                               cl::desc("Pretty-print ASL source"),
                               cl::init(false));
 static cl::opt<bool> emitMLIR("emit-mlir",
-                               cl::desc("Emit MLIR (ASL dialect)"),
+                               cl::desc("Emit MLIR"),
                                cl::init(false));
 
 static cl::list<std::string>
@@ -149,11 +148,7 @@ int main(int argc, char **argv) {
   }
 
   if (emitMLIR) {
-    mlir::DialectRegistry registry;
-    registry.insert<slkit::asl::ASLDialect>();
-
-    mlir::MLIRContext ctx(registry);
-    ctx.loadDialect<slkit::asl::ASLDialect>();
+    mlir::MLIRContext ctx;
 
     auto moduleOrErr = slkit::convertASTToMLIR(ctx, ast);
     if (!moduleOrErr) {

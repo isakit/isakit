@@ -8,9 +8,8 @@
 
 namespace slkit {
 
-/// Convert a parsed ASL AST into an MLIR module containing ASL dialect ops.
-/// The caller is responsible for registering all required dialects on the
-/// context before calling this function.
+/// Convert a parsed ASL AST into an MLIR module. IRGen lowers directly to
+/// core dialects (comb, hw, ap, dyn, ecf, var, cf, scf, func, arith).
 llvm::Expected<mlir::OwningOpRef<mlir::ModuleOp>>
 convertASTToMLIR(mlir::MLIRContext &ctx, const ast::AST &ast);
 

@@ -6,3 +6,7 @@ mlir_tablegen(VarDialect.cpp.inc -gen-dialect-defs -dialect=var)
 mlir_tablegen(VarTypes.h.inc -gen-typedef-decls -typedefs-dialect=var)
 mlir_tablegen(VarTypes.cpp.inc -gen-typedef-defs -typedefs-dialect=var)
 add_public_tablegen_target(MLIRVarIncGen)
+
+set(LLVM_TARGET_DEFINITIONS Passes.td)
+mlir_tablegen(Passes.h.inc -gen-pass-decls)
+add_public_tablegen_target(MLIRVarTransformsIncGen)

@@ -147,6 +147,7 @@ for simulation.
 | `ap.extui` | `(iN) -> !ap.int` | Unsigned interpretation of fixed-width to AP |
 | `ap.trunci` | `(!ap.int) -> iN` | Modular reduction to N bits |
 | `ap.index_cast` | `(index) -> !ap.int` | From MLIR index type |
+| `ap.to_index` | `(!ap.int) -> index` | To MLIR index type; runtime error if negative or too large |
 
 ```mlir
 %x = ap.extsi %hw_val : i32 -> !ap.int

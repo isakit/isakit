@@ -10,6 +10,7 @@ add_llvm_executable(sl-opt
   MLIRDynIncGen
   MLIRECFIncGen
   MLIRVarIncGen
+  MLIRVarTransformsIncGen
 )
 
 target_link_libraries(sl-opt PRIVATE
@@ -17,6 +18,7 @@ target_link_libraries(sl-opt PRIVATE
   SLKitDyn
   SLKitECF
   SLKitVar
+  SLKitVarTransforms
   MLIRIR
   MLIRArithDialect
   MLIRControlFlowDialect

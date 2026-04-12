@@ -289,6 +289,26 @@ def AP_IndexCastOp : APOp<"index_cast", [Pure]> {
   let hasFolder = 1;
 }
 
+def AP_ToIndexOp : APOp<"to_index", [Pure]> {
+  let summary = "Cast AP integer to index with bounds check";
+  let description = [{
+    Converts an arbitrary-precision integer to an index value. The value must
+    be non-negative and fit in the target platform's index width; a runtime
+    error is raised if the value is out of bounds. Used when an AP integer is
+    needed as a size or width (e.g., for `dyn.zeros`).
+
+    Example:
+    ```mlir
+    %idx = ap.to_index %n : !ap.int -> index
+    ```
+  }];
+  let arguments = (ins APIntLike:$input);
+  let results = (outs Index:$result);
+  let assemblyFormat =
+    "$input attr-dict `:` type($input) `->` type($result)";
+  let hasFolder = 1;
+}
+
 // Arbitrary value constructors
 
 def AP_ArbitraryOp : APOp<"arbitrary", [Pure]> {

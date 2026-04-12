@@ -16,3 +16,5 @@ add_llvm_library(SLKitVar
   MLIRUBDialect
   CIRCTHW
 )
+
+add_subdirectory(Transforms)

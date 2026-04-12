@@ -370,6 +370,19 @@ OpFoldResult IndexCastOp::fold(FoldAdaptor adaptor) {
   return makeAttr(getContext(), *v);
 }
 
+OpFoldResult ToIndexOp::fold(FoldAdaptor adaptor) {
+  auto v = getInt(adaptor.getInput());
+  if (!v)
+    return {};
+  APInt val = *v;
+  if (val.isNegative()) {
+    emitError("cannot convert negative integer to index");
+    return {};
+  }
+  auto indexTy = IndexType::get(getContext());
+  return IntegerAttr::get(indexTy, val);
+}
+
 // Constraint folds
 
 OpFoldResult ConstrainOp::fold(FoldAdaptor adaptor) {
