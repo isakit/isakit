@@ -7,6 +7,7 @@ add_llvm_executable(sl-opt
 
   DEPENDS
   MLIRAPIncGen
+  MLIRAPTransformsIncGen
   MLIRDynIncGen
   MLIRDynTransformsIncGen
   MLIRECFIncGen
@@ -16,6 +17,7 @@ add_llvm_executable(sl-opt
 
 target_link_libraries(sl-opt PRIVATE
   SLKitAP
+  SLKitAPTransforms
   SLKitDyn
   SLKitDynTransforms
   SLKitECF

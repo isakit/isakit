@@ -10,3 +10,7 @@ mlir_tablegen(APAttributes.cpp.inc -gen-attrdef-defs -attrdefs-dialect=ap)
 mlir_tablegen(APEnums.h.inc -gen-enum-decls)
 mlir_tablegen(APEnums.cpp.inc -gen-enum-defs)
 add_public_tablegen_target(MLIRAPIncGen)
+
+set(LLVM_TARGET_DEFINITIONS Passes.td)
+mlir_tablegen(Passes.h.inc -gen-pass-decls)
+add_public_tablegen_target(MLIRAPTransformsIncGen)

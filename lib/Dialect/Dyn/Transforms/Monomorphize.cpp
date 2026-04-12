@@ -475,6 +475,24 @@ static void intraFunctionMonomorphize(func::FuncOp func) {
     if (!allUsesCovered)
       continue;
 
+    // Expand the dependent set to include ops after the scf.if that
+    // dependent ops use as operands (backward slice). These must also be
+    // sunk so their values dominate inside the branch regions.
+    SmallVector<Operation *> backwardWorklist(dependentOps.begin(),
+                                              dependentOps.end());
+    while (!backwardWorklist.empty()) {
+      Operation *op = backwardWorklist.pop_back_val();
+      for (Value operand : op->getOperands()) {
+        auto *defOp = operand.getDefiningOp();
+        if (!defOp || defOp->getBlock() != ifOp->getBlock())
+          continue;
+        if (!ifOp->isBeforeInBlock(defOp))
+          continue;
+        if (dependentOps.insert(defOp).second)
+          backwardWorklist.push_back(defOp);
+      }
+    }
+
     // Collect the ops in program order (topological).
     SmallVector<Operation *> opsToSink;
     for (auto &op : *ifOp->getBlock()) {

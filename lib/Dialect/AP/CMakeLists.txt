@@ -14,3 +14,5 @@ add_llvm_library(SLKitAP
   MLIRIR
   MLIRSideEffectInterfaces
 )
+
+add_subdirectory(Transforms)

@@ -1,5 +1,6 @@
 #include "slkit/Dialect/AP/APDialect.h"
 #include "slkit/Dialect/AP/APOps.h"
+#include "slkit/Dialect/AP/APPasses.h"
 #include "slkit/Dialect/Dyn/DynDialect.h"
 #include "slkit/Dialect/Dyn/DynOps.h"
 #include "slkit/Dialect/Dyn/DynPasses.h"
@@ -25,6 +26,7 @@
 
 int main(int argc, char **argv) {
   mlir::registerTransformsPasses();
+  slkit::ap::registerPasses();
   slkit::dyn::registerPasses();
   slkit::var::registerPasses();
 

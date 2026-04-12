@@ -156,19 +156,107 @@ func.func @call_swap(%x: i16, %y: i32) -> (i32, i16) {
   return %s0, %s1 : i32, i16
 }
 
+// Intra-function: scf.if yields both index and non-index results.
+// CHECK-LABEL: func.func @mixed_yields
+// CHECK: scf.if %{{.*}} -> (!dyn.bits)
+// CHECK: dyn.extract %{{.*}},
+// CHECK: scf.yield
+// CHECK: } else {
+// CHECK: dyn.zeros
+// CHECK: dyn.extract
+// CHECK: scf.yield
+func.func @mixed_yields(%cond: i1, %x: !dyn.bits) -> !dyn.bits {
+  %n, %y = scf.if %cond -> (index, !dyn.bits) {
+    %c4 = arith.constant 4 : index
+    scf.yield %c4, %x : index, !dyn.bits
+  } else {
+    %c8 = arith.constant 8 : index
+    %z = dyn.zeros %c8 : !dyn.bits
+    scf.yield %c8, %z : index, !dyn.bits
+  }
+  %r = dyn.extract %y, %n, %n : !dyn.bits
+  return %r : !dyn.bits
+}
+
+// Intra-function: dependent ops use values from before the scf.if.
+// The pre-if value (%c0) dominates and doesn't need sinking.
+// CHECK-LABEL: func.func @uses_pre_if_values
+// CHECK: %[[C0:.*]] = arith.constant 0 : index
+// CHECK: scf.if %{{.*}} -> (!dyn.bits)
+// CHECK: dyn.extract %{{.*}}, %[[C0]],
+// CHECK: } else {
+// CHECK: dyn.extract %{{.*}}, %[[C0]],
+func.func @uses_pre_if_values(%cond: i1, %base: !dyn.bits) -> !dyn.bits {
+  %c0 = arith.constant 0 : index
+  %n = scf.if %cond -> index {
+    %c4 = arith.constant 4 : index
+    scf.yield %c4 : index
+  } else {
+    %c8 = arith.constant 8 : index
+    scf.yield %c8 : index
+  }
+  %r = dyn.extract %base, %c0, %n : !dyn.bits
+  return %r : !dyn.bits
+}
+
+// Intra-function: both yields are the same constant. No transform.
+// CHECK-LABEL: func.func @same_constants
+// CHECK: scf.if %{{.*}} -> (index)
+// CHECK: dyn.zeros
+// CHECK: return
+func.func @same_constants(%cond: i1) -> !dyn.bits {
+  %n = scf.if %cond -> index {
+    %c4 = arith.constant 4 : index
+    scf.yield %c4 : index
+  } else {
+    %c4 = arith.constant 4 : index
+    scf.yield %c4 : index
+  }
+  %z = dyn.zeros %n : !dyn.bits
+  return %z : !dyn.bits
+}
+
+// Inter-function: external function (declaration) is not specialized.
+// CHECK-LABEL: func.func @call_external
+// CHECK: call @external(
+func.func private @external(index, !dyn.bits) -> !dyn.bits
+func.func @call_external(%x: !dyn.bits) -> !dyn.bits {
+  %c32 = arith.constant 32 : index
+  %r = func.call @external(%c32, %x) : (index, !dyn.bits) -> !dyn.bits
+  return %r : !dyn.bits
+}
+
+// Inter-function: dyn.bits return without to_static at call site.
+// Return type stays !dyn.bits, only index param is specialized.
+func.func @returns_dyn(%N: index) -> !dyn.bits {
+  %z = dyn.zeros %N : !dyn.bits
+  return %z : !dyn.bits
+}
+// CHECK-LABEL: func.func @call_returns_dyn_no_cast
+// CHECK: call @returns_dyn$32() : () -> !dyn.bits
+func.func @call_returns_dyn_no_cast() -> !dyn.bits {
+  %c32 = arith.constant 32 : index
+  %r = func.call @returns_dyn(%c32) : (index) -> !dyn.bits
+  return %r : !dyn.bits
+}
+
 // Specialized clones appear at end of module (order depends on bottom-up
 // call graph traversal).
-
-// CHECK-LABEL: func.func private @swap$i16_i32_r32_r16
-// CHECK-SAME: (%{{.*}}: i16, %{{.*}}: i32) -> (i32, i16)
-// CHECK: dyn.to_static %{{.*}} : !dyn.bits -> i32
-// CHECK: dyn.to_static %{{.*}} : !dyn.bits -> i16
 
 // CHECK-LABEL: func.func private @zeros$8
 // CHECK-SAME: () -> !dyn.bits
 
 // CHECK-LABEL: func.func private @zeros$16
 // CHECK-SAME: () -> !dyn.bits
+
+// CHECK-LABEL: func.func private @returns_dyn$32
+// CHECK-SAME: () -> !dyn.bits
+// CHECK: arith.constant 32 : index
+
+// CHECK-LABEL: func.func private @swap$i16_i32_r32_r16
+// CHECK-SAME: (%{{.*}}: i16, %{{.*}}: i32) -> (i32, i16)
+// CHECK: dyn.to_static %{{.*}} : !dyn.bits -> i32
+// CHECK: dyn.to_static %{{.*}} : !dyn.bits -> i16
 
 // CHECK-LABEL: func.func private @mixed$4
 // CHECK-SAME: (%{{.*}}: !dyn.bits) -> !dyn.bits
