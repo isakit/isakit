@@ -51,6 +51,25 @@ def APToArith : Pass<"ap-to-arith", "mlir::func::FuncOp"> {
   ];
 }
 
+def HWToEmitC : Pass<"hw-to-emitc", "mlir::ModuleOp"> {
+  let summary = "Lower HW aggregate ops to emitc dialect ops";
+  let description = [{
+    Converts hw.struct and hw.array operations to their emitc equivalents.
+    Struct types are lowered to emitc.opaque types backed by C struct typedefs,
+    and array types are lowered to emitc.opaque types backed by C struct-wrapped
+    arrays (for value semantics). Type declarations are emitted as
+    emitc.verbatim ops at the module level.
+
+    Supported ops: hw.struct_create, hw.struct_extract, hw.struct_inject,
+    hw.struct_explode, hw.array_create, hw.array_get, hw.array_inject,
+    hw.aggregate_constant.
+  }];
+  let dependentDialects = [
+    "mlir::emitc::EmitCDialect",
+    "mlir::arith::ArithDialect"
+  ];
+}
+
 def APToSMT : Pass<"ap-to-smt", "mlir::func::FuncOp"> {
   let summary = "Lower AP integer ops to SMT bitvector and integer ops";
   let description = [{
@@ -63,6 +82,32 @@ def APToSMT : Pass<"ap-to-smt", "mlir::func::FuncOp"> {
   }];
   let dependentDialects = [
     "mlir::smt::SMTDialect"
+  ];
+}
+
+def ECFToCF : Pass<"ecf-to-cf", "mlir::ModuleOp"> {
+  let summary = "Lower ECF exception ops to CF guards and Var globals";
+  let description = [{
+    Eliminates ecf.try, ecf.throw, and ecf.yield by making exception state
+    explicit, following the same approach as Sail's C code generator.
+
+    Exception state is materialized as var.global ops: a boolean flag
+    (__ecf_have_exception), an integer tag (__ecf_exception_tag), and one
+    payload global per exception type. Throws write the globals and branch to
+    a dispatch block. Guards (cf.cond_br) are inserted after calls to
+    may-throw functions to check the exception flag. Try bodies are inlined
+    with dispatch logic that checks the tag and branches to the matching
+    handler.
+
+    A throwing-effect analysis computes the transitive set of functions that
+    may throw, so guards are only inserted after calls that could actually
+    raise an exception.
+  }];
+  let dependentDialects = [
+    "slkit::var::VarDialect",
+    "mlir::cf::ControlFlowDialect",
+    "mlir::arith::ArithDialect",
+    "mlir::ub::UBDialect"
   ];
 }
 
