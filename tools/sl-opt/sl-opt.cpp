@@ -13,6 +13,8 @@
 #include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/HW/HWDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/EmitC/IR/EmitC.h"
+#include "mlir/Dialect/SMT/IR/SMTOps.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -40,6 +42,8 @@ int main(int argc, char **argv) {
   registry.insert<circt::comb::CombDialect>();
   registry.insert<circt::hw::HWDialect>();
   registry.insert<mlir::arith::ArithDialect>();
+  registry.insert<mlir::emitc::EmitCDialect>();
+  registry.insert<mlir::smt::SMTDialect>();
   registry.insert<mlir::cf::ControlFlowDialect>();
   registry.insert<mlir::scf::SCFDialect>();
   registry.insert<mlir::ub::UBDialect>();

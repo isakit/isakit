@@ -18,7 +18,9 @@ add_llvm_executable(sl-opt
 
 target_link_libraries(sl-opt PRIVATE
   SLKitAPToArith
+  SLKitAPToSMT
   SLKitSCFToComb
+  SLKitVarToEmitC
   SLKitAP
   SLKitAPTransforms
   SLKitDyn
@@ -28,6 +30,7 @@ target_link_libraries(sl-opt PRIVATE
   SLKitVarTransforms
   MLIRIR
   MLIRArithDialect
+  MLIREmitCDialect
   MLIRControlFlowDialect
   MLIRFuncDialect
   MLIRFuncInlinerExtension
@@ -38,6 +41,7 @@ target_link_libraries(sl-opt PRIVATE
   MLIROptLib
   MLIRTransforms
   MLIRSupport
+  MLIRSMT
   CIRCTComb
   CIRCTHW
 )
