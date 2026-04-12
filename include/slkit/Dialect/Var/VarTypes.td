@@ -3,13 +3,16 @@
 
 include "slkit/Dialect/Var/VarDialect.td"
 include "mlir/IR/AttrTypeBase.td"
+include "mlir/Interfaces/MemorySlotInterfaces.td"
 
 class Var_Type<string name, string typeMnemonic, list<Trait> traits = []>
     : TypeDef<Var_Dialect, name, traits> {
   let mnemonic = typeMnemonic;
 }
 
-def Var_RefType : Var_Type<"Ref", "ref"> {
+def Var_RefType : Var_Type<"Ref", "ref", [
+    DeclareTypeInterfaceMethods<DestructurableTypeInterface>
+]> {
   let summary = "Reference to mutable storage";
   let description = [{
     A reference to a mutable local variable holding a value of type `T`.

@@ -1,5 +1,6 @@
 #include "slkit/Dialect/Var/VarOps.h"
 #include "slkit/Dialect/Var/VarTypes.h"
+#include "circt/Dialect/HW/HWTypes.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/SymbolTable.h"
@@ -84,7 +85,150 @@ LocalOp::handlePromotionComplete(const MemorySlot &slot, Value defaultValue,
   return std::nullopt;
 }
 
-// LocalReadOpverifier
+// LocalOp DestructurableAllocationOpInterface
+
+SmallVector<DestructurableMemorySlot> LocalOp::getDestructurableSlots() {
+  auto refType = cast<RefType>(getResult().getType());
+  auto destructurable = dyn_cast<DestructurableTypeInterface>(refType);
+  if (!destructurable)
+    return {};
+  auto indexMap = destructurable.getSubelementIndexMap();
+  if (!indexMap)
+    return {};
+  return {DestructurableMemorySlot{{getResult(), refType}, *indexMap}};
+}
+
+DenseMap<Attribute, MemorySlot> LocalOp::destructure(
+    const DestructurableMemorySlot &slot,
+    const SmallPtrSetImpl<Attribute> &usedIndices, OpBuilder &builder,
+    SmallVectorImpl<DestructurableAllocationOpInterface> &newAllocators) {
+  assert(slot.ptr == getResult());
+  builder.setInsertionPointAfter(*this);
+
+  auto destructurableType = cast<DestructurableTypeInterface>(
+      cast<RefType>(getResult().getType()));
+  DenseMap<Attribute, MemorySlot> slotMap;
+  for (Attribute index : usedIndices) {
+    auto elemType = destructurableType.getTypeAtIndex(index);
+    assert(elemType && "used index must exist");
+    StringAttr varName;
+    if (auto name = getName(); !name.empty())
+      if (auto strIndex = dyn_cast<StringAttr>(index))
+        varName = StringAttr::get(getContext(), name + "." + strIndex.getValue());
+    if (!varName)
+      varName = StringAttr::get(getContext(), "");
+    auto varOp = LocalOp::create(builder, getLoc(), elemType, varName, Value());
+    newAllocators.push_back(varOp);
+    slotMap.try_emplace<MemorySlot>(index, {varOp.getResult(), elemType});
+  }
+  return slotMap;
+}
+
+std::optional<DestructurableAllocationOpInterface>
+LocalOp::handleDestructuringComplete(const DestructurableMemorySlot &slot,
+                                     OpBuilder &builder) {
+  assert(slot.ptr == getResult());
+  this->erase();
+  return std::nullopt;
+}
+
+// FieldRefOp verifier
+
+LogicalResult FieldRefOp::verify() {
+  auto inputRefType = cast<RefType>(getInput().getType());
+  auto structType = dyn_cast<circt::hw::StructType>(inputRefType.getInner());
+  if (!structType)
+    return emitOpError("input must be a ref to !hw.struct, got ref to ")
+           << inputRefType.getInner();
+  auto fieldType = structType.getFieldType(getFieldName());
+  if (!fieldType)
+    return emitOpError("field '") << getFieldName() << "' not found in "
+                                  << structType;
+  auto resultRefType = cast<RefType>(getResult().getType());
+  if (resultRefType.getInner() != fieldType)
+    return emitOpError("result ref inner type ")
+           << resultRefType.getInner() << " must match field type "
+           << fieldType;
+  return success();
+}
+
+// FieldRefOp DestructurableAccessorOpInterface
+
+bool FieldRefOp::canRewire(const DestructurableMemorySlot &slot,
+                           SmallPtrSetImpl<Attribute> &usedIndices,
+                           SmallVectorImpl<MemorySlot> &mustBeSafelyUsed,
+                           const DataLayout &dataLayout) {
+  if (slot.ptr != getInput())
+    return false;
+  auto index = getFieldNameAttr();
+  if (!index || !slot.subelementTypes.contains(index))
+    return false;
+  usedIndices.insert(index);
+  return true;
+}
+
+DeletionKind
+FieldRefOp::rewire(const DestructurableMemorySlot &slot,
+                   DenseMap<Attribute, MemorySlot> &subslots,
+                   OpBuilder &builder, const DataLayout &dataLayout) {
+  auto index = getFieldNameAttr();
+  const MemorySlot &memorySlot = subslots.at(index);
+  replaceAllUsesWith(memorySlot.ptr);
+  getInputMutable().drop();
+  erase();
+  return DeletionKind::Keep;
+}
+
+// ArrayRefOp verifier
+
+LogicalResult ArrayRefOp::verify() {
+  auto inputRefType = cast<RefType>(getInput().getType());
+  auto arrayType = dyn_cast<circt::hw::ArrayType>(inputRefType.getInner());
+  if (!arrayType)
+    return emitOpError("input must be a ref to !hw.array, got ref to ")
+           << inputRefType.getInner();
+  auto resultRefType = cast<RefType>(getResult().getType());
+  if (resultRefType.getInner() != arrayType.getElementType())
+    return emitOpError("result ref inner type ")
+           << resultRefType.getInner() << " must match array element type "
+           << arrayType.getElementType();
+  return success();
+}
+
+// ArrayRefOp DestructurableAccessorOpInterface
+
+bool ArrayRefOp::canRewire(const DestructurableMemorySlot &slot,
+                           SmallPtrSetImpl<Attribute> &usedIndices,
+                           SmallVectorImpl<MemorySlot> &mustBeSafelyUsed,
+                           const DataLayout &dataLayout) {
+  if (slot.ptr != getInput())
+    return false;
+  auto indexAttr = dyn_cast_or_null<IntegerAttr>(
+      getIndex().getDefiningOp()
+          ? getIndex().getDefiningOp()->getAttrOfType<IntegerAttr>("value")
+          : Attribute());
+  if (!indexAttr)
+    return false;
+  if (!slot.subelementTypes.contains(indexAttr))
+    return false;
+  usedIndices.insert(indexAttr);
+  return true;
+}
+
+DeletionKind
+ArrayRefOp::rewire(const DestructurableMemorySlot &slot,
+                   DenseMap<Attribute, MemorySlot> &subslots,
+                   OpBuilder &builder, const DataLayout &dataLayout) {
+  auto indexAttr = cast<IntegerAttr>(
+      getIndex().getDefiningOp()->getAttrOfType<IntegerAttr>("value"));
+  const MemorySlot &memorySlot = subslots.at(indexAttr);
+  replaceAllUsesWith(memorySlot.ptr);
+  getInputMutable().drop();
+  erase();
+  return DeletionKind::Keep;
+}
+
+// LocalReadOp verifier
 
 LogicalResult LocalReadOp::verify() {
   auto refType = cast<RefType>(getRef().getType());

@@ -14,4 +14,5 @@ add_llvm_library(SLKitVar
   MLIRMemorySlotInterfaces
   MLIRSideEffectInterfaces
   MLIRUBDialect
+  CIRCTHW
 )

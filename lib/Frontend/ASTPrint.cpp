@@ -942,7 +942,8 @@ class ASTPrinter {
       OS << ": ";
       printTy(**g.ty);
     }
-    if (g.initialValue) {
+    if (g.initialValue &&
+        !std::holds_alternative<EArray>((*g.initialValue)->desc)) {
       OS << " = ";
       printExpr(**g.initialValue);
     }

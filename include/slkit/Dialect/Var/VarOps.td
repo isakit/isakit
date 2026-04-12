@@ -12,7 +12,8 @@ include "mlir/IR/SymbolInterfaces.td"
 // Local variable operations
 
 def LocalOp : VarOp<"local", [
-    DeclareOpInterfaceMethods<PromotableAllocationOpInterface>
+    DeclareOpInterfaceMethods<PromotableAllocationOpInterface>,
+    DeclareOpInterfaceMethods<DestructurableAllocationOpInterface>
 ]> {
   let summary = "Allocate a mutable local variable";
   let description = [{
@@ -68,6 +69,51 @@ def LocalWriteOp : VarOp<"local.write", [
   }];
   let arguments = (ins Var_RefOf:$ref, AnyType:$value);
   let assemblyFormat = "$ref `,` $value attr-dict `:` type($ref) `,` type($value)";
+  let hasVerifier = 1;
+}
+
+// Ref narrowing operations (for SROA)
+
+def FieldRefOp : VarOp<"field_ref", [
+    Pure,
+    DeclareOpInterfaceMethods<DestructurableAccessorOpInterface>
+]> {
+  let summary = "Narrow a struct ref to a field ref";
+  let description = [{
+    Returns a reference to a single field of a struct-typed local variable.
+    Enables SROA to decompose struct locals into per-field scalar locals.
+
+    Example:
+    ```mlir
+    %n_ref = var.field_ref %r, "N"
+        : !var.ref<!hw.struct<"N": i1, "Z": i1>> -> !var.ref<i1>
+    ```
+  }];
+  let arguments = (ins Var_RefOf:$input, StrAttr:$fieldName);
+  let results = (outs Var_RefOf:$result);
+  let assemblyFormat = "$input `,` $fieldName attr-dict `:` type($input) `->` type($result)";
+  let hasVerifier = 1;
+}
+
+def ArrayRefOp : VarOp<"array_ref", [
+    Pure,
+    DeclareOpInterfaceMethods<DestructurableAccessorOpInterface>
+]> {
+  let summary = "Narrow an array ref to an element ref";
+  let description = [{
+    Returns a reference to a single element of an array-typed local variable.
+    Enables SROA to decompose array locals into per-element scalar locals
+    when the index is constant.
+
+    Example:
+    ```mlir
+    %elem_ref = var.array_ref %arr, %idx
+        : !var.ref<!hw.array<4xi32>>, i2 -> !var.ref<i32>
+    ```
+  }];
+  let arguments = (ins Var_RefOf:$input, AnyType:$index);
+  let results = (outs Var_RefOf:$result);
+  let assemblyFormat = "$input `,` $index attr-dict `:` type($input) `,` type($index) `->` type($result)";
   let hasVerifier = 1;
 }
 

@@ -70,6 +70,43 @@ var.local.write %ref, %val : !var.ref<i32>, i32
 
 **Traits**: `PromotableMemOpInterface`, `MemWrite`.
 
+### Ref Narrowing (for SROA)
+
+Ref narrowing ops return a reference to a sub-element of an aggregate-typed
+local variable. They implement `DestructurableAccessorOpInterface`, enabling
+MLIR's built-in SROA pass to decompose aggregate locals into per-element
+scalar locals.
+
+`LocalOp` implements `DestructurableAllocationOpInterface` and `RefType`
+implements `DestructurableTypeInterface` (delegating to the inner type), so
+SROA works automatically for any inner type that supports destructuring
+(e.g., `!hw.struct`, `!hw.array`).
+
+#### `var.field_ref`
+
+Narrow a struct ref to a single field ref.
+
+```mlir
+%n_ref = var.field_ref %r, "N"
+    : !var.ref<!hw.struct<"N": i1, "Z": i1>> -> !var.ref<i1>
+%val = var.local.read %n_ref : !var.ref<i1> -> i1
+var.local.write %n_ref, %new_val : !var.ref<i1>, i1
+```
+
+**Traits**: `Pure`, `DestructurableAccessorOpInterface`.
+
+#### `var.array_ref`
+
+Narrow an array ref to a single element ref. SROA applies when the index is
+a constant.
+
+```mlir
+%elem_ref = var.array_ref %arr, %idx
+    : !var.ref<!hw.array<4xi32>>, i2 -> !var.ref<i32>
+```
+
+**Traits**: `Pure`, `DestructurableAccessorOpInterface`.
+
 ### Global Variables
 
 Global variables model mutable state that persists across function calls.
@@ -164,6 +201,40 @@ func.func @example(%cond: i1, %a: i32, %b: i32) -> i32 {
   return %result : i32
 }
 ```
+
+## SROA
+
+MLIR's built-in SROA pass decomposes aggregate-typed locals into per-element
+scalar locals when accessed through `var.field_ref` or `var.array_ref`.
+
+Before SROA:
+
+```mlir
+func.func @example(%n: i1, %z: i1) {
+  %r = var.local "r" : !var.ref<!hw.struct<"N": i1, "Z": i1>>
+  %n_ref = var.field_ref %r, "N"
+      : !var.ref<!hw.struct<"N": i1, "Z": i1>> -> !var.ref<i1>
+  %z_ref = var.field_ref %r, "Z"
+      : !var.ref<!hw.struct<"N": i1, "Z": i1>> -> !var.ref<i1>
+  var.local.write %n_ref, %n : !var.ref<i1>, i1
+  var.local.write %z_ref, %z : !var.ref<i1>, i1
+  return
+}
+```
+
+After SROA:
+
+```mlir
+func.func @example(%n: i1, %z: i1) {
+  %r_N = var.local "r.N" : !var.ref<i1>
+  %r_Z = var.local "r.Z" : !var.ref<i1>
+  var.local.write %r_N, %n : !var.ref<i1>, i1
+  var.local.write %r_Z, %z : !var.ref<i1>, i1
+  return
+}
+```
+
+After subsequent mem2reg, the scalar locals are promoted to SSA values.
 
 ## Lowering
 
