@@ -59,17 +59,17 @@ Possible causes:
 `SS: i1`).
 
 **Symptom**: An `hw.struct_inject` at field index 22 (`SS`) receives a
-`!dyn.bits` value but the field type is `i1`.
+`!ap.bits` value but the field type is `i1`.
 
 ```
 %new = "hw.struct_inject"(%old, %val) <{fieldIndex = 22}>
-    : (!hw.struct<..., SS: i1, ...>, !dyn.bits) -> ...
+    : (!hw.struct<..., SS: i1, ...>, !ap.bits) -> ...
 ```
 
 **Root cause**: The value being injected comes from a parameterized
-function that returns `!dyn.bits`, but the struct field is `i1` (a
+function that returns `!ap.bits`, but the struct field is `i1` (a
 statically-known 1-bit value). The `coerceValue` call in
-`convertAssign(LESetField)` should convert `!dyn.bits` to `i1` via
+`convertAssign(LESetField)` should convert `!ap.bits` to `i1` via
 `dyn.to_static`, but the coercion only triggers for direct
 `LESetField` assignments. This error likely comes from a more complex
 l-expression chain where the coercion is bypassed.
@@ -81,16 +81,16 @@ l-expression chains.
 ### 3. Array element type mismatch in `var.local` (1 error)
 
 **Symptom**: A `var.local` has init type `!hw.array<2xi32>` but the ref
-inner type is `!hw.array<2x!dyn.bits>`.
+inner type is `!hw.array<2x!ap.bits>`.
 
 **Root cause**: The variable's declared type is `array[[2]] of bits(N)`
-where `N` is a type parameter, so the element type is `!dyn.bits`. The
+where `N` is a type parameter, so the element type is `!ap.bits`. The
 initializer is an array literal with static `i32` elements. The
 `coerceValue` function handles struct and scalar coercions but does not
 recursively coerce array element types.
 
 **Fix**: Extend `coerceValue` to handle `hw::ArrayType`: if the source
-is `!hw.array<N x iM>` and the target is `!hw.array<N x !dyn.bits>` (or
+is `!hw.array<N x iM>` and the target is `!hw.array<N x !ap.bits>` (or
 vice versa), extract each element, coerce it, and rebuild the array.
 
 ## Skipped Functions
@@ -122,7 +122,7 @@ IRGen:
 
 `convertType(TBits)` caps static bitvector widths at 32768 bits. Any
 `bits(N)` where N is a literal integer greater than 32768 is treated as
-`!dyn.bits` instead of `iN`. This avoids an MLIR assertion failure in
+`!ap.bits` instead of `iN`. This avoids an MLIR assertion failure in
 `IntegerType::get` which has a maximum width of 16,777,215 bits. The cap
 is conservative -- MLIR supports much larger widths, but bitvectors wider
 than 4096 bits are rare in practice and benefit from dynamic

@@ -2,8 +2,7 @@
 
 IRGen converts the aslref binary AST directly to MLIR using core dialects.
 There is no intermediate ASL-specific dialect. Every ASL construct maps to ops
-from: `var`, `ap`, `dyn`, `ecf`, `comb`, `hw`, `cf`, `scf`, `func`, `arith`,
-`math`.
+from: `var`, `ap`, `ecf`, `comb`, `hw`, `cf`, `scf`, `func`, `arith`, `math`.
 
 ## Type Mapping
 
@@ -12,7 +11,7 @@ ASL types map to MLIR types as follows:
 | ASL type | MLIR type | Notes |
 |---|---|---|
 | `bits(N)` (static) | `iN` | Width known at compile time |
-| `bits(N)` (parameterized) | `!dyn.bits` | Width depends on type parameter |
+| `bits(N)` (parameterized) | `!ap.bits` | Width depends on type parameter |
 | `integer` | `!ap.int` | Unconstrained arbitrary-precision |
 | `integer{constraints}` | `!ap.int<constraints>` | Constrained AP integer |
 | `real` | `!ap.real` | Exact rational |
@@ -32,28 +31,28 @@ ASL types map to MLIR types as follows:
 
 Type parameters (`{N}` in `func Foo{N}(...)`) are treated as runtime values
 of type `!ap.int`. Inside parameterized function bodies, all bitvectors whose
-width depends on a type parameter use `!dyn.bits`. Bitvectors with statically
+width depends on a type parameter use `!ap.bits`. Bitvectors with statically
 known widths (even inside parameterized functions) still use `iN`.
 
 At call sites, IRGen inserts conversions at the function boundary:
 
-- **Caller side**: Static `iN` arguments are converted to `!dyn.bits` via
-  `dyn.from_static` before being passed to a parameterized function. The
-  `!dyn.bits` result is converted back to `iN` via `dyn.to_static`.
-- **Callee side**: The function body works uniformly with `!dyn.bits` for
+- **Caller side**: Static `iN` arguments are converted to `!ap.bits` via
+  `ap.bits.from_static` before being passed to a parameterized function. The
+  `!ap.bits` result is converted back to `iN` via `ap.bits.to_static`.
+- **Callee side**: The function body works uniformly with `!ap.bits` for
   parameterized widths. When a type parameter is used as a width (e.g., in
-  `dyn.zeros`), it is converted from `!ap.int` to `index` first.
+  `ap.bits.zeros`), it is converted from `!ap.int` to `index` first.
 
 ```mlir
 // Calling ZeroExtend{32}(x) where x: bits(16)
 %c32 = ap.constant 32 : !ap.int
-%x_dyn = dyn.from_static %x : i16 -> !dyn.bits
-%r_dyn = func.call @ZeroExtend(%c32, %x_dyn) : (!ap.int, !dyn.bits) -> !dyn.bits
-%r = dyn.to_static %r_dyn : !dyn.bits -> i32
+%x_dyn = ap.bits.from_static %x : i16 -> !ap.bits
+%r_dyn = func.call @ZeroExtend(%c32, %x_dyn) : (!ap.int, !ap.bits) -> !ap.bits
+%r = ap.bits.to_static %r_dyn : !ap.bits -> i32
 ```
 
 Monomorphization is not handled by IRGen. A downstream pass may specialize
-parameterized functions for concrete argument types, eliminating `!dyn.bits`
+parameterized functions for concrete argument types, eliminating `!ap.bits`
 where possible. See the Optimization Pipeline section.
 
 ### Bitfield Handling
@@ -157,7 +156,7 @@ Non-short-circuit `<=>` (boolean equivalence) is `arith.cmpi eq`.
 
 ### Slicing (Expressions)
 
-Bitvector slices produce `comb.extract` (static) or `dyn.extract` (dynamic).
+Bitvector slices produce `comb.extract` (static) or `ap.bits.extract` (dynamic).
 
 ```
 x[7:0]      ->  comb.extract %x from 0 : (i32) -> i8
@@ -174,10 +173,10 @@ x[15:8, 3:0]  ->  %a = comb.extract %x from 8 : (i32) -> i8
                    %result = comb.concat %a, %b : (i8, i4) -> i12
 ```
 
-For dynamic slices (parameterized widths), use `dyn.extract`:
+For dynamic slices (parameterized widths), use `ap.bits.extract`:
 
 ```
-x[lsb +: N]  ->  dyn.extract %x_dyn, %lsb, %n : !dyn.bits  (runtime lsb/N)
+x[lsb +: N]  ->  ap.bits.extract %x_dyn, %lsb, %n : !ap.bits  (runtime lsb/N)
 ```
 
 #### Integer Slicing
@@ -186,8 +185,8 @@ Integer slicing (`42[3:0]`) is desugared during IRGen:
 
 ```mlir
 %width = arith.constant 4 : index   // lsb + len
-%bv = dyn.from_int %int_val, %width : (!ap.int, index) -> !dyn.bits
-%result = dyn.extract %bv, %lsb, %len : !dyn.bits
+%bv = ap.bits.from_int %int_val, %width : (!ap.int, index) -> !ap.bits
+%result = ap.bits.extract %bv, %lsb, %len : !ap.bits
 ```
 
 ### Conditional Expression
@@ -214,17 +213,17 @@ For parameterized functions, type parameters are prepended as `!ap.int`
 arguments:
 
 ```
-ZeroExtend{32}(x)  ->  func.call @ZeroExtend(%c32, %x) : (!ap.int, !dyn.bits) -> !dyn.bits
+ZeroExtend{32}(x)  ->  func.call @ZeroExtend(%c32, %x) : (!ap.int, !ap.bits) -> !ap.bits
 ```
 
-At call boundaries, `dyn.from_static`/`dyn.to_static` convert between static
-`iN` and `!dyn.bits`:
+At call boundaries, `ap.bits.from_static`/`ap.bits.to_static` convert between static
+`iN` and `!ap.bits`:
 
 ```mlir
 %c32 = ap.constant 32 : !ap.int
-%x_dyn = dyn.from_static %x : i16 -> !dyn.bits
-%r_dyn = func.call @ZeroExtend(%c32, %x_dyn) : (!ap.int, !dyn.bits) -> !dyn.bits
-%r = dyn.to_static %r_dyn : !dyn.bits -> i32
+%x_dyn = ap.bits.from_static %x : i16 -> !ap.bits
+%r_dyn = func.call @ZeroExtend(%c32, %x_dyn) : (!ap.int, !ap.bits) -> !ap.bits
+%r = ap.bits.to_static %r_dyn : !ap.bits -> i32
 ```
 
 ### Data Access
@@ -251,7 +250,7 @@ At call boundaries, `dyn.from_static`/`dyn.to_static` convert between static
 
 - **Integer constraint**: `ap.constrain %val : !ap.int to !ap.int<C>` (runtime
   check that value satisfies constraints)
-- **Bitvector width**: Runtime assertion that `dyn.width` matches expected width
+- **Bitvector width**: Runtime assertion that `ap.bits.width` matches expected width
 - **Named type**: Resolved during IRGen to the underlying type's ATC
 
 TODO: Full ATC lowering is deferred for now.
@@ -264,9 +263,9 @@ TODO: Full ATC lowering is deferred for now.
 |---|---|
 | `integer` | `ap.arbitrary : !ap.int` |
 | `real` | `ap.rarbitrary : !ap.real` |
-| `bits(N)` static | `dyn.arbitrary : iN` |
-| `bits(N)` dynamic | `dyn.arbitrary %width : !dyn.bits` |
-| `boolean` | `dyn.arbitrary : i1` |
+| `bits(N)` static | `ap.bits.arbitrary : iN` |
+| `bits(N)` dynamic | `ap.bits.arbitrary %width : !ap.bits` |
+| `boolean` | `ap.bits.arbitrary : i1` |
 
 ### Pattern Match Expression
 
@@ -603,7 +602,7 @@ func Foo{N}(x: bits(N), y: integer) => bits(N)
 ```
 
 ```mlir
-func.func private @Foo(%N: !ap.int, %x: !dyn.bits, %y: !ap.int) -> !dyn.bits {
+func.func private @Foo(%N: !ap.int, %x: !ap.bits, %y: !ap.int) -> !ap.bits {
   ...
 }
 ```
@@ -667,18 +666,23 @@ After IRGen, the following passes may be run:
    accessed via `var.field_ref`/`var.array_ref` into scalar locals.
 2. **mem2reg** (`mlir::createMem2RegPass()`): Promotes `var.local` ops to SSA
    values with block arguments.
-3. **Canonicalize** (`mlir::createCanonicalizerPass()`): Folds constants,
-   simplifies `hw.struct_extract(hw.struct_create(...))` chains, `comb` folds.
-4. **CSE** (`mlir::createCSEPass()`): Common subexpression elimination.
-5. **DCE**: Dead code elimination removes unused struct constructions, etc.
-6. **Inlining** (`mlir::createInlinerPass()`): Inline function calls,
-   especially stdlib functions.
-7. **Monomorphization** (custom pass): Specializes parameterized functions
-   for concrete argument types. At each call site where type parameters are
-   constants, the pass clones the function body, substitutes the parameter
-   values, replaces `!dyn.bits` with concrete `iN` types, and folds away
-   `dyn.from_static`/`dyn.to_static` conversions. The specialization key
-   includes both the type parameter values and the concrete bitvector widths
-   from the call site (since the relationship between parameters and widths
-   is not recoverable from the IR). Monomorphization is not part of IRGen;
-   it operates on the IR produced by IRGen.
+3. **Canonicalize / CSE / SCCP**: Standard cleanup passes.
+4. **AP constraint propagation**: Propagate integer ranges and bitvector widths
+   through arithmetic ops.
+5. **Inter-procedural monomorphization**: Specialize functions based on constant
+   constraints at call sites. Creates specialized clones with resolved widths
+   and ranges. Runs canonicalization internally to fold constants exposed by
+   substitution.
+6. **APToComb**: Width-constrained `!ap.bits` with constant widths are lowered
+   to `iN` + `comb` ops. This runs on the monomorphized clones, so each
+   specialization is lowered once.
+7. **APToArith**: Range-constrained `!ap.int` are lowered to the narrowest
+   `iN` + `arith` ops.
+8. **Inlining**: Inline the now-static specialized functions. Since the clones
+   are already lowered to `iN` + `comb`/`arith`, the inlined code is efficient
+   static ops -- no constraint propagation needed at each call site.
+9. **Canonicalize / CSE / SCCP**: Clean up after inlining.
+10. **ECFToCF**: Lower exception handling to CF branches + var globals.
+11. **Global opts**: GlobalSROA, GlobalToLocal, GlobalDSE.
+12. **LiftControlFlowToSCF**: Recover structured control flow.
+13. **Lower to LLVM**: VarToLLVM, SCFToCF, CombToArith, HWToLLVM, etc.

@@ -29,6 +29,21 @@ def AP_RealType : AP_Type<"Real", "real"> {
   }];
 }
 
+def AP_BitsType : AP_Type<"Bits", "bits"> {
+  let summary = "Arbitrary-width bitvector type";
+  let description = [{
+    Represents an unsigned bitvector whose width may or may not be statically
+    known. This is the dynamic-width counterpart to MLIR's builtin `iN`: where
+    `iN` encodes width in the type system, `!ap.bits` tracks width via
+    constraints.
+
+    Example:
+    ```mlir
+    !ap.bits
+    ```
+  }];
+}
+
 // Type constraints
 
 def APIntLike : Type<
@@ -38,5 +53,11 @@ def APIntLike : Type<
 def APRealLike : Type<
   CPred<"mlir::isa<::slkit::ap::RealType>($_self)">,
   "AP real type">;
+
+def APBitsLike : Type<
+    CPred<"mlir::isa<::slkit::ap::BitsType>($_self)">,
+    "AP bits type",
+    "::slkit::ap::BitsType">,
+  BuildableType<"::slkit::ap::BitsType::get($_builder.getContext())">;
 
 #endif // SLKIT_DIALECT_AP_APTYPES_TD

@@ -16,6 +16,5 @@ Dialects used:
 * `func` for functions -- provided by MLIR.
 * `arith` for constants and basic arithmetic -- provided by MLIR.
 * `var` for mutable local/global variables (with mem2reg and SROA support) -- new dialect.
-* `ap` for arbitrary precision integers and reals -- new dialect.
+* `ap` for arbitrary-precision integers, bitvectors, and reals -- new dialect.
 * `ecf` for exceptional control flow (try/catch/throw) -- new dialect.
-* `dyn` for dynamically sized bitvectors -- new dialect.

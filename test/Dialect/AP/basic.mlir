@@ -274,3 +274,183 @@ func.func @arbitrary_real() -> !ap.real {
   %x = ap.rarbitrary : !ap.real
   return %x : !ap.real
 }
+
+// Bitvector operations
+
+// CHECK-LABEL: func.func @bits_type
+func.func @bits_type(%a: !ap.bits) {
+  // CHECK: %arg0: !ap.bits
+  return
+}
+
+// CHECK-LABEL: func.func @bits_constant
+func.func @bits_constant() -> !ap.bits {
+  // CHECK: %[[C:.+]] = ap.bits.constant dense<[1, 0, 1, 1]> : !ap.bits
+  %c = ap.bits.constant dense<[1, 0, 1, 1]> : !ap.bits
+  return %c : !ap.bits
+}
+
+// CHECK-LABEL: func.func @bits_constant_single
+func.func @bits_constant_single() -> !ap.bits {
+  // CHECK: %[[C:.+]] = ap.bits.constant dense<[1]> : !ap.bits
+  %c = ap.bits.constant dense<[1]> : !ap.bits
+  return %c : !ap.bits
+}
+
+// CHECK-LABEL: func.func @bits_constant_zeros
+func.func @bits_constant_zeros() -> !ap.bits {
+  // CHECK: %[[C:.+]] = ap.bits.constant dense<[0, 0, 0]> : !ap.bits
+  %c = ap.bits.constant dense<[0, 0, 0]> : !ap.bits
+  return %c : !ap.bits
+}
+
+// CHECK-LABEL: func.func @bits_construction
+func.func @bits_construction(%w: index) -> (index, !ap.bits, !ap.bits) {
+  // CHECK: ap.bits.zeros %arg0 : !ap.bits
+  %z = ap.bits.zeros %w : !ap.bits
+  // CHECK: ap.bits.ones %arg0 : !ap.bits
+  %o = ap.bits.ones %w : !ap.bits
+  // CHECK: ap.bits.width %0 : index
+  %ww = ap.bits.width %z : index
+  return %ww, %z, %o : index, !ap.bits, !ap.bits
+}
+
+// CHECK-LABEL: func.func @bits_arithmetic
+func.func @bits_arithmetic(%a: !ap.bits, %b: !ap.bits) {
+  // CHECK: ap.bits.add %arg0, %arg1 : !ap.bits
+  %0 = ap.bits.add %a, %b : !ap.bits
+  // CHECK: ap.bits.mul %arg0, %arg1 : !ap.bits
+  %1 = ap.bits.mul %a, %b : !ap.bits
+  // CHECK: ap.bits.sub %arg0, %arg1 : !ap.bits
+  %2 = ap.bits.sub %a, %b : !ap.bits
+  // CHECK: ap.bits.divu %arg0, %arg1 : !ap.bits
+  %3 = ap.bits.divu %a, %b : !ap.bits
+  // CHECK: ap.bits.divs %arg0, %arg1 : !ap.bits
+  %4 = ap.bits.divs %a, %b : !ap.bits
+  // CHECK: ap.bits.modu %arg0, %arg1 : !ap.bits
+  %5 = ap.bits.modu %a, %b : !ap.bits
+  // CHECK: ap.bits.mods %arg0, %arg1 : !ap.bits
+  %6 = ap.bits.mods %a, %b : !ap.bits
+  return
+}
+
+// CHECK-LABEL: func.func @bits_bitwise
+func.func @bits_bitwise(%a: !ap.bits, %b: !ap.bits) {
+  // CHECK: ap.bits.and %arg0, %arg1 : !ap.bits
+  %0 = ap.bits.and %a, %b : !ap.bits
+  // CHECK: ap.bits.or %arg0, %arg1 : !ap.bits
+  %1 = ap.bits.or %a, %b : !ap.bits
+  // CHECK: ap.bits.xor %arg0, %arg1 : !ap.bits
+  %2 = ap.bits.xor %a, %b : !ap.bits
+  // CHECK: ap.bits.not %arg0 : !ap.bits
+  %3 = ap.bits.not %a : !ap.bits
+  return
+}
+
+// CHECK-LABEL: func.func @bits_shifts
+func.func @bits_shifts(%bv: !ap.bits, %amt: index) {
+  // CHECK: ap.bits.shl %arg0, %arg1 : !ap.bits
+  %0 = ap.bits.shl %bv, %amt : !ap.bits
+  // CHECK: ap.bits.lshr %arg0, %arg1 : !ap.bits
+  %1 = ap.bits.lshr %bv, %amt : !ap.bits
+  // CHECK: ap.bits.ashr %arg0, %arg1 : !ap.bits
+  %2 = ap.bits.ashr %bv, %amt : !ap.bits
+  return
+}
+
+// CHECK-LABEL: func.func @bits_icmp
+func.func @bits_icmp(%a: !ap.bits, %b: !ap.bits) {
+  // CHECK: ap.bits.icmp eq %arg0, %arg1 : !ap.bits
+  %0 = ap.bits.icmp eq %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp ne %arg0, %arg1 : !ap.bits
+  %1 = ap.bits.icmp ne %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp ult %arg0, %arg1 : !ap.bits
+  %2 = ap.bits.icmp ult %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp ule %arg0, %arg1 : !ap.bits
+  %3 = ap.bits.icmp ule %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp ugt %arg0, %arg1 : !ap.bits
+  %4 = ap.bits.icmp ugt %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp uge %arg0, %arg1 : !ap.bits
+  %5 = ap.bits.icmp uge %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp slt %arg0, %arg1 : !ap.bits
+  %6 = ap.bits.icmp slt %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp sle %arg0, %arg1 : !ap.bits
+  %7 = ap.bits.icmp sle %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp sgt %arg0, %arg1 : !ap.bits
+  %8 = ap.bits.icmp sgt %a, %b : !ap.bits
+  // CHECK: ap.bits.icmp sge %arg0, %arg1 : !ap.bits
+  %9 = ap.bits.icmp sge %a, %b : !ap.bits
+  return
+}
+
+// CHECK-LABEL: func.func @bits_manipulation
+func.func @bits_manipulation(%bv: !ap.bits, %off: index, %len: index,
+                             %val: !ap.bits, %cnt: index) {
+  // CHECK: ap.bits.extract %arg0, %arg1, %arg2 : !ap.bits
+  %0 = ap.bits.extract %bv, %off, %len : !ap.bits
+  // CHECK: ap.bits.inject %arg0, %arg1, %arg3 : !ap.bits
+  %1 = ap.bits.inject %bv, %off, %val : !ap.bits
+  // CHECK: ap.bits.concat %arg0, %arg3 : !ap.bits
+  %2 = ap.bits.concat %bv, %val : !ap.bits
+  // CHECK: ap.bits.concat %arg0, %arg3, %arg0 : !ap.bits
+  %3 = ap.bits.concat %bv, %val, %bv : !ap.bits
+  // CHECK: ap.bits.replicate %arg0, %arg4 : !ap.bits
+  %4 = ap.bits.replicate %bv, %cnt : !ap.bits
+  // CHECK: ap.bits.reverse %arg0 : !ap.bits
+  %5 = ap.bits.reverse %bv : !ap.bits
+  // CHECK: ap.bits.parity %arg0 : i1
+  %6 = ap.bits.parity %bv : i1
+  return
+}
+
+// CHECK-LABEL: func.func @bits_size_changes
+func.func @bits_size_changes(%bv: !ap.bits, %w: index) {
+  // CHECK: ap.bits.zext %arg0, %arg1 : !ap.bits
+  %0 = ap.bits.zext %bv, %w : !ap.bits
+  // CHECK: ap.bits.sext %arg0, %arg1 : !ap.bits
+  %1 = ap.bits.sext %bv, %w : !ap.bits
+  // CHECK: ap.bits.trunc %arg0, %arg1 : !ap.bits
+  %2 = ap.bits.trunc %bv, %w : !ap.bits
+  return
+}
+
+// CHECK-LABEL: func.func @bits_static_conversions
+func.func @bits_static_conversions(%bv: !ap.bits, %hw: i32) {
+  // CHECK: ap.bits.from_static %arg1 : i32 -> !ap.bits
+  %0 = ap.bits.from_static %hw : i32 -> !ap.bits
+  // CHECK: ap.bits.to_static %arg0 : !ap.bits -> i32
+  %1 = ap.bits.to_static %bv : !ap.bits -> i32
+  return
+}
+
+// CHECK-LABEL: func.func @bits_ap_conversions
+func.func @bits_ap_conversions(%bv: !ap.bits, %ai: !ap.int, %w: index) {
+  // CHECK: ap.bits.from_int %arg1, %arg2 : (!ap.int, index) -> !ap.bits
+  %0 = ap.bits.from_int %ai, %w : (!ap.int, index) -> !ap.bits
+  // CHECK: ap.bits.to_uint %arg0 : !ap.bits -> !ap.int
+  %1 = ap.bits.to_uint %bv : !ap.bits -> !ap.int
+  // CHECK: ap.bits.to_sint %arg0 : !ap.bits -> !ap.int
+  %2 = ap.bits.to_sint %bv : !ap.bits -> !ap.int
+  return
+}
+
+// CHECK-LABEL: func.func @bits_constrain
+func.func @bits_constrain(%bv: !ap.bits, %w: index) -> !ap.bits {
+  // CHECK: ap.bits.constrain %arg0, %arg1 : !ap.bits
+  %0 = ap.bits.constrain %bv, %w : !ap.bits
+  return %0 : !ap.bits
+}
+
+// CHECK-LABEL: func.func @bits_arbitrary
+func.func @bits_arbitrary(%w: index) -> !ap.bits {
+  // CHECK: %[[X:.+]] = ap.bits.arbitrary %arg0 : !ap.bits
+  %x = ap.bits.arbitrary %w : !ap.bits
+  return %x : !ap.bits
+}
+
+// CHECK-LABEL: func.func @bits_arbitrary_static
+func.func @bits_arbitrary_static() -> i32 {
+  // CHECK: %[[X:.+]] = ap.bits.arbitrary_static : i32
+  %x = ap.bits.arbitrary_static : i32
+  return %x : i32
+}

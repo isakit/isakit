@@ -71,4 +71,29 @@ def AP_RationalAttrConstraint : Attr<
   let convertFromStorage = "$_self";
 }
 
+// ICmp predicates for bitvector comparison
+
+def AP_ICMP_EQ  : I64EnumAttrCase<"EQ",  0, "eq">;
+def AP_ICMP_NE  : I64EnumAttrCase<"NE",  1, "ne">;
+def AP_ICMP_SLT : I64EnumAttrCase<"SLT", 2, "slt">;
+def AP_ICMP_SLE : I64EnumAttrCase<"SLE", 3, "sle">;
+def AP_ICMP_SGT : I64EnumAttrCase<"SGT", 4, "sgt">;
+def AP_ICMP_SGE : I64EnumAttrCase<"SGE", 5, "sge">;
+def AP_ICMP_ULT : I64EnumAttrCase<"ULT", 6, "ult">;
+def AP_ICMP_ULE : I64EnumAttrCase<"ULE", 7, "ule">;
+def AP_ICMP_UGT : I64EnumAttrCase<"UGT", 8, "ugt">;
+def AP_ICMP_UGE : I64EnumAttrCase<"UGE", 9, "uge">;
+
+def AP_ICmpPredicate : I64EnumAttr<"ICmpPredicate",
+    "AP bitvector comparison predicate", [
+      AP_ICMP_EQ, AP_ICMP_NE,
+      AP_ICMP_SLT, AP_ICMP_SLE, AP_ICMP_SGT, AP_ICMP_SGE,
+      AP_ICMP_ULT, AP_ICMP_ULE, AP_ICMP_UGT, AP_ICMP_UGE
+    ]> {
+  let cppNamespace = "::slkit::ap";
+  let genSpecializedAttr = 0;
+}
+
+def BitsICmpPredicateAttr : EnumAttr<AP_Dialect, AP_ICmpPredicate, "bits_predicate">;
+
 #endif // SLKIT_DIALECT_AP_APATTRIBUTES_TD

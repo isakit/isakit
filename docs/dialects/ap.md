@@ -1,61 +1,83 @@
-# AP Dialect -- Arbitrary Precision Arithmetic
+# AP Dialect -- Arbitrary Precision Arithmetic and Bitvectors
 
-The `ap` dialect provides operations on arbitrary-precision integers and reals.
-It is the arbitrary-precision analog of MLIR's `arith` dialect: same role, same
-conventions, but without fixed-width constraints. It is not specific to any
-source language.
+The `ap` dialect provides operations on arbitrary-precision integers, exact
+rationals, and arbitrary-width bitvectors. It serves as the high-level
+arithmetic dialect for specification languages, where values are mathematical
+objects without fixed-width constraints until lowering.
+
+The dialect unifies integers and bitvectors under a common constraint system:
+`ap.constrain` asserts integer ranges, and `ap.bits.constrain` asserts bitvector
+widths. Constraint propagation and monomorphization operate on both domains,
+enabling progressive lowering from arbitrary precision to fixed-width machine
+types.
 
 ## Types
 
 ### `!ap.int` -- Arbitrary-precision integer
 
-Represents a mathematical integer (Z). The type itself carries no constraint
-information -- constraints are expressed as operations (see
-[Constraints](#constraints)).
+Represents a mathematical integer (Z). Optionally carries a static constraint
+set describing the possible values.
 
 ```mlir
-!ap.int
+!ap.int                     // unconstrained
+!ap.int<8>                  // exactly 8
+!ap.int<32, 64>             // exactly 32 or 64
+!ap.int<0 to 255>           // range [0, 255]
+!ap.int<0 to 7, 16 to 23>  // disjoint ranges
 ```
 
-All `ap` integer operations accept `!ap.int` via the `APIntLike` type
-constraint.
+**Internal representation**: sorted, non-overlapping list of `[lo, hi]`
+inclusive range pairs. Each bound is an `int64_t`. Exact value N is `[N, N]`.
+Canonicalized by merging adjacent/overlapping ranges. Constraint bounds that
+exceed `int64_t` range are accepted during parsing but the constraint set is
+silently dropped, producing an unconstrained `!ap.int`.
+
+All `ap` integer operations accept any `!ap.int` variant via an `APIntLike`
+type constraint.
+
+### `!ap.bits` -- Arbitrary-width bitvector
+
+Represents an unsigned bitvector whose width may or may not be statically
+known. This is the dynamic-width counterpart to MLIR's builtin `iN`: where
+`iN` encodes width in the type system, `!ap.bits` tracks width via constraints.
+
+```mlir
+!ap.bits    // unconstrained width (truly dynamic)
+```
+
+Width information is attached via `ap.bits.constrain`:
+
+```mlir
+%x_w = ap.bits.constrain %x, %c32 : !ap.bits   // width is 32 bits
+```
+
+When the width is statically known, prefer MLIR's builtin `iN` with `comb` ops
+instead. Conversion between static and dynamic representations is explicit (see
+Conversions).
 
 ### `!ap.real` -- Arbitrary-precision real
 
-Represents an exact rational number (Q).
-
-```mlir
-!ap.real
-```
+Represents an exact rational number (Q). No constraint variant.
 
 ## Attributes
 
 ### `#ap.rational` -- Rational number attribute
 
 Stores an exact rational as a reduced `numerator / denominator` pair.
-Invariants: denominator is always positive, the fraction is reduced by GCD,
-and both APInts use minimum significant bits. This ensures that two
-mathematically equal rationals have identical storage representations.
 
 ```mlir
 #ap.rational<3 / 7>
 #ap.rational<-1 / 2>
 ```
 
-Canonicalization during construction: `6 / 14` becomes `3 / 7`,
-`3 / -7` becomes `-3 / 7`, `0 / 5` becomes `0 / 1`.
-
 ## Operations
-
-All arithmetic operations are `Pure`. `APIntLike` matches `!ap.int`;
-`APRealLike` matches `!ap.real`.
 
 ### Constants
 
 | Op | Signature | Notes |
 |---|---|---|
 | `ap.constant` | `() -> !ap.int` | `ConstantLike`; integer attribute; folds to itself |
-| `ap.rconstant` | `() -> !ap.real` | `ConstantLike`; `RationalAttr` (numerator/denominator); folds to itself |
+| `ap.rconstant` | `() -> !ap.real` | `ConstantLike`; `RationalAttr`; folds to itself |
 
 ```mlir
 %a = ap.constant 42 : !ap.int
@@ -65,6 +87,8 @@ All arithmetic operations are `Pure`. `APIntLike` matches `!ap.int`;
 
 ### Integer Arithmetic
 
+Mathematical integer operations with no overflow or wrapping.
+
 | Op | Signature | Description |
 |---|---|---|
 | `ap.addi` | `(int, int) -> int` | Addition |
@@ -73,8 +97,8 @@ All arithmetic operations are `Pure`. `APIntLike` matches `!ap.int`;
 | `ap.divi` | `(int, int) -> int` | Truncating division (toward zero) |
 | `ap.floordivi` | `(int, int) -> int` | Floor division (toward -inf) |
 | `ap.ceildivi` | `(int, int) -> int` | Ceiling division (toward +inf) |
-| `ap.remi` | `(int, int) -> int` | Remainder (sign follows dividend; pairs with `divi`) |
-| `ap.modi` | `(int, int) -> int` | Modulo (always non-negative; pairs with `floordivi`) |
+| `ap.remi` | `(int, int) -> int` | Remainder (sign follows dividend) |
+| `ap.modi` | `(int, int) -> int` | Modulo (always non-negative) |
 | `ap.powi` | `(int, int) -> int` | Exponentiation |
 | `ap.negi` | `(int) -> int` | Negation |
 | `ap.absi` | `(int) -> int` | Absolute value |
@@ -92,6 +116,75 @@ All arithmetic operations are `Pure`. `APIntLike` matches `!ap.int`;
 Predicates: `eq`, `ne`, `lt`, `le`, `gt`, `ge`. No signed/unsigned
 distinction -- arbitrary-precision integers are inherently signed.
 
+### Bitvector Arithmetic
+
+Modular (wrapping) arithmetic on bitvectors. Results are truncated to the
+operand width.
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.bits.add` | `(bits, bits) -> bits` | Modular addition |
+| `ap.bits.sub` | `(bits, bits) -> bits` | Modular subtraction |
+| `ap.bits.mul` | `(bits, bits) -> bits` | Modular multiplication |
+| `ap.bits.divu` | `(bits, bits) -> bits` | Unsigned division |
+| `ap.bits.divs` | `(bits, bits) -> bits` | Signed division |
+| `ap.bits.modu` | `(bits, bits) -> bits` | Unsigned modulo |
+| `ap.bits.mods` | `(bits, bits) -> bits` | Signed modulo |
+
+### Bitwise Operations
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.bits.and` | `(bits, bits) -> bits` | Bitwise AND |
+| `ap.bits.or` | `(bits, bits) -> bits` | Bitwise OR |
+| `ap.bits.xor` | `(bits, bits) -> bits` | Bitwise XOR |
+| `ap.bits.not` | `(bits) -> bits` | Bitwise complement |
+
+### Shifts
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.bits.shl` | `(bits, index) -> bits` | Shift left (zero fill) |
+| `ap.bits.lshr` | `(bits, index) -> bits` | Logical shift right (zero fill) |
+| `ap.bits.ashr` | `(bits, index) -> bits` | Arithmetic shift right (sign fill) |
+
+### Bitvector Comparison
+
+```mlir
+%r = ap.bits.icmp eq, %a, %b : !ap.bits  // -> i1
+```
+
+Predicates: `eq`, `ne`, `ult`, `ule`, `ugt`, `uge`, `slt`, `sle`, `sgt`,
+`sge`.
+
+### Bit Manipulation
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.bits.extract` | `(bits, index, index) -> bits` | Extract contiguous bits (offset, length) |
+| `ap.bits.inject` | `(bits, index, bits) -> bits` | Replace contiguous bits (target, offset, value) |
+| `ap.bits.concat` | `(bits...) -> bits` | Concatenate (MSB-first) |
+| `ap.bits.replicate` | `(bits, index) -> bits` | Replicate N times |
+| `ap.bits.reverse` | `(bits) -> bits` | Reverse bit order |
+| `ap.bits.parity` | `(bits) -> i1` | XOR reduction |
+
+### Bitvector Construction and Query
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.bits.zeros` | `(index) -> bits` | All-zero bitvector of given width |
+| `ap.bits.ones` | `(index) -> bits` | All-one bitvector of given width |
+| `ap.bits.width` | `(bits) -> index` | Runtime width query |
+| `ap.bits.constant` | `() -> bits` | Constant bitvector from attribute |
+
+### Size Changes
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.bits.zext` | `(bits, index) -> bits` | Zero-extend to wider width |
+| `ap.bits.sext` | `(bits, index) -> bits` | Sign-extend to wider width |
+| `ap.bits.trunc` | `(bits, index) -> bits` | Truncate (discard high bits) |
+
 ### Real Arithmetic
 
 | Op | Signature | Description |
@@ -102,7 +195,7 @@ distinction -- arbitrary-precision integers are inherently signed.
 | `ap.divr` | `(real, real) -> real` | Division |
 | `ap.negr` | `(real) -> real` | Negation |
 | `ap.absr` | `(real) -> real` | Absolute value |
-| `ap.powr` | `(real, int) -> real` | Exponentiation (integer exponent; exact) |
+| `ap.powr` | `(real, int) -> real` | Exponentiation (integer exponent) |
 | `ap.minr` | `(real, real) -> real` | Minimum |
 | `ap.maxr` | `(real, real) -> real` | Maximum |
 
@@ -114,141 +207,103 @@ distinction -- arbitrary-precision integers are inherently signed.
 
 Same predicates as `ap.cmpi`.
 
-### Arbitrary Values
-
-| Op | Signature | Description |
-|---|---|---|
-| `ap.arbitrary` | `() -> !ap.int` | Non-deterministic integer; valid but unspecified value |
-| `ap.rarbitrary` | `() -> !ap.real` | Non-deterministic real; valid but unspecified value |
-
-```mlir
-%x = ap.arbitrary : !ap.int
-%r = ap.rarbitrary : !ap.real
-```
-
-These lower per-backend: to a free variable for SMT, `undef` for LLVM, or zero
-for simulation.
-
 ### Conversions
 
 | Op | Signature | Description |
 |---|---|---|
-| `ap.int_to_real` | `(!ap.int) -> !ap.real` | Exact conversion |
-| `ap.real_to_int` | `(!ap.real) -> !ap.int` | With `rounding_mode` attr: `floor`, `ceil`, `truncate`, `nearest` |
-| `ap.extsi` | `(iN) -> !ap.int` | Signed interpretation of fixed-width to AP |
-| `ap.extui` | `(iN) -> !ap.int` | Unsigned interpretation of fixed-width to AP |
-| `ap.trunci` | `(!ap.int) -> iN` | Modular reduction to N bits |
-| `ap.index_cast` | `(index) -> !ap.int` | From MLIR index type |
-| `ap.to_index` | `(!ap.int) -> index` | To MLIR index type; runtime error if negative or too large |
-
-```mlir
-%x = ap.extsi %hw_val : i32 -> !ap.int
-%y = ap.trunci %ap_val : !ap.int -> i16
-%r = ap.real_to_int %v {rounding_mode = #ap<rounding_mode floor>}
-       : !ap.real -> !ap.int
-```
+| `ap.int_to_real` | `(int) -> real` | Exact conversion |
+| `ap.real_to_int` | `(real) -> int` | With `rounding_mode` attr |
+| `ap.extsi` | `(iN) -> int` | Signed fixed-width to AP |
+| `ap.extui` | `(iN) -> int` | Unsigned fixed-width to AP |
+| `ap.trunci` | `(int) -> iN` | Modular reduction to N bits |
+| `ap.index_cast` | `(index) -> int` | From MLIR index type |
+| `ap.to_index` | `(int) -> index` | To MLIR index (runtime bounds check) |
+| `ap.bits.from_static` | `(iN) -> bits` | Static to dynamic bitvector |
+| `ap.bits.to_static` | `(bits) -> iN` | Dynamic to static (asserts width) |
+| `ap.bits.from_int` | `(int, index) -> bits` | Integer to bitvector (low N bits) |
+| `ap.bits.to_uint` | `(bits) -> int` | Unsigned interpretation |
+| `ap.bits.to_sint` | `(bits) -> int` | Signed (two's complement) interpretation |
 
 ### Constraints
 
-Constraints restrict the set of values an `!ap.int` can hold. They are
-expressed as ops rather than type parameters, so constraint bounds can
-reference SSA values (e.g., function type parameters).
-
-#### `ap.constrain`
-
-Assert that a value belongs to a set of exact values and/or inclusive ranges.
-The result is the same value with the constraint attached for analysis purposes.
-Lowers to a runtime check or is elided if provably safe.
-
-Takes one `!ap.int` input, an optional set of exact `!ap.int` values in
-braces, and an optional set of `[lo, hi]` inclusive ranges in brackets. At
-least one exact value or range must be provided.
+| Op | Signature | Description |
+|---|---|---|
+| `ap.constrain` | `(int) -> int<C>` | Assert integer range; runtime check or elided |
+| `ap.relax` | `(int<C>) -> int` | Drop constraints (zero cost) |
+| `ap.bits.constrain` | `(bits, index) -> bits` | Assert bitvector width |
 
 ```mlir
-// Exact values: integer{4, 8}
-%x = ap.constrain %v, {%c4, %c8} : !ap.int
-
-// Range: integer{0..255}
-%y = ap.constrain %v, [%c0, %c255] : !ap.int
-
-// Mixed: integer{7, 1..5, 20..N}
-%z = ap.constrain %v, {%c7}, [%c1, %c5], [%c20, %N] : !ap.int
-
-// Parametric constraint: integer{0..N-1}
-%w = ap.constrain %v, [%c0, %n_minus_1] : !ap.int
+%x = ap.constrain %v : !ap.int to !ap.int<32, 64>
+%y = ap.relax %x : !ap.int<32, 64> to !ap.int
+%bv = ap.bits.constrain %raw, %c32 : !ap.bits  // assert width is 32
 ```
 
-When all bound operands are `ap.constant`, the constraint is statically
-known and can be used by analysis passes. When bounds are dynamic (e.g.,
-function type parameters), the constraint becomes fully static after
-monomorphization resolves the parameters.
+`ap.bits.constrain` takes the width as an `index` SSA value. When the width is
+a constant, downstream passes can resolve the bitvector to `iN`.
+
+### Arbitrary Values
+
+| Op | Signature | Description |
+|---|---|---|
+| `ap.arbitrary` | `() -> int` | Non-deterministic integer |
+| `ap.rarbitrary` | `() -> real` | Non-deterministic real |
+| `ap.bits.arbitrary` | `(index) -> bits` | Non-deterministic bitvector of given width |
+| `ap.bits.arbitrary_static` | `() -> iN` | Non-deterministic static bitvector |
 
 ## Constant Folding
 
-All integer and real operations fold when all operands are constants. The
-canonicalize pass (`--canonicalize`) performs this automatically.
+All integer, real, and bitvector operations fold when all operands are
+constants. The canonicalize pass performs this automatically.
 
 Integer folds use LLVM's `APInt` arithmetic. Real folds use cross-multiplication
-on the `RationalAttr` numerator/denominator pairs, with automatic GCD reduction.
-Cross-domain folds work: `int_to_real` converts an integer constant to a
-rational `n/1`, and `real_to_int` divides numerator by denominator with the
-specified rounding mode.
-
-The `constrain` fold emits a compile-time error if a constant provably violates
-a fully-static constraint set.
+on the `RationalAttr` numerator/denominator pairs. Bitvector folds use `APInt`
+with the appropriate width.
 
 ## Constraint Propagation
 
-A dedicated analysis pass (`ap-propagate-constraints`) inserts `ap.constrain`
-ops after arithmetic operations based on the constraints of their operands.
-It uses interval arithmetic over constraint sets:
+A dedicated analysis pass propagates constraints through arithmetic:
 
-```mlir
-// Before:
-%a = ap.constrain %raw_a, [%c0, %c10] : !ap.int
-%b = ap.constrain %raw_b, [%c0, %c20] : !ap.int
-%sum = ap.addi %a, %b : !ap.int
-
-// After constraint propagation:
-%a = ap.constrain %raw_a, [%c0, %c10] : !ap.int
-%b = ap.constrain %raw_b, [%c0, %c20] : !ap.int
-%sum_raw = ap.addi %a, %b : !ap.int
-%sum = ap.constrain %sum_raw, [%c0, %c30] : !ap.int
+**Integer range propagation**:
+```
+addi(!ap.int<0 to 10>, !ap.int<0 to 20>)   -> !ap.int<0 to 30>
+muli(!ap.int<-5 to 5>, !ap.int<0 to 10>)   -> !ap.int<-50 to 50>
 ```
 
-This enables downstream passes (width selection, `ap-expand-to-index`) to
-determine concrete ranges for values.
+**Bitvector width propagation**:
+```
+ap.bits.add(constrain(a, 32), constrain(b, 32)) -> constrain(result, 32)
+ap.bits.concat(constrain(a, 11), constrain(b, 21)) -> constrain(result, 32)
+ap.bits.extract(constrain(a, 32), 0, 8) -> constrain(result, 8)
+```
 
 ## Lowering Strategy
 
-1. **Constraint propagation** -- insert `ap.constrain` ops through the IR based
-   on arithmetic rules.
-2. **Expand to index** (`ap-expand-to-index`) -- for `ap.to_index` with small
-   discrete constraint sets, expand to `scf.if` chains yielding constant
-   indices.
-3. **Monomorphization** -- specialize generic functions for concrete type
-   parameter values, making parametric constraints static.
-4. **Width selection** -- choose the narrowest `iN` covering each constraint
-   range.
-5. **Lower to `arith`** -- replace `ap.addi` with `arith.addi` on `iN`, insert
-   overflow checks where needed.
-6. **Fallback** -- unconstrained integers lower to a runtime bigint library;
+1. **Constraint propagation** -- propagate integer ranges and bitvector widths.
+2. **Inter-procedural monomorphization** -- specialize functions based on
+   constant constraints at call sites.
+3. **APToComb** -- width-constrained `!ap.bits` with constant widths are lowered
+   to `iN` + `comb` ops.
+4. **APToArith** -- range-constrained `!ap.int` are lowered to the narrowest
+   `iN` + `arith` ops.
+5. **Inlining** -- inline the now-static specialized functions.
+6. **Fallback** -- unconstrained integers lower to a runtime bignum library;
+   unconstrained bitvectors lower to a runtime dynamic bitvector library;
    reals lower to a rational arithmetic library.
 
 ## Example
 
 ```mlir
-func.func @add_constrained(%a: !ap.int, %b: !ap.int) -> !ap.int {
-  %c32 = ap.constant 32 : !ap.int
-  %c64 = ap.constant 64 : !ap.int
-  %a_c = ap.constrain %a, {%c32, %c64} : !ap.int
-  %c0 = ap.constant 0 : !ap.int
-  %c10 = ap.constant 10 : !ap.int
-  %b_c = ap.constrain %b, [%c0, %c10] : !ap.int
-  %sum = ap.addi %a_c, %b_c : !ap.int
-  return %sum : !ap.int
+func.func @add_bits(%a: !ap.bits, %b: !ap.bits, %w: !ap.int) -> !ap.bits {
+  %idx = ap.to_index %w : !ap.int -> index
+  %a_w = ap.bits.constrain %a, %idx : !ap.bits
+  %b_w = ap.bits.constrain %b, %idx : !ap.bits
+  %sum = ap.bits.add %a_w, %b_w : !ap.bits
+  return %sum : !ap.bits
 }
 
-// After constraint propagation, an ap.constrain is inserted on %sum
-// with the range [32, 74] (= {32,64} + {0..10}).
+// After constraint propagation + monomorphization with w=32:
+func.func @add_bits$w32(%a: i32, %b: i32) -> i32 {
+  %sum = comb.add %a, %b : i32
+  return %sum : i32
+}
 ```

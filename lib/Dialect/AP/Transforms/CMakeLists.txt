@@ -1,5 +1,7 @@
 add_llvm_library(SLKitAPTransforms
+  ExpandConstraints.cpp
   ExpandToIndex.cpp
+  Monomorphize.cpp
   PropagateConstraints.cpp
 
   ADDITIONAL_HEADER_DIRS
@@ -11,7 +13,9 @@ add_llvm_library(SLKitAPTransforms
   LINK_LIBS
   SLKitAP
   MLIRArithDialect
+  MLIRFuncDialect
   MLIRIR
   MLIRPass
   MLIRSCFDialect
+  MLIRTransformUtils
 )

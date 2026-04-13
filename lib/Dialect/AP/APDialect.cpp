@@ -104,6 +104,8 @@ Operation *APDialect::materializeConstant(OpBuilder &builder, Attribute value,
   if (auto intAttr = dyn_cast<IntegerAttr>(value)) {
     if (isa<IntType>(type))
       return ConstantOp::create(builder, loc, type, intAttr);
+    if (isa<BitsType>(type))
+      return BitsConstantOp::create(builder, loc, type, intAttr);
     if (isa<IntegerType>(type))
       return arith::ConstantOp::create(builder, loc, intAttr);
   }

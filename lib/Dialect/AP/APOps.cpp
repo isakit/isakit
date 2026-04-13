@@ -730,5 +730,97 @@ LogicalResult ConstrainOp::verify() {
   return success();
 }
 
+// ap.bits.constant  dense<[bits...]> : !ap.bits
+
+ParseResult BitsConstantOp::parse(OpAsmParser &parser, OperationState &result) {
+  if (parser.parseKeyword("dense"))
+    return failure();
+  if (parser.parseLess())
+    return failure();
+
+  auto bitsLoc = parser.getCurrentLocation();
+  if (parser.parseLSquare())
+    return failure();
+
+  SmallVector<int64_t> bits;
+  if (failed(parser.parseOptionalRSquare())) {
+    do {
+      int64_t bit;
+      if (parser.parseInteger(bit))
+        return failure();
+      if (bit != 0 && bit != 1)
+        return parser.emitError(parser.getCurrentLocation(),
+                                "expected 0 or 1");
+      bits.push_back(bit);
+    } while (succeeded(parser.parseOptionalComma()));
+    if (parser.parseRSquare())
+      return failure();
+  }
+
+  if (parser.parseGreater())
+    return failure();
+
+  unsigned width = bits.size();
+  if (width == 0)
+    return parser.emitError(bitsLoc,
+                            "bitvector must have at least one bit");
+
+  // Convert bits (MSB-first) to APInt.
+  APInt value(width, 0);
+  for (unsigned i = 0; i < width; ++i) {
+    if (bits[i])
+      value.setBit(width - 1 - i);
+  }
+
+  Type resultType;
+  if (parser.parseColon() || parser.parseType(resultType))
+    return failure();
+
+  auto intType = IntegerType::get(parser.getContext(), width);
+  result.addAttribute("value", IntegerAttr::get(intType, value));
+  result.addTypes(resultType);
+  return success();
+}
+
+void BitsConstantOp::print(OpAsmPrinter &printer) {
+  APInt val = getValue();
+  unsigned width = val.getBitWidth();
+  printer << " dense<[";
+  for (unsigned i = 0; i < width; ++i) {
+    if (i > 0)
+      printer << ", ";
+    printer << (val[width - 1 - i] ? 1 : 0);
+  }
+  printer << "]> : " << getType();
+}
+
+OpFoldResult BitsConstantOp::fold(FoldAdaptor adaptor) {
+  return getValueAttr();
+}
+
+// to_static(from_static(%x)) -> %x when the types match.
+OpFoldResult BitsToStaticOp::fold(FoldAdaptor adaptor) {
+  if (auto fromStatic = getInput().getDefiningOp<BitsFromStaticOp>()) {
+    if (fromStatic.getInput().getType() == getResult().getType())
+      return fromStatic.getInput();
+  }
+  return {};
+}
+
+// from_static(to_static(%x)) -> %x.
+OpFoldResult BitsFromStaticOp::fold(FoldAdaptor adaptor) {
+  if (auto toStatic = getInput().getDefiningOp<BitsToStaticOp>())
+    return toStatic.getInput();
+  return {};
+}
+
+// Concat verifier
+
+LogicalResult BitsConcatOp::verify() {
+  if (getInputs().empty())
+    return emitOpError("requires 1 or more operands");
+  return success();
+}
+
 #define GET_OP_CLASSES
 #include "slkit/Dialect/AP/AP.cpp.inc"
