@@ -124,18 +124,63 @@ func.func @multiple_ops(%a: !ap.int, %b: !ap.int) -> (!ap.int, !ap.int) {
   return %ac, %bc : !ap.int, !ap.int
 }
 
-// Subsumes expand-to-index: ap.to_index on expanded constrain will see
-// ap.constant values that fold during canonicalization.
+// ap.to_index on expanded constrain is sunk into the scf.if branches.
 // CHECK-LABEL: func.func @subsumes_to_index
 // CHECK-NOT: ap.constrain
 // CHECK: scf.if
-// CHECK: ap.to_index
+// CHECK:   ap.to_index
+// CHECK: } else {
+// CHECK:   ap.to_index
 func.func @subsumes_to_index(%n: !ap.int) -> index {
   %c32 = ap.constant 32 : !ap.int
   %c64 = ap.constant 64 : !ap.int
   %nc = ap.constrain %n, {%c32, %c64} : !ap.int
   %idx = ap.to_index %nc : !ap.int -> index
   return %idx : index
+}
+
+// Sink ap.bits ops into scf.if branches when the result is !ap.bits.
+// CHECK-LABEL: func.func @sink_bits_ops
+// CHECK: scf.if %arg0 -> (i4) {
+// CHECK:   ap.bits.from_static
+// CHECK:   ap.bits.extract
+// CHECK:   ap.bits.to_static
+// CHECK: } else {
+// CHECK:   ap.bits.from_static
+// CHECK:   ap.bits.extract
+// CHECK:   ap.bits.to_static
+func.func @sink_bits_ops(%arg0: i1) -> i4 {
+  %c4_i4 = arith.constant 4 : i4
+  %c8_i8 = arith.constant 8 : i8
+  %c0 = arith.constant 0 : index
+  %c4 = arith.constant 4 : index
+  %0 = scf.if %arg0 -> (!ap.bits) {
+    %3 = ap.bits.from_static %c4_i4 : i4 -> !ap.bits
+    scf.yield %3 : !ap.bits
+  } else {
+    %3 = ap.bits.from_static %c8_i8 : i8 -> !ap.bits
+    scf.yield %3 : !ap.bits
+  }
+  %1 = ap.bits.extract %0, %c0, %c4 : !ap.bits
+  %2 = ap.bits.to_static %1 : !ap.bits -> i4
+  return %2 : i4
+}
+
+// Don't sink when scf.if result is not an AP type.
+// CHECK-LABEL: func.func @no_sink_non_ap
+// CHECK: scf.if %arg0 -> (i32)
+// CHECK-NOT: arith.addi
+// CHECK: arith.addi
+func.func @no_sink_non_ap(%arg0: i1, %arg1: i32) -> i32 {
+  %0 = scf.if %arg0 -> (i32) {
+    %c1 = arith.constant 1 : i32
+    scf.yield %c1 : i32
+  } else {
+    %c2 = arith.constant 2 : i32
+    scf.yield %c2 : i32
+  }
+  %1 = arith.addi %0, %arg1 : i32
+  return %1 : i32
 }
 
 // Value 0 in constraint set.

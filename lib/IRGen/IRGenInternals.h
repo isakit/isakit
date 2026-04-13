@@ -5,9 +5,6 @@
 #include "slkit/Dialect/AP/APDialect.h"
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/AP/APTypes.h"
-#include "slkit/Dialect/Dyn/DynDialect.h"
-#include "slkit/Dialect/Dyn/DynOps.h"
-#include "slkit/Dialect/Dyn/DynTypes.h"
 #include "slkit/Dialect/ECF/ECFDialect.h"
 #include "slkit/Dialect/ECF/ECFOps.h"
 #include "slkit/Dialect/Var/VarDialect.h"
@@ -179,7 +176,7 @@ private:
   mlir::Value emitBaseValue(mlir::Type ty, mlir::Location loc,
                             mlir::Value dynWidth = nullptr);
 
-  // Coerce a value to a target type, handling dyn<->static and struct field
+  // Coerce a value to a target type, handling ap.bits<->static and struct field
   // conversions recursively.
   mlir::Value coerceValue(mlir::Value val, mlir::Type targetTy,
                           mlir::Location loc);

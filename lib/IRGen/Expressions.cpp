@@ -13,47 +13,47 @@ static Value toIndex(OpBuilder &builder, Location loc, Value val) {
   return ap::ToIndexOp::create(builder, loc, builder.getIndexType(), val);
 }
 
-// Convert a static iN value to !dyn.bits. If already !dyn.bits, return as-is.
-static Value toDynBits(OpBuilder &builder, Location loc, Value val) {
-  if (isa<dyn::BitsType>(val.getType()))
+// Convert a static iN value to !ap.bits. If already !ap.bits, return as-is.
+static Value toAPBits(OpBuilder &builder, Location loc, Value val) {
+  if (isa<ap::BitsType>(val.getType()))
     return val;
-  return dyn::FromStaticOp::create(builder, loc,
-      dyn::BitsType::get(builder.getContext()), val);
+  return ap::BitsFromStaticOp::create(builder, loc,
+      ap::BitsType::get(builder.getContext()), val);
 }
 
-// Emit a binary operation on two !dyn.bits values.
-static llvm::Expected<Value> emitDynBinop(OpBuilder &builder, Location loc,
-                                          BinOp op, Value lhs, Value rhs) {
-  auto dynTy = dyn::BitsType::get(builder.getContext());
+// Emit a binary operation on two !ap.bits values.
+static llvm::Expected<Value> emitAPBitsBinop(OpBuilder &builder, Location loc,
+                                             BinOp op, Value lhs, Value rhs) {
+  auto bitsTy = ap::BitsType::get(builder.getContext());
   switch (op) {
   case BinOp::ADD:
-    return dyn::AddOp::create(builder, loc, ValueRange{lhs, rhs}).getResult();
+    return ap::BitsAddOp::create(builder, loc, lhs, rhs).getResult();
   case BinOp::SUB:
-    return dyn::SubOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsSubOp::create(builder, loc, lhs, rhs).getResult();
   case BinOp::MUL:
-    return dyn::MulOp::create(builder, loc, ValueRange{lhs, rhs}).getResult();
+    return ap::BitsMulOp::create(builder, loc, lhs, rhs).getResult();
   case BinOp::AND:
-    return dyn::AndOp::create(builder, loc, ValueRange{lhs, rhs}).getResult();
+    return ap::BitsAndOp::create(builder, loc, lhs, rhs).getResult();
   case BinOp::OR:
-    return dyn::OrOp::create(builder, loc, ValueRange{lhs, rhs}).getResult();
+    return ap::BitsOrOp::create(builder, loc, lhs, rhs).getResult();
   case BinOp::XOR:
-    return dyn::XorOp::create(builder, loc, ValueRange{lhs, rhs}).getResult();
+    return ap::BitsXorOp::create(builder, loc, lhs, rhs).getResult();
   case BinOp::BV_CONCAT:
-    return dyn::ConcatOp::create(builder, loc, dynTy, ValueRange{lhs, rhs})
+    return ap::BitsConcatOp::create(builder, loc, bitsTy, ValueRange{lhs, rhs})
         .getResult();
   case BinOp::EQ:
-    return dyn::ICmpOp::create(builder, loc, builder.getI1Type(),
-                                dyn::ICmpPredicate::EQ, lhs, rhs)
+    return ap::BitsICmpOp::create(builder, loc, builder.getI1Type(),
+                                  ap::ICmpPredicate::EQ, lhs, rhs)
         .getResult();
   case BinOp::NE:
-    return dyn::ICmpOp::create(builder, loc, builder.getI1Type(),
-                                dyn::ICmpPredicate::NE, lhs, rhs)
+    return ap::BitsICmpOp::create(builder, loc, builder.getI1Type(),
+                                  ap::ICmpPredicate::NE, lhs, rhs)
         .getResult();
   default:
     break;
   }
   return llvm::make_error<llvm::StringError>(
-      "unsupported dyn binop", llvm::inconvertibleErrorCode());
+      "unsupported ap.bits binop", llvm::inconvertibleErrorCode());
 }
 
 llvm::Expected<Value> IRGen::evaluatePattern(const ast::Pattern &p,
@@ -632,9 +632,9 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
     return ap::PowROp::create(builder, loc, ap::RealType::get(builder.getContext()), lhs, rhs).getResult();
   }
 
-  // Dynamic bitvector operations.
-  if (isa<dyn::BitsType>(lhsTy) && isa<dyn::BitsType>(rhsTy)) {
-    auto result = emitDynBinop(builder, loc, binop.op, lhs, rhs);
+  // AP bitvector operations.
+  if (isa<ap::BitsType>(lhsTy) && isa<ap::BitsType>(rhsTy)) {
+    auto result = emitAPBitsBinop(builder, loc, binop.op, lhs, rhs);
     if (result)
       return result;
     llvm::consumeError(result.takeError());
@@ -656,44 +656,44 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
     return circt::comb::ConcatOp::create(builder, loc, lhs, rhs).getResult();
   }
 
-  // Mixed dyn.bits + ap.int: convert int to dyn.bits using the bv's width.
-  if (isa<dyn::BitsType>(lhsTy) && isa<ap::IntType>(rhsTy)) {
-    auto width = dyn::WidthOp::create(builder, loc, builder.getIndexType(), lhs);
-    rhs = dyn::FromIntOp::create(builder, loc, dyn::BitsType::get(builder.getContext()), rhs, width);
+  // Mixed ap.bits + ap.int: convert int to ap.bits using the bv's width.
+  if (isa<ap::BitsType>(lhsTy) && isa<ap::IntType>(rhsTy)) {
+    auto width = ap::BitsWidthOp::create(builder, loc, builder.getIndexType(), lhs);
+    rhs = ap::BitsFromIntOp::create(builder, loc, ap::BitsType::get(builder.getContext()), rhs, width);
     rhsTy = rhs.getType();
-  } else if (isa<ap::IntType>(lhsTy) && isa<dyn::BitsType>(rhsTy)) {
-    auto width = dyn::WidthOp::create(builder, loc, builder.getIndexType(), rhs);
-    lhs = dyn::FromIntOp::create(builder, loc, dyn::BitsType::get(builder.getContext()), lhs, width);
+  } else if (isa<ap::IntType>(lhsTy) && isa<ap::BitsType>(rhsTy)) {
+    auto width = ap::BitsWidthOp::create(builder, loc, builder.getIndexType(), rhs);
+    lhs = ap::BitsFromIntOp::create(builder, loc, ap::BitsType::get(builder.getContext()), lhs, width);
     lhsTy = lhs.getType();
   }
 
-  // Mixed dyn.bits + iN: prefer converting dyn.bits down to iN (since ASL
-  // bitvector ops require same-width operands, the dyn.bits must be the same
-  // width as the iN). Only fall back to converting iN up to dyn.bits for
+  // Mixed ap.bits + iN: prefer converting ap.bits down to iN (since ASL
+  // bitvector ops require same-width operands, the ap.bits must be the same
+  // width as the iN). Only fall back to converting iN up to ap.bits for
   // concat (which allows different widths).
-  if (isa<dyn::BitsType>(lhsTy) && isa<IntegerType>(rhsTy) &&
+  if (isa<ap::BitsType>(lhsTy) && isa<IntegerType>(rhsTy) &&
       !rhsTy.isInteger(1)) {
     if (binop.op == BinOp::BV_CONCAT) {
-      rhs = toDynBits(builder, loc, rhs);
+      rhs = toAPBits(builder, loc, rhs);
       rhsTy = rhs.getType();
     } else {
-      lhs = dyn::ToStaticOp::create(builder, loc, rhsTy, lhs);
+      lhs = ap::BitsToStaticOp::create(builder, loc, rhsTy, lhs);
       lhsTy = lhs.getType();
     }
-  } else if (isa<IntegerType>(lhsTy) && isa<dyn::BitsType>(rhsTy) &&
+  } else if (isa<IntegerType>(lhsTy) && isa<ap::BitsType>(rhsTy) &&
              !lhsTy.isInteger(1)) {
     if (binop.op == BinOp::BV_CONCAT) {
-      lhs = toDynBits(builder, loc, lhs);
+      lhs = toAPBits(builder, loc, lhs);
       lhsTy = lhs.getType();
     } else {
-      rhs = dyn::ToStaticOp::create(builder, loc, lhsTy, rhs);
+      rhs = ap::BitsToStaticOp::create(builder, loc, lhsTy, rhs);
       rhsTy = rhs.getType();
     }
-  } else if (isa<dyn::BitsType>(lhsTy) && isa<IntegerType>(rhsTy)) {
-    rhs = toDynBits(builder, loc, rhs);
+  } else if (isa<ap::BitsType>(lhsTy) && isa<IntegerType>(rhsTy)) {
+    rhs = toAPBits(builder, loc, rhs);
     rhsTy = rhs.getType();
-  } else if (isa<IntegerType>(lhsTy) && isa<dyn::BitsType>(rhsTy)) {
-    lhs = toDynBits(builder, loc, lhs);
+  } else if (isa<IntegerType>(lhsTy) && isa<ap::BitsType>(rhsTy)) {
+    lhs = toAPBits(builder, loc, lhs);
     lhsTy = lhs.getType();
   }
 
@@ -723,8 +723,8 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
     }
   }
 
-  if (isa<dyn::BitsType>(lhsTy) && isa<dyn::BitsType>(rhsTy)) {
-    auto result = emitDynBinop(builder, loc, binop.op, lhs, rhs);
+  if (isa<ap::BitsType>(lhsTy) && isa<ap::BitsType>(rhsTy)) {
+    auto result = emitAPBitsBinop(builder, loc, binop.op, lhs, rhs);
     if (result)
       return result;
     llvm::consumeError(result.takeError());
@@ -764,8 +764,8 @@ llvm::Expected<Value> IRGen::convertUnop(const EUnop &unop, Location loc) {
           loc, llvm::APInt::getAllOnes(intTy.getWidth()));
       return circt::comb::XorOp::create(builder, loc, val, allOnes).getResult();
     }
-    if (isa<dyn::BitsType>(ty))
-      return dyn::NotOp::create(builder, loc, val).getResult();
+    if (isa<ap::BitsType>(ty))
+      return ap::BitsNotOp::create(builder, loc, val).getResult();
     return llvm::make_error<llvm::StringError>(
         "NOT on unsupported type", llvm::inconvertibleErrorCode());
   }
@@ -778,6 +778,35 @@ llvm::Expected<Value> IRGen::convertUnop(const EUnop &unop, Location loc) {
 
 llvm::Expected<Value> IRGen::convertCall(const ECall &callExpr, Location loc) {
   auto &call = callExpr.call;
+
+  // Intercept known builtins and emit dialect ops directly instead of
+  // opaque func.call ops. This lets the optimization pipeline (APToComb,
+  // APToArith) specialize them for static bit widths.
+  if (call.name == "UInt" || call.name == "SInt") {
+    if (call.args.size() != 1)
+      return llvm::make_error<llvm::StringError>(
+          call.name + " expects 1 argument",
+          llvm::inconvertibleErrorCode());
+    auto argOrErr = convertExpr(*call.args[0]);
+    if (!argOrErr)
+      return argOrErr.takeError();
+    auto arg = *argOrErr;
+    auto intTy = ap::IntType::get(builder.getContext());
+    if (isa<ap::BitsType>(arg.getType())) {
+      if (call.name == "UInt")
+        return ap::BitsToUintOp::create(builder, loc, intTy, arg).getResult();
+      return ap::BitsToSintOp::create(builder, loc, intTy, arg).getResult();
+    }
+    if (isa<IntegerType>(arg.getType())) {
+      if (call.name == "UInt")
+        return ap::ExtUIOp::create(builder, loc, intTy, arg).getResult();
+      return ap::ExtSIOp::create(builder, loc, intTy, arg).getResult();
+    }
+    return llvm::make_error<llvm::StringError>(
+        call.name + ": unsupported argument type",
+        llvm::inconvertibleErrorCode());
+  }
+
   auto sigIt = funcSignatures.find(call.name);
   if (sigIt == funcSignatures.end())
     return llvm::make_error<llvm::StringError>(
@@ -804,12 +833,12 @@ llvm::Expected<Value> IRGen::convertCall(const ECall &callExpr, Location loc) {
     auto argVal = *argOrErr;
     unsigned formalIdx = paramCount + i;
 
-    // Insert dyn.from_static if callee expects !dyn.bits but we have iN.
+    // Insert ap.bits.from_static if callee expects !ap.bits but we have iN.
     if (formalIdx < funcType.getNumInputs()) {
       auto expectedTy = funcType.getInput(formalIdx);
-      if (isa<dyn::BitsType>(expectedTy) &&
+      if (isa<ap::BitsType>(expectedTy) &&
           isa<IntegerType>(argVal.getType())) {
-        argVal = toDynBits(builder, loc, argVal);
+        argVal = toAPBits(builder, loc, argVal);
       }
     }
     args.push_back(argVal);
@@ -825,7 +854,7 @@ llvm::Expected<Value> IRGen::convertCall(const ECall &callExpr, Location loc) {
 
   auto result = callOp.getResult(0);
 
-  // Insert dyn.to_static if we got !dyn.bits but the context expects iN.
+  // Insert ap.bits.to_static if we got !ap.bits but the context expects iN.
   // (This will be handled by the caller when they know the expected type.)
   return result;
 }
@@ -839,10 +868,11 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
   auto base = *baseOrErr;
   auto baseTy = base.getType();
 
-  // Integer slicing: convert to dyn.bits first.
+  // Integer slicing: convert to ap.bits first.
   if (isa<ap::IntType>(baseTy)) {
     // Compute total width needed: max of all slice ranges.
-    // For simplicity, evaluate each slice and use dyn.from_int + dyn.extract.
+    // For simplicity, evaluate each slice and use ap.bits.from_int + ap.bits.extract.
+    auto bitsTy = ap::BitsType::get(builder.getContext());
     SmallVector<Value> parts;
     for (const auto &sl : slice.slices) {
       if (auto *len = std::get_if<SliceLength>(&sl)) {
@@ -857,12 +887,11 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
         }
         auto startVal = *startOrErr;
         auto lengthVal = *lengthOrErr;
-        auto dynTy = dyn::BitsType::get(builder.getContext());
         auto lenIdx = toIndex(builder, loc, lengthVal);
         auto startIdx = toIndex(builder, loc, startVal);
         auto totalWidth = arith::AddIOp::create(builder, loc, startIdx, lenIdx);
-        auto bv = dyn::FromIntOp::create(builder, loc, dynTy, base, totalWidth);
-        auto result = dyn::ExtractOp::create(builder, loc, dynTy, bv, startIdx, lenIdx);
+        auto bv = ap::BitsFromIntOp::create(builder, loc, bitsTy, base, totalWidth);
+        auto result = ap::BitsExtractOp::create(builder, loc, bitsTy, bv, startIdx, lenIdx);
         parts.push_back(result);
       } else if (auto *range = std::get_if<SliceRange>(&sl)) {
         auto hiOrErr = convertExpr(*range->hi);
@@ -874,26 +903,24 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
               "failed to evaluate integer slice",
               llvm::inconvertibleErrorCode());
         }
-        auto dynTy = dyn::BitsType::get(builder.getContext());
         auto hiIdx = toIndex(builder, loc, *hiOrErr);
         auto loIdx = toIndex(builder, loc, *loOrErr);
         auto one = arith::ConstantIndexOp::create(builder, loc, 1);
         auto hiPlus1 = arith::AddIOp::create(builder, loc, hiIdx, one);
         auto width = arith::SubIOp::create(builder, loc, hiPlus1, loIdx);
         auto totalWidth = hiPlus1;
-        auto bv = dyn::FromIntOp::create(builder, loc, dynTy, base, totalWidth);
-        auto result = dyn::ExtractOp::create(builder, loc, dynTy, bv, loIdx, width);
+        auto bv = ap::BitsFromIntOp::create(builder, loc, bitsTy, base, totalWidth);
+        auto result = ap::BitsExtractOp::create(builder, loc, bitsTy, bv, loIdx, width);
         parts.push_back(result);
       } else if (auto *single = std::get_if<SliceSingle>(&sl)) {
         auto idxOrErr = convertExpr(*single->index);
         if (!idxOrErr)
           return idxOrErr.takeError();
-        auto dynTy = dyn::BitsType::get(builder.getContext());
         auto idx = toIndex(builder, loc, *idxOrErr);
         auto one = arith::ConstantIndexOp::create(builder, loc, 1);
         auto totalWidth = arith::AddIOp::create(builder, loc, idx, one);
-        auto bv = dyn::FromIntOp::create(builder, loc, dynTy, base, totalWidth);
-        auto result = dyn::ExtractOp::create(builder, loc, dynTy, bv, idx, one);
+        auto bv = ap::BitsFromIntOp::create(builder, loc, bitsTy, base, totalWidth);
+        auto result = ap::BitsExtractOp::create(builder, loc, bitsTy, bv, idx, one);
         parts.push_back(result);
       }
     }
@@ -901,7 +928,7 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
     if (parts.size() == 1)
       return parts[0];
     // Concatenate MSB-first.
-    return dyn::ConcatOp::create(builder, loc, dyn::BitsType::get(builder.getContext()), parts).getResult();
+    return ap::BitsConcatOp::create(builder, loc, bitsTy, parts).getResult();
   }
 
   // Static bitvector slicing.
@@ -932,8 +959,8 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
               loc, builder.getIntegerType(*lenOpt), base, *startOpt);
           parts.push_back(result);
         } else {
-          // Dynamic slice on a static bitvector: convert to dyn, then extract.
-          auto dynBase = toDynBits(builder, loc, base);
+          // Dynamic slice on a static bitvector: convert to ap.bits, then extract.
+          auto apBase = toAPBits(builder, loc, base);
           auto startOrErr = convertExpr(*len->start);
           auto lengthOrErr = convertExpr(*len->length);
           if (!startOrErr || !lengthOrErr) {
@@ -945,7 +972,7 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
           auto startIdx = toIndex(builder, loc, *startOrErr);
           auto lenIdx = toIndex(builder, loc, *lengthOrErr);
           auto result =
-              dyn::ExtractOp::create(builder, loc, dyn::BitsType::get(builder.getContext()), dynBase, startIdx, lenIdx);
+              ap::BitsExtractOp::create(builder, loc, ap::BitsType::get(builder.getContext()), apBase, startIdx, lenIdx);
           parts.push_back(result);
         }
       }
@@ -955,23 +982,23 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
           "empty slice", llvm::inconvertibleErrorCode());
     if (parts.size() == 1)
       return parts[0];
-    // Check if any part is dyn.bits; if so, convert all to dyn and use dyn.concat.
-    bool hasDyn = false;
+    // Check if any part is ap.bits; if so, convert all to ap.bits and use ap.bits.concat.
+    bool hasAPBits = false;
     for (auto &p : parts)
-      if (isa<dyn::BitsType>(p.getType())) { hasDyn = true; break; }
-    if (hasDyn) {
+      if (isa<ap::BitsType>(p.getType())) { hasAPBits = true; break; }
+    if (hasAPBits) {
       for (auto &p : parts)
-        p = toDynBits(builder, loc, p);
-      return dyn::ConcatOp::create(builder, loc,
-          dyn::BitsType::get(builder.getContext()), parts).getResult();
+        p = toAPBits(builder, loc, p);
+      return ap::BitsConcatOp::create(builder, loc,
+          ap::BitsType::get(builder.getContext()), parts).getResult();
     }
     return circt::comb::ConcatOp::create(builder, loc, parts).getResult();
   }
 
-  // Dynamic bitvector slicing.
-  if (isa<dyn::BitsType>(baseTy)) {
+  // AP bitvector slicing.
+  if (isa<ap::BitsType>(baseTy)) {
     auto *ctx = builder.getContext();
-    auto dynTy = dyn::BitsType::get(ctx);
+    auto bitsTy = ap::BitsType::get(ctx);
     SmallVector<Value> parts;
     for (const auto &sl : slice.slices) {
       if (auto *len = std::get_if<SliceLength>(&sl)) {
@@ -981,12 +1008,12 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
           if (!startOrErr) llvm::consumeError(startOrErr.takeError());
           if (!lengthOrErr) llvm::consumeError(lengthOrErr.takeError());
           return llvm::make_error<llvm::StringError>(
-              "failed to evaluate dyn slice", llvm::inconvertibleErrorCode());
+              "failed to evaluate ap.bits slice", llvm::inconvertibleErrorCode());
         }
         auto startIdx = toIndex(builder, loc, *startOrErr);
         auto lenIdx = toIndex(builder, loc, *lengthOrErr);
         parts.push_back(
-            dyn::ExtractOp::create(builder, loc, dynTy, base, startIdx, lenIdx));
+            ap::BitsExtractOp::create(builder, loc, bitsTy, base, startIdx, lenIdx));
       } else if (auto *single = std::get_if<SliceSingle>(&sl)) {
         auto idxOrErr = convertExpr(*single->index);
         if (!idxOrErr)
@@ -994,7 +1021,7 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
         auto idx = toIndex(builder, loc, *idxOrErr);
         auto one = arith::ConstantIndexOp::create(builder, loc, 1);
         parts.push_back(
-            dyn::ExtractOp::create(builder, loc, dynTy, base, idx, one));
+            ap::BitsExtractOp::create(builder, loc, bitsTy, base, idx, one));
       } else if (auto *range = std::get_if<SliceRange>(&sl)) {
         auto hiOrErr = convertExpr(*range->hi);
         auto loOrErr = convertExpr(*range->lo);
@@ -1002,7 +1029,7 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
           if (!hiOrErr) llvm::consumeError(hiOrErr.takeError());
           if (!loOrErr) llvm::consumeError(loOrErr.takeError());
           return llvm::make_error<llvm::StringError>(
-              "failed to evaluate dyn slice range",
+              "failed to evaluate ap.bits slice range",
               llvm::inconvertibleErrorCode());
         }
         auto hi = toIndex(builder, loc, *hiOrErr);
@@ -1011,15 +1038,15 @@ llvm::Expected<Value> IRGen::convertSlice(const ESlice &slice, Location loc) {
         auto hiPlus1 = arith::AddIOp::create(builder, loc, hi, one);
         auto width = arith::SubIOp::create(builder, loc, hiPlus1, lo);
         parts.push_back(
-            dyn::ExtractOp::create(builder, loc, dynTy, base, lo, width));
+            ap::BitsExtractOp::create(builder, loc, bitsTy, base, lo, width));
       }
     }
     if (parts.empty())
       return llvm::make_error<llvm::StringError>(
-          "empty dyn slice", llvm::inconvertibleErrorCode());
+          "empty ap.bits slice", llvm::inconvertibleErrorCode());
     if (parts.size() == 1)
       return parts[0];
-    return dyn::ConcatOp::create(builder, loc, dynTy, parts).getResult();
+    return ap::BitsConcatOp::create(builder, loc, bitsTy, parts).getResult();
   }
 
   return llvm::make_error<llvm::StringError>(
@@ -1095,13 +1122,13 @@ llvm::Expected<Value> IRGen::convertATC(const EATC &atc, Location loc) {
   if (val.getType() == targetTy)
     return val;
 
-  // Static to dynamic bits conversion.
-  if (isa<dyn::BitsType>(targetTy) && isa<IntegerType>(val.getType()))
-    return toDynBits(builder, loc, val);
+  // Static to AP bits conversion.
+  if (isa<ap::BitsType>(targetTy) && isa<IntegerType>(val.getType()))
+    return toAPBits(builder, loc, val);
 
-  // Dynamic to static bits conversion.
-  if (isa<IntegerType>(targetTy) && isa<dyn::BitsType>(val.getType()))
-    return dyn::ToStaticOp::create(builder, loc, targetTy, val).getResult();
+  // AP bits to static conversion.
+  if (isa<IntegerType>(targetTy) && isa<ap::BitsType>(val.getType()))
+    return ap::BitsToStaticOp::create(builder, loc, targetTy, val).getResult();
 
   // For integer constraints, pass through (constraints are value-level).
   return val;
@@ -1327,18 +1354,18 @@ llvm::Expected<Value> IRGen::convertArbitrary(const EArbitrary &arb,
   if (isa<IntegerType>(ty))
     return arith::ConstantOp::create(builder, loc, ty, builder.getIntegerAttr(ty, 0))
         .getResult();
-  if (isa<dyn::BitsType>(ty)) {
+  if (isa<ap::BitsType>(ty)) {
     // Need the width. Try to get it from the TBits width expression.
     if (auto *bits = std::get_if<TBits>(&arb.ty->desc)) {
       auto widthOrErr = convertExpr(*bits->width);
       if (widthOrErr) {
         auto widthIdx = toIndex(builder, loc, *widthOrErr);
-        return dyn::ZerosOp::create(builder, loc, ty, widthIdx).getResult();
+        return ap::BitsArbitraryOp::create(builder, loc, ty, widthIdx).getResult();
       }
       llvm::consumeError(widthOrErr.takeError());
     }
     auto zero = arith::ConstantIndexOp::create(builder, loc, 0);
-    return dyn::ZerosOp::create(builder, loc, ty, zero).getResult();
+    return ap::BitsArbitraryOp::create(builder, loc, ty, zero).getResult();
   }
 
   return emitBaseValue(ty, loc);

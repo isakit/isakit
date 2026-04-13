@@ -10,7 +10,6 @@ add_llvm_executable(aslc
   DEPENDS
   MLIRConversionTransformsIncGen
   MLIRVarTransformsIncGen
-  MLIRDynTransformsIncGen
   MLIRAPTransformsIncGen
 )
 
@@ -19,19 +18,16 @@ target_link_libraries(aslc PRIVATE
   SLKitIRGen
 
   # SLKit conversion passes
-  SLKitAPToArith
   SLKitECFToCF
   SLKitVarToLLVM
   SLKitHWToEmitC
 
   # SLKit dialect transforms
   SLKitAPTransforms
-  SLKitDynTransforms
   SLKitVarTransforms
 
   # SLKit dialects
   SLKitAP
-  SLKitDyn
   SLKitECF
   SLKitVar
 

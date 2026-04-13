@@ -51,22 +51,6 @@ def VarToLLVM : Pass<"var-to-llvm", "mlir::ModuleOp"> {
   ];
 }
 
-def APToArith : Pass<"ap-to-arith", "mlir::func::FuncOp"> {
-  let summary = "Lower constrained AP integer ops to fixed-width arith ops";
-  let description = [{
-    For each AP integer value with a known constraint range (from ap.constrain),
-    selects the narrowest iN that covers the range and replaces ap ops with
-    arith equivalents. Unconstrained values are left as !ap.int for bigint
-    lowering. The ap.constrain ops are erased.
-
-    This is a dialect conversion pass: it uses MLIR's type conversion framework
-    to systematically replace !ap.int with iN throughout the IR.
-  }];
-  let dependentDialects = [
-    "mlir::arith::ArithDialect"
-  ];
-}
-
 def HWToEmitC : Pass<"hw-to-emitc", "mlir::ModuleOp"> {
   let summary = "Lower HW aggregate ops to emitc dialect ops";
   let description = [{
@@ -83,21 +67,6 @@ def HWToEmitC : Pass<"hw-to-emitc", "mlir::ModuleOp"> {
   let dependentDialects = [
     "mlir::emitc::EmitCDialect",
     "mlir::arith::ArithDialect"
-  ];
-}
-
-def APToSMT : Pass<"ap-to-smt", "mlir::func::FuncOp"> {
-  let summary = "Lower AP integer ops to SMT bitvector and integer ops";
-  let description = [{
-    For each AP integer value with a known constraint range (from ap.constrain),
-    selects the narrowest !smt.bv<N> that covers the range and replaces ap ops
-    with SMT bitvector equivalents. Unconstrained AP integers are lowered to
-    !smt.int with SMT integer theory operations. The ap.constrain ops are erased.
-
-    Operations on !ap.real are not supported and will cause a lowering error.
-  }];
-  let dependentDialects = [
-    "mlir::smt::SMTDialect"
   ];
 }
 

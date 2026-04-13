@@ -9,7 +9,7 @@ using namespace slkit;
 using namespace slkit::var;
 using namespace mlir;
 
-// LocalOpcustom assembly format
+// LocalOp custom assembly format
 
 ParseResult LocalOp::parse(OpAsmParser &parser, OperationState &result) {
   std::string name;
@@ -279,7 +279,7 @@ void LocalReadOp::getEffects(
                        &getRefMutable());
 }
 
-// LocalWriteOpverifier
+// LocalWriteOp verifier
 
 LogicalResult LocalWriteOp::verify() {
   auto refType = cast<RefType>(getRef().getType());
@@ -328,7 +328,7 @@ void LocalWriteOp::getEffects(
                        &getRefMutable());
 }
 
-// GlobalOpcustom assembly format
+// GlobalOp custom assembly format
 
 ParseResult GlobalOp::parse(OpAsmParser &parser, OperationState &result) {
   // Parse optional visibility: "private" or "nested" (default is public).
@@ -405,7 +405,7 @@ LogicalResult GlobalOp::verify() {
   return success();
 }
 
-// GlobalReadOpMemoryEffectsOpInterface
+// GlobalReadOp MemoryEffectsOpInterface
 
 void GlobalReadOp::getEffects(
     SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
@@ -413,7 +413,7 @@ void GlobalReadOp::getEffects(
   effects.emplace_back(MemoryEffects::Read::get());
 }
 
-// GlobalWriteOpMemoryEffectsOpInterface
+// GlobalWriteOp MemoryEffectsOpInterface
 
 void GlobalWriteOp::getEffects(
     SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>

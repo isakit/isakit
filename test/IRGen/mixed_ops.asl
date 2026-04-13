@@ -28,7 +28,7 @@ end;
 // Functions appear in reverse order in the output.
 
 // CHECK-LABEL: func.func private @ATCBits
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 
 // CHECK-LABEL: func.func private @RealCmp
 // CHECK: ap.cmpr lt

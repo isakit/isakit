@@ -48,37 +48,37 @@ end;
 // Functions appear in reverse order in the output.
 
 // CHECK-LABEL: func.func private @TestASR
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @ASR
 
 // CHECK-LABEL: func.func private @TestLSR
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @LSR
 
 // CHECK-LABEL: func.func private @TestLSL
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @LSL
 
 // CHECK-LABEL: func.func private @TestROL
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @ROL
 
 // CHECK-LABEL: func.func private @TestROR
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @ROR
 
 // CHECK-LABEL: func.func private @TestReplicate
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @Replicate
 
 // CHECK-LABEL: func.func private @TestLowestSetBit
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @LowestSetBit
 
 // CHECK-LABEL: func.func private @TestHighestSetBit
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @HighestSetBit
 
 // CHECK-LABEL: func.func private @TestBitCount
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @BitCount

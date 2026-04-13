@@ -163,7 +163,6 @@ OpFoldResult DivIOp::fold(FoldAdaptor adaptor) {
     return {};
   APInt lv = *l, rv = *r;
   matchWidth(lv, rv);
-  // sdiv truncates toward zero.
   return makeAttr(getContext(), lv.sdiv(rv));
 }
 
@@ -201,7 +200,6 @@ OpFoldResult RemIOp::fold(FoldAdaptor adaptor) {
     return {};
   APInt lv = *l, rv = *r;
   matchWidth(lv, rv);
-  // srem: sign follows dividend.
   return makeAttr(getContext(), lv.srem(rv));
 }
 
@@ -212,7 +210,7 @@ OpFoldResult ModIOp::fold(FoldAdaptor adaptor) {
   APInt lv = *l, rv = *r;
   matchWidth(lv, rv);
   APInt rem = lv.srem(rv);
-  // mod: always non-negative, pairs with floordiv.
+  // Adjust to non-negative if signs differ.
   if (!rem.isZero() && (lv.isNegative() != rv.isNegative()))
     rem += rv;
   return makeAttr(getContext(), rem);
@@ -394,8 +392,7 @@ OpFoldResult ToIndexOp::fold(FoldAdaptor adaptor) {
   return IntegerAttr::get(indexTy, val);
 }
 
-// ap.to_index canonicalization: fold ap.to_index(ap.constant N) to
-// arith.constant N : index.
+// Fold ap.to_index(ap.constant N) to arith.constant N.
 void ToIndexOp::getCanonicalizationPatterns(RewritePatternSet &patterns,
                                             MLIRContext *context) {
   struct FoldToIndexOfConstant : public OpRewritePattern<ToIndexOp> {
@@ -557,7 +554,7 @@ OpFoldResult MinROp::fold(FoldAdaptor adaptor) {
   auto [an, ad] = *l;
   auto [bn, bd] = *r;
   matchRationalWidth(an, ad, bn, bd);
-  // a/ad < b/bd iff a*bd < b*ad (denominators positive).
+  // Compare via cross-multiplication. Denominators are positive.
   APInt lhs = an * bd, rhs = bn * ad;
   if (lhs.slt(rhs))
     return makeRationalAttr(getContext(), l->first, l->second);
@@ -598,8 +595,6 @@ OpFoldResult AbsROp::fold(FoldAdaptor adaptor) {
     n = -n;
   return makeRationalAttr(getContext(), n, d);
 }
-
-// powr fold: (a/b)^n
 
 OpFoldResult PowROp::fold(FoldAdaptor adaptor) {
   auto base = getRational(adaptor.getBase());
@@ -646,8 +641,6 @@ OpFoldResult PowROp::fold(FoldAdaptor adaptor) {
   }
   return makeRationalAttr(getContext(), rn, rd);
 }
-
-// cmpr fold
 
 OpFoldResult CmpROp::fold(FoldAdaptor adaptor) {
   auto l = getRational(adaptor.getLhs()), r = getRational(adaptor.getRhs());
@@ -798,7 +791,7 @@ OpFoldResult BitsConstantOp::fold(FoldAdaptor adaptor) {
   return getValueAttr();
 }
 
-// to_static(from_static(%x)) -> %x when the types match.
+// Fold to_static(from_static(x)) to x when types match.
 OpFoldResult BitsToStaticOp::fold(FoldAdaptor adaptor) {
   if (auto fromStatic = getInput().getDefiningOp<BitsFromStaticOp>()) {
     if (fromStatic.getInput().getType() == getResult().getType())
@@ -807,7 +800,7 @@ OpFoldResult BitsToStaticOp::fold(FoldAdaptor adaptor) {
   return {};
 }
 
-// from_static(to_static(%x)) -> %x.
+// Fold from_static(to_static(x)) to x.
 OpFoldResult BitsFromStaticOp::fold(FoldAdaptor adaptor) {
   if (auto toStatic = getInput().getDefiningOp<BitsToStaticOp>())
     return toStatic.getInput();

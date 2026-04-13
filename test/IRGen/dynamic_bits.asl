@@ -38,18 +38,22 @@ end;
 // CHECK: scf.if
 
 // CHECK-LABEL: func.func private @DynReturn
-// CHECK-SAME: (%[[N:.*]]: !ap.int, %[[X:.*]]: !dyn.bits) -> !dyn.bits
-// CHECK: return %[[X]]
+// CHECK-SAME: (%[[N:.*]]: !ap.int, %[[X:.*]]: !ap.bits) -> !ap.bits
+// CHECK: ap.bits.constrain %[[X]]
+// CHECK: return
 
 // CHECK-LABEL: func.func private @CallDyn
-// CHECK: dyn.from_static %{{.*}} : i8 -> !dyn.bits
+// CHECK: ap.bits.from_static %{{.*}} : i8 -> !ap.bits
 // CHECK: call @DynReturn
 
 // CHECK-LABEL: func.func private @DynSlice
-// CHECK: dyn.extract
+// CHECK: ap.bits.constrain
+// CHECK: ap.bits.extract
 
 // CHECK-LABEL: func.func private @DynNot
-// CHECK: dyn.not
+// CHECK: ap.bits.constrain
+// CHECK: ap.bits.not
 
 // CHECK-LABEL: func.func private @DynAdd
-// CHECK: dyn.add
+// CHECK: ap.bits.constrain
+// CHECK: ap.bits.add

@@ -5,11 +5,11 @@
 #include "slkit/IRGen/IRGen.h"
 #include "slkit/Conversion/ConversionPasses.h"
 #include "slkit/Dialect/AP/Passes.h"
-#include "slkit/Dialect/Dyn/Passes.h"
 #include "slkit/Dialect/Var/Passes.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Pass/PassRegistry.h"
 #include "mlir/Transforms/Passes.h"
 #include "circt/Conversion/Passes.h"
 #include "mlir/Conversion/Passes.h"
@@ -95,27 +95,27 @@ static void buildHighLevelPipeline(mlir::PassManager &pm, bool opt) {
   }
 
   // Recover structured control flow before monomorphization, so that
-  // DynMonomorphize can see scf.if patterns for intra-function specialization.
+  // APMonomorphize can see scf.if patterns for intra-function specialization.
   pm.addPass(mlir::createLiftControlFlowToSCFPass());
 
-  // -- Monomorphization: eliminate !dyn.bits where possible --
+  // -- Monomorphization: eliminate !ap.bits where possible --
 
   // Propagate integer constraints through arithmetic.
   pm.addNestedPass<mlir::func::FuncOp>(slkit::ap::createAPPropagateConstraints());
-  // Expand ap.to_index on small constraint sets into scf.if chains,
+  // Expand ap.constrain on small constraint sets into scf.if chains,
   // enabling monomorphization to see constant widths per branch.
-  pm.addNestedPass<mlir::func::FuncOp>(slkit::ap::createAPExpandToIndex());
-  // Specialize functions for concrete bitvector widths.
-  pm.addPass(slkit::dyn::createDynMonomorphize());
-  // Lower statically-resolvable dyn ops to comb.
-  pm.addPass(slkit::dyn::createDynToComb());
+  pm.addNestedPass<mlir::func::FuncOp>(slkit::ap::createAPExpandConstraints());
+  // Specialize functions for constant ap.int arguments.
+  pm.addPass(slkit::ap::createAPMonomorphize());
+  // TODO: APToComb -- lower constrained ap.bits ops to iN + comb.
+  // TODO: APToArith -- lower constrained ap.int ops to iN + arith.
 
   if (opt) {
     pm.addPass(mlir::createCanonicalizerPass());
     pm.addPass(mlir::createCSEPass());
     pm.addPass(mlir::createSCCPPass());
     // Inline after monomorphization so we inline specialized functions
-    // with concrete iN types rather than generic !dyn.bits bodies.
+    // with concrete iN types rather than generic !ap.bits bodies.
     pm.addPass(mlir::createInlinerPass());
     pm.addPass(mlir::createCanonicalizerPass());
     pm.addPass(mlir::createCSEPass());
@@ -124,8 +124,6 @@ static void buildHighLevelPipeline(mlir::PassManager &pm, bool opt) {
 
   // -- Lower SLKit dialects to standard MLIR/CIRCT --
 
-  // APToArith: lower constrained !ap.int to fixed-width arith ops.
-  pm.addNestedPass<mlir::func::FuncOp>(slkit::createAPToArith());
   // ECFToCF: lower ecf.try/ecf.throw to cf branches + var globals.
   pm.addPass(slkit::createECFToCF());
   // GlobalSROA: decompose struct-typed globals into per-field globals.
@@ -178,6 +176,9 @@ static void buildLLVMLoweringPipeline(mlir::PassManager &pm, bool opt) {
 }
 
 int main(int argc, char **argv) {
+  mlir::registerMLIRContextCLOptions();
+  mlir::registerPassManagerCLOptions();
+  mlir::registerDefaultTimingManagerCLOptions();
   cl::ParseCommandLineOptions(argc, argv, "ASL compiler\n");
 
   ErrorOr<std::string> aslref = sys::findProgramByName("aslref");
@@ -349,6 +350,7 @@ int main(int argc, char **argv) {
     // Run high-level optimization pipeline (shared between MLIR and LLVM).
     if (optimize) {
       mlir::PassManager pm(&ctx);
+      (void)mlir::applyPassManagerCLOptions(pm);
       buildHighLevelPipeline(pm, /*opt=*/true);
       if (mlir::failed(pm.run(**moduleOrErr))) {
         errs() << "error: optimization pipeline failed\n";
@@ -359,6 +361,7 @@ int main(int argc, char **argv) {
     if (emitLLVM) {
       // Run LLVM lowering pipeline.
       mlir::PassManager pm(&ctx);
+      (void)mlir::applyPassManagerCLOptions(pm);
       if (!optimize)
         buildHighLevelPipeline(pm, /*opt=*/false);
       buildLLVMLoweringPipeline(pm, optimize);

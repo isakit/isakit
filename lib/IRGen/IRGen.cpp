@@ -15,11 +15,11 @@ Location IRGen::loc(const Position &start, const Position &end) {
 
 llvm::Expected<OwningOpRef<ModuleOp>> IRGen::convert(const AST &ast) {
   auto *ctx = builder.getContext();
-  ctx->loadDialect<ap::APDialect, dyn::DynDialect, ecf::ECFDialect,
-                    var::VarDialect, circt::comb::CombDialect,
-                    circt::hw::HWDialect, mlir::arith::ArithDialect,
-                    mlir::cf::ControlFlowDialect, mlir::scf::SCFDialect,
-                    mlir::func::FuncDialect, mlir::math::MathDialect>();
+  ctx->loadDialect<ap::APDialect, ecf::ECFDialect, var::VarDialect,
+                    circt::comb::CombDialect, circt::hw::HWDialect,
+                    mlir::arith::ArithDialect, mlir::cf::ControlFlowDialect,
+                    mlir::scf::SCFDialect, mlir::func::FuncDialect,
+                    mlir::math::MathDialect>();
 
   auto module = ModuleOp::create(builder.getUnknownLoc());
   builder.setInsertionPointToEnd(module.getBody());
@@ -136,9 +136,27 @@ LogicalResult IRGen::convertFunc(const Func &func, Location loc) {
     symbolTable.insert(param.first, entryBlock.getArgument(argIdx++));
   }
 
-  // Bind value parameters to block args.
-  for (const auto &arg : func.args) {
-    symbolTable.insert(arg.first, entryBlock.getArgument(argIdx++));
+  // Bind value parameters to block args, adding width constraints for
+  // !ap.bits arguments whose AST type has a known width expression.
+  for (unsigned i = 0; i < func.args.size(); ++i) {
+    Value argVal = entryBlock.getArgument(argIdx++);
+    if (isa<ap::BitsType>(argVal.getType())) {
+      // Look up the original TBits width expression for this argument.
+      if (auto *bits = std::get_if<TBits>(&func.args[i].second->desc)) {
+        auto widthOrErr = convertExpr(*bits->width);
+        if (widthOrErr) {
+          Value widthIdx = *widthOrErr;
+          if (isa<ap::IntType>(widthIdx.getType()))
+            widthIdx = ap::ToIndexOp::create(builder, loc,
+                builder.getIndexType(), widthIdx);
+          argVal = ap::BitsConstrainOp::create(builder, loc,
+              ap::BitsType::get(builder.getContext()), argVal, widthIdx);
+        } else {
+          llvm::consumeError(widthOrErr.takeError());
+        }
+      }
+    }
+    symbolTable.insert(func.args[i].first, argVal);
   }
 
   // Save and set the current function type.

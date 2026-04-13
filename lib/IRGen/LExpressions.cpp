@@ -63,8 +63,8 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
           auto old = *oldOrErr;
 
           if (isa<IntegerType>(old.getType())) {
-            // Convert rhs from !dyn.bits to static if needed.
-            if (isa<dyn::BitsType>(rhs.getType())) {
+            // Convert rhs from !ap.bits to static if needed.
+            if (isa<ap::BitsType>(rhs.getType())) {
               std::optional<int64_t> sliceW;
               if (le.slices.size() == 1) {
                 if (auto *range = std::get_if<SliceRange>(&le.slices[0])) {
@@ -78,12 +78,12 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
                 }
               }
               if (sliceW && *sliceW > 0)
-                rhs = dyn::ToStaticOp::create(builder, loc,
+                rhs = ap::BitsToStaticOp::create(builder, loc,
                     builder.getIntegerType(*sliceW), rhs);
-              // If rhs is still dyn, convert old to dyn and use dyn.inject.
-              if (isa<dyn::BitsType>(rhs.getType())) {
-                auto dynOld = dyn::FromStaticOp::create(builder, loc,
-                    dyn::BitsType::get(builder.getContext()), old);
+              // If rhs is still ap.bits, convert old to ap.bits and use ap.bits.inject.
+              if (isa<ap::BitsType>(rhs.getType())) {
+                auto apOld = ap::BitsFromStaticOp::create(builder, loc,
+                    ap::BitsType::get(builder.getContext()), old);
                 Value offset;
                 if (le.slices.size() == 1) {
                   if (auto *len = std::get_if<SliceLength>(&le.slices[0])) {
@@ -113,10 +113,10 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
                   if (isa<ap::IntType>(offset.getType()))
                     offset = ap::ToIndexOp::create(builder, loc,
                         builder.getIndexType(), offset);
-                  auto newVal = dyn::InjectOp::create(builder, loc,
-                      dyn::BitsType::get(builder.getContext()),
-                      dynOld, offset, rhs);
-                  auto staticNew = dyn::ToStaticOp::create(builder, loc,
+                  auto newVal = ap::BitsInjectOp::create(builder, loc,
+                      ap::BitsType::get(builder.getContext()),
+                      apOld, offset, rhs);
+                  auto staticNew = ap::BitsToStaticOp::create(builder, loc,
                       old.getType(), newVal);
                   return convertAssign(*le.lexpr, staticNew, loc);
                 }
@@ -160,8 +160,8 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
             }
           }
 
-          // Dynamic slice assignment: use dyn.inject.
-          if (isa<dyn::BitsType>(old.getType())) {
+          // AP bits slice assignment: use ap.bits.inject.
+          if (isa<ap::BitsType>(old.getType())) {
             if (le.slices.size() == 1) {
               if (auto *len = std::get_if<SliceLength>(&le.slices[0])) {
                 auto startOrErr = convertExpr(*len->start);
@@ -172,11 +172,11 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
                 Value offset = *startOrErr;
                 if (isa<ap::IntType>(offset.getType()))
                   offset = ap::ToIndexOp::create(builder, loc, builder.getIndexType(), offset);
-                auto dynRhs = rhs;
+                auto apRhs = rhs;
                 if (isa<IntegerType>(rhs.getType()))
-                  dynRhs = dyn::FromStaticOp::create(builder, loc, dyn::BitsType::get(builder.getContext()), rhs);
+                  apRhs = ap::BitsFromStaticOp::create(builder, loc, ap::BitsType::get(builder.getContext()), rhs);
                 auto newVal =
-                    dyn::InjectOp::create(builder, loc, dyn::BitsType::get(builder.getContext()), old, offset, dynRhs);
+                    ap::BitsInjectOp::create(builder, loc, ap::BitsType::get(builder.getContext()), old, offset, apRhs);
                 return convertAssign(*le.lexpr, newVal, loc);
               }
             }

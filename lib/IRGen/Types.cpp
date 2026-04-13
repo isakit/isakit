@@ -237,12 +237,12 @@ llvm::Expected<Type> IRGen::convertType(const Ty &ty) {
           auto constWidth = tryEvalConstWidth(*t.width);
           if (constWidth && *constWidth > 0 && *constWidth <= 32768)
             return builder.getIntegerType(*constWidth);
-          // If the width expression references a type parameter, use !dyn.bits.
+          // If the width expression references a type parameter, use !ap.bits.
           if (refsTypeParam(*t.width))
-            return dyn::BitsType::get(ctx);
+            return ap::BitsType::get(ctx);
           // Try to evaluate as a constant (e.g., global constant).
           // For now, treat any non-constant width as dynamic.
-          return dyn::BitsType::get(ctx);
+          return ap::BitsType::get(ctx);
         } else if constexpr (std::is_same_v<T, TReal>) {
           return ap::RealType::get(ctx);
         } else if constexpr (std::is_same_v<T, TString>) {
@@ -333,13 +333,13 @@ Value IRGen::emitBaseValue(Type ty, Location loc, Value dynWidth) {
     return ap::RConstantOp::create(builder, loc, ty, rational);
   }
 
-  // Dynamic bitvector.
-  if (isa<dyn::BitsType>(ty)) {
+  // Arbitrary-width bitvector.
+  if (isa<ap::BitsType>(ty)) {
     if (dynWidth)
-      return dyn::ZerosOp::create(builder, loc, ty, dynWidth);
+      return ap::BitsZerosOp::create(builder, loc, ty, dynWidth);
     // Without a width, we can't create a zero value. Return a zero-width bv.
     auto zeroWidth = arith::ConstantIndexOp::create(builder, loc, 0);
-    return dyn::ZerosOp::create(builder, loc, ty, zeroWidth);
+    return ap::BitsZerosOp::create(builder, loc, ty, zeroWidth);
   }
 
   // Struct: recursively build base values for each field.
@@ -366,14 +366,14 @@ Value IRGen::coerceValue(Value val, Type targetTy, Location loc) {
   if (val.getType() == targetTy)
     return val;
 
-  // dyn.bits -> iN
-  if (isa<IntegerType>(targetTy) && isa<dyn::BitsType>(val.getType()))
-    return dyn::ToStaticOp::create(builder, loc, targetTy, val);
+  // ap.bits -> iN
+  if (isa<IntegerType>(targetTy) && isa<ap::BitsType>(val.getType()))
+    return ap::BitsToStaticOp::create(builder, loc, targetTy, val);
 
-  // iN -> dyn.bits
-  if (isa<dyn::BitsType>(targetTy) && isa<IntegerType>(val.getType()))
-    return dyn::FromStaticOp::create(builder, loc,
-        dyn::BitsType::get(builder.getContext()), val);
+  // iN -> ap.bits
+  if (isa<ap::BitsType>(targetTy) && isa<IntegerType>(val.getType()))
+    return ap::BitsFromStaticOp::create(builder, loc,
+        ap::BitsType::get(builder.getContext()), val);
 
   // Struct: recursively coerce each field.
   auto valStructTy = dyn_cast<circt::hw::StructType>(val.getType());

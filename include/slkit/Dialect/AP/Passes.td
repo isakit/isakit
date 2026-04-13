@@ -3,27 +3,6 @@
 
 include "mlir/Pass/PassBase.td"
 
-def APExpandToIndex : Pass<"ap-expand-to-index", "mlir::func::FuncOp"> {
-  let summary = "Expand ap.to_index on small constraint sets into scf.if chains";
-  let description = [{
-    When an ap.to_index converts a constrained !ap.int with a small number of
-    discrete values (e.g., !ap.int<4, 8> or !ap.int<32, 64>), this pass expands
-    it into a chain of comparisons and branches that yield a constant index for
-    each possible value. This enables downstream passes (like dyn-monomorphize)
-    to specialize code for each concrete width.
-  }];
-  let options = [
-    Option<"maxValues", "max-values",
-           "unsigned", /*default=*/"8",
-           "Maximum number of discrete values to expand">
-  ];
-  let dependentDialects = [
-    "slkit::ap::APDialect",
-    "mlir::arith::ArithDialect",
-    "mlir::scf::SCFDialect"
-  ];
-}
-
 def APExpandConstraints : Pass<"ap-expand-constraints", "mlir::func::FuncOp"> {
   let summary = "Expand ap.constrain with small discrete value sets into scf.if chains";
   let description = [{
@@ -31,11 +10,7 @@ def APExpandConstraints : Pass<"ap-expand-constraints", "mlir::func::FuncOp"> {
     {4, 8} or [1, 3]), this pass expands it into a chain of comparisons
     and branches that yield an ap.constant for each possible value. This
     enables downstream constant folding and specialization for all consumers
-    of the constrained value, not just ap.to_index.
-
-    This subsumes ap-expand-to-index: after this pass, any ap.to_index
-    consuming the result will see ap.constant values that fold to
-    arith.constant indices via canonicalization.
+    of the constrained value.
   }];
   let options = [
     Option<"maxValues", "max-values",

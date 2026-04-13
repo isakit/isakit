@@ -194,14 +194,12 @@ void HWToEmitCPass::convertStructExtract(StructExtractOp op,
   MLIRContext *ctx = op.getContext();
   auto opaqueType = cast<emitc::OpaqueType>(convertType(ctx, structTy));
 
-  // Use raw operand access: the typed getInput() accessor asserts the
-  // value has StructType, which fails if a preceding op already converted
-  // it to emitc.opaque.
+  // Use raw operand access because the input type may already be
+  // emitc.opaque.
   Value input = op->getOperand(0);
   Value var = spillToVariable(builder, loc, input, opaqueType);
 
-  // Use saved structTy + fieldIndex to get the field name and type, since
-  // the input Value's type may already have been converted to emitc.opaque.
+  // Look up field from the saved struct type.
   unsigned fieldIdx = op.getFieldIndex();
   auto &field = structTy.getElements()[fieldIdx];
   Type resultEmitcType = convertType(ctx, field.type);
@@ -385,7 +383,7 @@ void HWToEmitCPass::runOnOperation() {
   MLIRContext *ctx = module.getContext();
   bool failed = false;
 
-  // Phase 1: Collect all HW aggregate types used in the module.
+  // Collect all HW aggregate types used in the module.
   SetVector<Type> hwTypes;
   module.walk([&](Operation *op) {
     for (Type ty : op->getResultTypes())
@@ -400,8 +398,7 @@ void HWToEmitCPass::runOnOperation() {
     }
   });
 
-  // Phase 2: Emit C type declarations at the top of the module.
-  // Types are already in topological order (inner types collected before outer).
+  // Emit C type declarations at the top of the module.
   if (!hwTypes.empty()) {
     OpBuilder moduleBuilder(module.getBody(), module.getBody()->begin());
     Location loc = module.getLoc();
@@ -417,10 +414,9 @@ void HWToEmitCPass::runOnOperation() {
     }
   }
 
-  // Phase 3: Collect HW ops and snapshot their original types before any
-  // conversion. This is necessary because converting one op (e.g.
-  // struct_create) changes its result type, which would break a downstream
-  // op (e.g. struct_extract) that tries to read the hw type from its input.
+  // Snapshot original HW types before conversion. Converting one op changes
+  // its result type, which would break downstream ops that read the HW type
+  // from their input.
   using StructCreateInfo = std::pair<StructCreateOp, StructType>;
   using StructExtractInfo = std::pair<StructExtractOp, StructType>;
   using StructInjectInfo = std::pair<StructInjectOp, StructType>;
@@ -465,7 +461,7 @@ void HWToEmitCPass::runOnOperation() {
       aggConstants.push_back({o, o.getResult().getType()});
   });
 
-  // Phase 4: Convert HW operations.
+  // Convert HW operations.
   for (auto [op, ty] : aggConstants)
     convertAggregateConstant(op, ty);
   for (auto [op, ty] : structCreates)
@@ -483,10 +479,8 @@ void HWToEmitCPass::runOnOperation() {
   for (auto [op, ty] : arrayInjects)
     convertArrayInject(op, ty);
 
-  // Phase 5: Convert remaining HW types throughout the module. After
-  // converting all HW ops, some values may still carry HW types: function
-  // arguments, block arguments, and results of non-HW operations (e.g.
-  // func.call returning a struct).
+  // Convert remaining HW types on function arguments, block arguments,
+  // and results of non-HW operations.
   for (auto funcOp : module.getOps<func::FuncOp>()) {
     funcOp.walk([&](Block *block) {
       for (auto &arg : block->getArguments()) {
@@ -496,8 +490,7 @@ void HWToEmitCPass::runOnOperation() {
       }
     });
 
-    // Update result types on operations that still carry HW types (e.g.
-    // func.call whose callee signature changed).
+    // Update result types on operations that still carry HW types.
     funcOp.walk([&](Operation *inner) {
       for (OpResult result : inner->getResults()) {
         Type newType = convertType(ctx, result.getType());

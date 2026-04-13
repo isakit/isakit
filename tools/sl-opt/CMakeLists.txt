@@ -9,16 +9,12 @@ add_llvm_executable(sl-opt
   MLIRConversionTransformsIncGen
   MLIRAPIncGen
   MLIRAPTransformsIncGen
-  MLIRDynIncGen
-  MLIRDynTransformsIncGen
   MLIRECFIncGen
   MLIRVarIncGen
   MLIRVarTransformsIncGen
 )
 
 target_link_libraries(sl-opt PRIVATE
-  SLKitAPToArith
-  SLKitAPToSMT
   SLKitECFToCF
   SLKitHWToEmitC
   SLKitSCFToComb
@@ -26,8 +22,6 @@ target_link_libraries(sl-opt PRIVATE
   SLKitVarToLLVM
   SLKitAP
   SLKitAPTransforms
-  SLKitDyn
-  SLKitDynTransforms
   SLKitECF
   SLKitVar
   SLKitVarTransforms
@@ -44,7 +38,6 @@ target_link_libraries(sl-opt PRIVATE
   MLIROptLib
   MLIRTransforms
   MLIRSupport
-  MLIRSMT
   CIRCTComb
   CIRCTHW
 )

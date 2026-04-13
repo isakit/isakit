@@ -48,11 +48,11 @@ end;
 // Functions appear in reverse order in the output.
 
 // CHECK-LABEL: func.func private @TestIsOnes
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @IsOnes
 
 // CHECK-LABEL: func.func private @TestIsZero
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @IsZero
 
 // CHECK-LABEL: func.func private @TestOnesZeros
@@ -60,11 +60,11 @@ end;
 // CHECK: call @Zeros
 
 // CHECK-LABEL: func.func private @TestSignExtend
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @SignExtend
 
 // CHECK-LABEL: func.func private @TestZeroExtend
-// CHECK: dyn.from_static
+// CHECK: ap.bits.from_static
 // CHECK: call @ZeroExtend
 
 // CHECK-LABEL: func.func private @TestAbs
@@ -75,9 +75,7 @@ end;
 // CHECK: call @"Max-1"
 
 // CHECK-LABEL: func.func private @TestSInt
-// CHECK: dyn.from_static
-// CHECK: call @SInt
+// CHECK: ap.extsi %{{.*}} : i8 -> !ap.int
 
 // CHECK-LABEL: func.func private @TestUInt
-// CHECK: dyn.from_static
-// CHECK: call @UInt
+// CHECK: ap.extui %{{.*}} : i8 -> !ap.int

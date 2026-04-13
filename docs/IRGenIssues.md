@@ -70,7 +70,7 @@ Possible causes:
 function that returns `!ap.bits`, but the struct field is `i1` (a
 statically-known 1-bit value). The `coerceValue` call in
 `convertAssign(LESetField)` should convert `!ap.bits` to `i1` via
-`dyn.to_static`, but the coercion only triggers for direct
+`ap.bits.to_static`, but the coercion only triggers for direct
 `LESetField` assignments. This error likely comes from a more complex
 l-expression chain where the coercion is bypassed.
 

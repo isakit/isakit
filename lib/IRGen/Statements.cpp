@@ -90,9 +90,9 @@ LogicalResult IRGen::convertSDecl(const SDecl &decl, Location loc) {
             } else {
               if (!ty)
                 return emitError(loc) << "var declaration needs type or init";
-              // Emit base value. For dynamic bits, try to get width.
+              // Emit base value. For ap.bits, try to get width.
               Value dynWidth;
-              if (isa<dyn::BitsType>(ty) && decl.ty) {
+              if (isa<ap::BitsType>(ty) && decl.ty) {
                 if (auto *bits = std::get_if<TBits>(&(*decl.ty)->desc)) {
                   auto widthOrErr = convertExpr(*bits->width);
                   if (widthOrErr) {
@@ -107,6 +107,25 @@ LogicalResult IRGen::convertSDecl(const SDecl &decl, Location loc) {
                 }
               }
               initVal = emitBaseValue(ty, loc, dynWidth);
+            }
+
+            // Add width constraint for ap.bits values when the type has
+            // a width expression.
+            if (isa<ap::BitsType>(ty) && decl.ty) {
+              if (auto *bits = std::get_if<TBits>(&(*decl.ty)->desc)) {
+                auto widthOrErr = convertExpr(*bits->width);
+                if (widthOrErr) {
+                  Value widthIdx = *widthOrErr;
+                  if (isa<ap::IntType>(widthIdx.getType()))
+                    widthIdx = ap::ToIndexOp::create(builder, loc,
+                        builder.getIndexType(), widthIdx);
+                  initVal = ap::BitsConstrainOp::create(builder, loc,
+                      ap::BitsType::get(builder.getContext()),
+                      initVal, widthIdx);
+                } else {
+                  llvm::consumeError(widthOrErr.takeError());
+                }
+              }
             }
 
             initVal = coerceValue(initVal, ty, loc);

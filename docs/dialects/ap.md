@@ -15,25 +15,12 @@ types.
 
 ### `!ap.int` -- Arbitrary-precision integer
 
-Represents a mathematical integer (Z). Optionally carries a static constraint
-set describing the possible values.
+Represents a mathematical integer (Z). Constraints on the value set are
+expressed as `ap.constrain` operations, not as type parameters.
 
 ```mlir
-!ap.int                     // unconstrained
-!ap.int<8>                  // exactly 8
-!ap.int<32, 64>             // exactly 32 or 64
-!ap.int<0 to 255>           // range [0, 255]
-!ap.int<0 to 7, 16 to 23>  // disjoint ranges
+!ap.int
 ```
-
-**Internal representation**: sorted, non-overlapping list of `[lo, hi]`
-inclusive range pairs. Each bound is an `int64_t`. Exact value N is `[N, N]`.
-Canonicalized by merging adjacent/overlapping ranges. Constraint bounds that
-exceed `int64_t` range are accepted during parsing but the constraint set is
-silently dropped, producing an unconstrained `!ap.int`.
-
-All `ap` integer operations accept any `!ap.int` variant via an `APIntLike`
-type constraint.
 
 ### `!ap.bits` -- Arbitrary-width bitvector
 
@@ -228,13 +215,11 @@ Same predicates as `ap.cmpi`.
 
 | Op | Signature | Description |
 |---|---|---|
-| `ap.constrain` | `(int) -> int<C>` | Assert integer range; runtime check or elided |
-| `ap.relax` | `(int<C>) -> int` | Drop constraints (zero cost) |
+| `ap.constrain` | `(int) -> int` | Assert integer range; runtime check or elided |
 | `ap.bits.constrain` | `(bits, index) -> bits` | Assert bitvector width |
 
 ```mlir
-%x = ap.constrain %v : !ap.int to !ap.int<32, 64>
-%y = ap.relax %x : !ap.int<32, 64> to !ap.int
+%x = ap.constrain %v, {%c32, %c64} : !ap.int
 %bv = ap.bits.constrain %raw, %c32 : !ap.bits  // assert width is 32
 ```
 

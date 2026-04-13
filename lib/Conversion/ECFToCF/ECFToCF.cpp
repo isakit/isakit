@@ -262,10 +262,7 @@ void ECFToCFPass::lowerTryOp(
   for (auto nested : nestedTries)
     lowerTryOp(nested, dispatchBlock, excTypes, mayThrow);
 
-  // Collect ALL body blocks after nested lowering. Nested lowering may have
-  // split original blocks (creating new continuations) and added dispatch/
-  // handler blocks. We need to process terminators and insert guards in all
-  // of them.
+  // Collect all body blocks, including any added by nested try lowering.
   SmallVector<Block *> allBodyBlocks;
   for (Block &b : tryOp.getBody())
     allBodyBlocks.push_back(&b);
@@ -280,7 +277,7 @@ void ECFToCFPass::lowerTryOp(
     cf::BranchOp::create(builder, loc, bodyEntry);
   }
 
-  // Process ALL body blocks: replace ecf.yield and ecf.throw terminators.
+  // Replace ecf.yield and ecf.throw terminators in body blocks.
   for (Block *bodyBlock : allBodyBlocks) {
     Operation *terminator = bodyBlock->getTerminator();
     if (auto yieldOp = dyn_cast<ecf::YieldOp>(terminator)) {
@@ -294,11 +291,7 @@ void ECFToCFPass::lowerTryOp(
     }
   }
 
-  // Insert guards in all body blocks. We use allBodyBlocks (not
-  // originalBodyBlocks) because nested try lowering may have split original
-  // blocks, moving calls into new continuation blocks that also need guards.
-  // Blocks produced by the nested try's own lowering (dispatch, handlers)
-  // may get redundant guards, but this is harmless.
+  // Insert guards after potentially-throwing calls in all body blocks.
   insertGuards(allBodyBlocks, dispatchBlock, mayThrow);
 
   // Build dispatch logic and inline handlers.
@@ -415,10 +408,10 @@ void ECFToCFPass::lowerTopLevelThrow(
 void ECFToCFPass::runOnOperation() {
   ModuleOp module = getOperation();
 
-  // Step 1: Throwing-effect analysis.
+  // Compute which functions may throw.
   DenseSet<StringAttr> mayThrow = computeMayThrowSet(module);
 
-  // Step 2: Collect exception types and create globals.
+  // Collect exception types and create globals.
   auto excTypes = collectExceptionTypes(module);
   if (excTypes.empty())
     return;
@@ -428,7 +421,7 @@ void ECFToCFPass::runOnOperation() {
     createExceptionGlobals(builder, module, excTypes);
   }
 
-  // Step 3: Lower each function.
+  // Lower each function.
   for (auto func : module.getOps<func::FuncOp>()) {
     if (func.isDeclaration())
       continue;

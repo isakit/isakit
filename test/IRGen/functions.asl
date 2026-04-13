@@ -41,11 +41,11 @@ end;
 // CHECK: call @Factorial
 
 // CHECK-LABEL: func.func private @Width
-// CHECK-SAME: (%[[N:.*]]: !ap.int, %[[X:.*]]: !dyn.bits) -> !ap.int
+// CHECK-SAME: (%[[N:.*]]: !ap.int, %[[X:.*]]: !ap.bits) -> !ap.int
 
 // CHECK-LABEL: func.func private @CallWidth
 // CHECK: ap.constant 8 : !ap.int
-// CHECK: dyn.from_static %{{.*}} : i8 -> !dyn.bits
+// CHECK: ap.bits.from_static %{{.*}} : i8 -> !ap.bits
 // CHECK: call @Width
 
 // CHECK-LABEL: func.func private @NoOp
