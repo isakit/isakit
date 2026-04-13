@@ -5,6 +5,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "mlir/Transforms/InliningUtils.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace mlir;
@@ -31,6 +32,18 @@ Operation *DynDialect::materializeConstant(OpBuilder &builder, Attribute value,
   return nullptr;
 }
 
+namespace {
+struct DynInlinerInterface : public DialectInlinerInterface {
+  using DialectInlinerInterface::DialectInlinerInterface;
+  bool isLegalToInline(Operation *, Region *, bool, IRMapping &) const override {
+    return true;
+  }
+  bool isLegalToInline(Region *, Region *, bool, IRMapping &) const override {
+    return true;
+  }
+};
+} // namespace
+
 void DynDialect::initialize() {
   addOperations<
 #define GET_OP_LIST
@@ -44,6 +57,7 @@ void DynDialect::initialize() {
 #define GET_ATTRDEF_LIST
 #include "slkit/Dialect/Dyn/DynAttributes.cpp.inc"
       >();
+  addInterfaces<DynInlinerInterface>();
 }
 
 #include "slkit/Dialect/Dyn/DynDialect.cpp.inc"

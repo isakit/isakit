@@ -7,6 +7,7 @@
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/SymbolTable.h"
+#include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
@@ -369,9 +370,42 @@ getBottomUpOrder(ModuleOp module) {
   return result;
 }
 
+// Check if an scf.if result at index i is sinkable: either a constant index
+// per branch, or a !dyn.bits from dyn.from_static with different static widths.
+static bool isSinkableResult(scf::IfOp ifOp, unsigned i) {
+  auto thenYield = cast<scf::YieldOp>(
+      ifOp.getThenRegion().front().getTerminator());
+  auto elseYield = cast<scf::YieldOp>(
+      ifOp.getElseRegion().front().getTerminator());
+  Value thenVal = thenYield.getOperand(i);
+  Value elseVal = elseYield.getOperand(i);
+  Type resultTy = ifOp.getResult(i).getType();
+
+  // Pattern 1: constant index per branch with different values.
+  if (isa<IndexType>(resultTy)) {
+    auto thenConst = thenVal.getDefiningOp<arith::ConstantOp>();
+    auto elseConst = elseVal.getDefiningOp<arith::ConstantOp>();
+    if (thenConst && elseConst &&
+        thenConst.getValue() != elseConst.getValue())
+      return true;
+  }
+
+  // Pattern 2: !dyn.bits from dyn.from_static with different static widths.
+  if (isa<BitsType>(resultTy)) {
+    auto thenFrom = thenVal.getDefiningOp<FromStaticOp>();
+    auto elseFrom = elseVal.getDefiningOp<FromStaticOp>();
+    if (thenFrom && elseFrom &&
+        thenFrom.getInput().getType() != elseFrom.getInput().getType())
+      return true;
+  }
+
+  return false;
+}
+
 // Phase 2: Intra-function monomorphization.
-// Detect scf.if ops that yield constant index per branch and sink dependent
-// code into each branch.
+// Detect scf.if ops that yield per-branch constants (index) or per-branch
+// known-width bitvectors (dyn.from_static) and sink dependent code into
+// each branch.
 static void intraFunctionMonomorphize(func::FuncOp func) {
   // Process one candidate at a time and re-walk, since transforming one
   // scf.if invalidates pointers to other ops in the same block.
@@ -381,22 +415,10 @@ static void intraFunctionMonomorphize(func::FuncOp func) {
     scf::IfOp ifOp;
     func.walk([&](scf::IfOp candidate) {
       for (auto [i, result] : llvm::enumerate(candidate.getResults())) {
-        if (!isa<IndexType>(result.getType()))
-          continue;
-        auto thenYield = cast<scf::YieldOp>(
-            candidate.getThenRegion().front().getTerminator());
-        auto elseYield = cast<scf::YieldOp>(
-            candidate.getElseRegion().front().getTerminator());
-        auto thenConst =
-            thenYield.getOperand(i).getDefiningOp<arith::ConstantOp>();
-        auto elseConst =
-            elseYield.getOperand(i).getDefiningOp<arith::ConstantOp>();
-        if (!thenConst || !elseConst)
-          continue;
-        if (thenConst.getValue() == elseConst.getValue())
-          continue;
-        ifOp = candidate;
-        return WalkResult::interrupt();
+        if (isSinkableResult(candidate, i)) {
+          ifOp = candidate;
+          return WalkResult::interrupt();
+        }
       }
       return WalkResult::advance();
     });
@@ -404,23 +426,10 @@ static void intraFunctionMonomorphize(func::FuncOp func) {
     if (!ifOp)
       break;
 
-    // Find index results with constant yields.
+    // Find all sinkable results.
     SmallVector<unsigned> constIndexResults;
     for (auto [i, result] : llvm::enumerate(ifOp.getResults())) {
-      if (!isa<IndexType>(result.getType()))
-        continue;
-
-      auto thenYield = cast<scf::YieldOp>(
-          ifOp.getThenRegion().front().getTerminator());
-      auto elseYield = cast<scf::YieldOp>(
-          ifOp.getElseRegion().front().getTerminator());
-
-      auto thenConst =
-          thenYield.getOperand(i).getDefiningOp<arith::ConstantOp>();
-      auto elseConst =
-          elseYield.getOperand(i).getDefiningOp<arith::ConstantOp>();
-
-      if (thenConst && elseConst && thenConst.getValue() != elseConst.getValue())
+      if (isSinkableResult(ifOp, i))
         constIndexResults.push_back(i);
     }
 
@@ -656,6 +665,16 @@ void MonomorphizePass::runOnOperation() {
       }
 
       rewriteCallSite(cs.call, specialized, cs.args);
+    }
+
+    // Fold constants exposed by substitution (e.g., ap.subi of two constants
+    // from substituted type parameters) so the next iteration can see constant
+    // arguments at transitive call sites.
+    if (changed) {
+      RewritePatternSet patterns(&getContext());
+      for (RegisteredOperationName op : getContext().getRegisteredOperations())
+        op.getCanonicalizationPatterns(patterns, &getContext());
+      (void)applyPatternsGreedily(module, std::move(patterns));
     }
   }
 

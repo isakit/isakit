@@ -23,6 +23,7 @@ target_link_libraries(sl-opt PRIVATE
   SLKitHWToEmitC
   SLKitSCFToComb
   SLKitVarToEmitC
+  SLKitVarToLLVM
   SLKitAP
   SLKitAPTransforms
   SLKitDyn

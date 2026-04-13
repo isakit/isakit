@@ -39,7 +39,8 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
             // Check if it's a global.
             auto gIt = globalTypes.find(le.name);
             if (gIt != globalTypes.end()) {
-              var::GlobalWriteOp::create(builder, 
+              rhs = coerceValue(rhs, gIt->second, loc);
+              var::GlobalWriteOp::create(builder,
                   loc, builder.getStringAttr(le.name), rhs);
               return success();
             }

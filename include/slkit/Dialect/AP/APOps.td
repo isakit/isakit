@@ -284,6 +284,7 @@ def AP_ToIndexOp : APOp<"to_index", [Pure]> {
   let assemblyFormat =
     "$input attr-dict `:` type($input) `->` type($result)";
   let hasFolder = 1;
+  let hasCanonicalizer = 1;
 }
 
 // Arbitrary value constructors

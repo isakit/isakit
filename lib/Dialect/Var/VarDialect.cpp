@@ -3,6 +3,7 @@
 #include "slkit/Dialect/Var/VarTypes.h"
 #include "circt/Dialect/HW/HWTypes.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "mlir/Transforms/InliningUtils.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace slkit;
@@ -41,6 +42,20 @@ mlir::Type RefType::getTypeAtIndex(mlir::Attribute index) const {
 #define GET_TYPEDEF_CLASSES
 #include "slkit/Dialect/Var/VarTypes.cpp.inc"
 
+namespace {
+struct VarInlinerInterface : public mlir::DialectInlinerInterface {
+  using mlir::DialectInlinerInterface::DialectInlinerInterface;
+  bool isLegalToInline(mlir::Operation *, mlir::Region *, bool,
+                       mlir::IRMapping &) const override {
+    return true;
+  }
+  bool isLegalToInline(mlir::Region *, mlir::Region *, bool,
+                       mlir::IRMapping &) const override {
+    return true;
+  }
+};
+} // namespace
+
 void VarDialect::initialize() {
   addOperations<
 #define GET_OP_LIST
@@ -50,6 +65,7 @@ void VarDialect::initialize() {
 #define GET_TYPEDEF_LIST
 #include "slkit/Dialect/Var/VarTypes.cpp.inc"
       >();
+  addInterfaces<VarInlinerInterface>();
 }
 
 #include "slkit/Dialect/Var/VarDialect.cpp.inc"

@@ -667,8 +667,29 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
     lhsTy = lhs.getType();
   }
 
-  // Mixed dyn.bits + iN: convert iN to dyn.bits, then retry.
-  if (isa<dyn::BitsType>(lhsTy) && isa<IntegerType>(rhsTy)) {
+  // Mixed dyn.bits + iN: prefer converting dyn.bits down to iN (since ASL
+  // bitvector ops require same-width operands, the dyn.bits must be the same
+  // width as the iN). Only fall back to converting iN up to dyn.bits for
+  // concat (which allows different widths).
+  if (isa<dyn::BitsType>(lhsTy) && isa<IntegerType>(rhsTy) &&
+      !rhsTy.isInteger(1)) {
+    if (binop.op == BinOp::BV_CONCAT) {
+      rhs = toDynBits(builder, loc, rhs);
+      rhsTy = rhs.getType();
+    } else {
+      lhs = dyn::ToStaticOp::create(builder, loc, rhsTy, lhs);
+      lhsTy = lhs.getType();
+    }
+  } else if (isa<IntegerType>(lhsTy) && isa<dyn::BitsType>(rhsTy) &&
+             !lhsTy.isInteger(1)) {
+    if (binop.op == BinOp::BV_CONCAT) {
+      lhs = toDynBits(builder, loc, lhs);
+      lhsTy = lhs.getType();
+    } else {
+      rhs = dyn::ToStaticOp::create(builder, loc, lhsTy, rhs);
+      rhsTy = rhs.getType();
+    }
+  } else if (isa<dyn::BitsType>(lhsTy) && isa<IntegerType>(rhsTy)) {
     rhs = toDynBits(builder, loc, rhs);
     rhsTy = rhs.getType();
   } else if (isa<IntegerType>(lhsTy) && isa<dyn::BitsType>(rhsTy)) {
@@ -676,7 +697,32 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
     lhsTy = lhs.getType();
   }
 
-  // Retry dyn.bits ops after coercion.
+  // Retry with matched types after coercion.
+  if (isa<IntegerType>(lhsTy) && lhsTy == rhsTy && !lhsTy.isInteger(1)) {
+    switch (binop.op) {
+    case BinOp::ADD:
+      return circt::comb::AddOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::SUB:
+      return circt::comb::SubOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::MUL:
+      return circt::comb::MulOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::AND:
+      return circt::comb::AndOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::OR:
+      return circt::comb::OrOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::XOR:
+      return circt::comb::XorOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::EQ:
+      return circt::comb::ICmpOp::create(builder, loc,
+              circt::comb::ICmpPredicate::eq, lhs, rhs).getResult();
+    case BinOp::NE:
+      return circt::comb::ICmpOp::create(builder, loc,
+              circt::comb::ICmpPredicate::ne, lhs, rhs).getResult();
+    default:
+      break;
+    }
+  }
+
   if (isa<dyn::BitsType>(lhsTy) && isa<dyn::BitsType>(rhsTy)) {
     auto result = emitDynBinop(builder, loc, binop.op, lhs, rhs);
     if (result)

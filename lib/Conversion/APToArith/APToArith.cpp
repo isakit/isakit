@@ -48,6 +48,10 @@ struct APToArithPass : public slkit::impl::APToArithBase<APToArithPass> {
 void APToArithPass::runOnOperation() {
   auto func = getOperation();
 
+  // Skip declarations (functions with no body).
+  if (func.isDeclaration())
+    return;
+
   // Phase 1: Build width map from ap.constrain ops.
   DenseMap<Value, unsigned> widthMap;
 

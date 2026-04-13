@@ -1,5 +1,6 @@
 #include "slkit/Dialect/AP/APOps.h"
 #include "slkit/Dialect/AP/APTypes.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/OpImplementation.h"
 #include "llvm/ADT/SmallString.h"
@@ -371,7 +372,13 @@ OpFoldResult IndexCastOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult ToIndexOp::fold(FoldAdaptor adaptor) {
+  // Try constant attribute from fold framework.
   auto v = getInt(adaptor.getInput());
+  // Also try matching the input directly as an ap.constant op.
+  if (!v) {
+    if (auto constOp = getInput().getDefiningOp<ConstantOp>())
+      v = constOp.getValue();
+  }
   if (!v)
     return {};
   APInt val = *v;
@@ -379,8 +386,36 @@ OpFoldResult ToIndexOp::fold(FoldAdaptor adaptor) {
     emitError("cannot convert negative integer to index");
     return {};
   }
+  // IndexType requires APInt to be exactly kInternalStorageBitWidth (64) bits.
+  if (val.getActiveBits() > IndexType::kInternalStorageBitWidth)
+    return {};
+  val = val.zextOrTrunc(IndexType::kInternalStorageBitWidth);
   auto indexTy = IndexType::get(getContext());
   return IntegerAttr::get(indexTy, val);
+}
+
+// ap.to_index canonicalization: fold ap.to_index(ap.constant N) to
+// arith.constant N : index.
+void ToIndexOp::getCanonicalizationPatterns(RewritePatternSet &patterns,
+                                            MLIRContext *context) {
+  struct FoldToIndexOfConstant : public OpRewritePattern<ToIndexOp> {
+    using OpRewritePattern::OpRewritePattern;
+    LogicalResult matchAndRewrite(ToIndexOp op,
+                                  PatternRewriter &rewriter) const override {
+      auto constOp = op.getInput().getDefiningOp<ConstantOp>();
+      if (!constOp)
+        return failure();
+      APInt val = constOp.getValue();
+      if (val.isNegative())
+        return failure();
+      if (val.getActiveBits() > IndexType::kInternalStorageBitWidth)
+        return failure();
+      rewriter.replaceOpWithNewOp<arith::ConstantIndexOp>(
+          op, val.getZExtValue());
+      return success();
+    }
+  };
+  patterns.add<FoldToIndexOfConstant>(context);
 }
 
 // ap.constrain: custom parsing and printing.

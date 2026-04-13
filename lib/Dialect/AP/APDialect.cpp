@@ -5,6 +5,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
+#include "mlir/Transforms/InliningUtils.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/TypeSwitch.h"
 
@@ -113,6 +114,18 @@ Operation *APDialect::materializeConstant(OpBuilder &builder, Attribute value,
   return nullptr;
 }
 
+namespace {
+struct APInlinerInterface : public DialectInlinerInterface {
+  using DialectInlinerInterface::DialectInlinerInterface;
+  bool isLegalToInline(Operation *, Region *, bool, IRMapping &) const override {
+    return true;
+  }
+  bool isLegalToInline(Region *, Region *, bool, IRMapping &) const override {
+    return true;
+  }
+};
+} // namespace
+
 void APDialect::initialize() {
   addOperations<
 #define GET_OP_LIST
@@ -126,6 +139,7 @@ void APDialect::initialize() {
 #define GET_ATTRDEF_LIST
 #include "slkit/Dialect/AP/APAttributes.cpp.inc"
       >();
+  addInterfaces<APInlinerInterface>();
 }
 
 #include "slkit/Dialect/AP/APDialect.cpp.inc"

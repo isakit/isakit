@@ -81,16 +81,11 @@ func.func @call_mixed(%x: !dyn.bits) -> !dyn.bits {
   return %r : !dyn.bits
 }
 
-// Intra-function: scf.if yielding constant index, dependent ops sunk.
+// Intra-function: scf.if yielding constant index. Canonicalization within
+// monomorphize folds to arith.select + dyn.zeros.
 // CHECK-LABEL: func.func @intra_mono
-// CHECK: scf.if %{{.*}} -> (!dyn.bits)
-// CHECK: arith.constant 4 : index
+// CHECK: arith.select
 // CHECK: dyn.zeros
-// CHECK: scf.yield
-// CHECK: } else {
-// CHECK: arith.constant 8 : index
-// CHECK: dyn.zeros
-// CHECK: scf.yield
 func.func @intra_mono(%cond: i1) -> !dyn.bits {
   %n = scf.if %cond -> index {
     %c4 = arith.constant 4 : index
@@ -157,14 +152,11 @@ func.func @call_swap(%x: i16, %y: i32) -> (i32, i16) {
 }
 
 // Intra-function: scf.if yields both index and non-index results.
+// Canonicalization within monomorphize folds the constant index to arith.select.
 // CHECK-LABEL: func.func @mixed_yields
-// CHECK: scf.if %{{.*}} -> (!dyn.bits)
-// CHECK: dyn.extract %{{.*}},
-// CHECK: scf.yield
-// CHECK: } else {
-// CHECK: dyn.zeros
+// CHECK: arith.select
+// CHECK: scf.if
 // CHECK: dyn.extract
-// CHECK: scf.yield
 func.func @mixed_yields(%cond: i1, %x: !dyn.bits) -> !dyn.bits {
   %n, %y = scf.if %cond -> (index, !dyn.bits) {
     %c4 = arith.constant 4 : index
@@ -179,13 +171,11 @@ func.func @mixed_yields(%cond: i1, %x: !dyn.bits) -> !dyn.bits {
 }
 
 // Intra-function: dependent ops use values from before the scf.if.
-// The pre-if value (%c0) dominates and doesn't need sinking.
+// Canonicalization folds the constant index to arith.select, then the
+// dyn.extract uses the select result directly.
 // CHECK-LABEL: func.func @uses_pre_if_values
-// CHECK: %[[C0:.*]] = arith.constant 0 : index
-// CHECK: scf.if %{{.*}} -> (!dyn.bits)
-// CHECK: dyn.extract %{{.*}}, %[[C0]],
-// CHECK: } else {
-// CHECK: dyn.extract %{{.*}}, %[[C0]],
+// CHECK: arith.select
+// CHECK: dyn.extract
 func.func @uses_pre_if_values(%cond: i1, %base: !dyn.bits) -> !dyn.bits {
   %c0 = arith.constant 0 : index
   %n = scf.if %cond -> index {
@@ -199,9 +189,10 @@ func.func @uses_pre_if_values(%cond: i1, %base: !dyn.bits) -> !dyn.bits {
   return %r : !dyn.bits
 }
 
-// Intra-function: both yields are the same constant. No transform.
+// Intra-function: both yields are the same constant. Canonicalization
+// folds the scf.if away entirely.
 // CHECK-LABEL: func.func @same_constants
-// CHECK: scf.if %{{.*}} -> (index)
+// CHECK-NOT: scf.if
 // CHECK: dyn.zeros
 // CHECK: return
 func.func @same_constants(%cond: i1) -> !dyn.bits {
@@ -240,14 +231,63 @@ func.func @call_returns_dyn_no_cast() -> !dyn.bits {
   return %r : !dyn.bits
 }
 
+// Intra-function: scf.if yields !dyn.bits from dyn.from_static with different
+// static widths. Dependent ops (dyn.extract) are sunk into each branch.
+// CHECK-LABEL: func.func @intra_mono_dyn_bits
+// CHECK-DAG: %[[C0:.*]] = arith.constant 0 : index
+// CHECK-DAG: %[[C4:.*]] = arith.constant 4 : index
+// CHECK: scf.if %{{.*}} -> (!dyn.bits)
+// CHECK:   dyn.from_static %{{.*}} : i4
+// CHECK:   dyn.extract %{{.*}}, %[[C0]], %[[C4]]
+// CHECK:   scf.yield
+// CHECK: } else {
+// CHECK:   dyn.from_static %{{.*}} : i8
+// CHECK:   dyn.extract %{{.*}}, %[[C0]], %[[C4]]
+// CHECK:   scf.yield
+func.func @intra_mono_dyn_bits(%cond: i1, %x4: i4, %x8: i8) -> !dyn.bits {
+  %c0 = arith.constant 0 : index
+  %c4 = arith.constant 4 : index
+  %bv = scf.if %cond -> !dyn.bits {
+    %d = dyn.from_static %x4 : i4 -> !dyn.bits
+    scf.yield %d : !dyn.bits
+  } else {
+    %d = dyn.from_static %x8 : i8 -> !dyn.bits
+    scf.yield %d : !dyn.bits
+  }
+  %r = dyn.extract %bv, %c0, %c4 : !dyn.bits
+  return %r : !dyn.bits
+}
+
+// Intra-function: scf.if yields !dyn.bits from dyn.from_static, with
+// dyn.to_static consumer sunk into branches, producing static i4 result.
+// CHECK-LABEL: func.func @intra_mono_dyn_to_static
+// CHECK: scf.if %{{.*}} -> (i4)
+// CHECK:   dyn.from_static %{{.*}} : i4
+// CHECK:   dyn.extract
+// CHECK:   dyn.to_static {{.*}} -> i4
+// CHECK:   scf.yield
+// CHECK: } else {
+// CHECK:   dyn.from_static %{{.*}} : i8
+// CHECK:   dyn.extract
+// CHECK:   dyn.to_static {{.*}} -> i4
+// CHECK:   scf.yield
+func.func @intra_mono_dyn_to_static(%cond: i1, %x4: i4, %x8: i8) -> i4 {
+  %c0 = arith.constant 0 : index
+  %c4 = arith.constant 4 : index
+  %bv = scf.if %cond -> !dyn.bits {
+    %d = dyn.from_static %x4 : i4 -> !dyn.bits
+    scf.yield %d : !dyn.bits
+  } else {
+    %d = dyn.from_static %x8 : i8 -> !dyn.bits
+    scf.yield %d : !dyn.bits
+  }
+  %r = dyn.extract %bv, %c0, %c4 : !dyn.bits
+  %s = dyn.to_static %r : !dyn.bits -> i4
+  return %s : i4
+}
+
 // Specialized clones appear at end of module (order depends on bottom-up
 // call graph traversal).
-
-// CHECK-LABEL: func.func private @zeros$8
-// CHECK-SAME: () -> !dyn.bits
-
-// CHECK-LABEL: func.func private @zeros$16
-// CHECK-SAME: () -> !dyn.bits
 
 // CHECK-LABEL: func.func private @returns_dyn$32
 // CHECK-SAME: () -> !dyn.bits
@@ -255,8 +295,13 @@ func.func @call_returns_dyn_no_cast() -> !dyn.bits {
 
 // CHECK-LABEL: func.func private @swap$i16_i32_r32_r16
 // CHECK-SAME: (%{{.*}}: i16, %{{.*}}: i32) -> (i32, i16)
-// CHECK: dyn.to_static %{{.*}} : !dyn.bits -> i32
-// CHECK: dyn.to_static %{{.*}} : !dyn.bits -> i16
+// CHECK: return %{{.*}}, %{{.*}} : i32, i16
+
+// CHECK-LABEL: func.func private @zeros$8
+// CHECK-SAME: () -> !dyn.bits
+
+// CHECK-LABEL: func.func private @zeros$16
+// CHECK-SAME: () -> !dyn.bits
 
 // CHECK-LABEL: func.func private @mixed$4
 // CHECK-SAME: (%{{.*}}: !dyn.bits) -> !dyn.bits
@@ -264,8 +309,7 @@ func.func @call_returns_dyn_no_cast() -> !dyn.bits {
 
 // CHECK-LABEL: func.func private @identity$i16_r16
 // CHECK-SAME: (%{{.*}}: i16) -> i16
-// CHECK: dyn.from_static
-// CHECK: dyn.to_static
+// CHECK: return %{{.*}} : i16
 
 // CHECK-LABEL: func.func private @zeros$32
 // CHECK-SAME: () -> !dyn.bits
