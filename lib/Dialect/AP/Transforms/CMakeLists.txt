@@ -1,5 +1,6 @@
 add_llvm_library(SLKitAPTransforms
   ExpandConstraints.cpp
+  Lower.cpp
   Monomorphize.cpp
   PropagateConstraints.cpp
 
@@ -11,6 +12,7 @@ add_llvm_library(SLKitAPTransforms
 
   LINK_LIBS
   SLKitAP
+  CIRCTComb
   MLIRArithDialect
   MLIRFuncDialect
   MLIRIR

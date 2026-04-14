@@ -155,6 +155,42 @@ LogicalResult IRGen::convertFunc(const Func &func, Location loc) {
           llvm::consumeError(widthOrErr.takeError());
         }
       }
+    } else if (isa<ap::IntType>(argVal.getType())) {
+      // Emit ap.constrain for integer arguments with known constraints.
+      if (auto *intTy = std::get_if<TInt>(&func.args[i].second->desc)) {
+        if (auto *wc = std::get_if<CKWellConstrained>(&intTy->constraints)) {
+          SmallVector<Value> exactVals;
+          SmallVector<Value> rangeBounds;
+          bool allOk = true;
+          for (auto &c : wc->constraints) {
+            if (auto *exact = std::get_if<IntConstraintExact>(&c)) {
+              auto valOrErr = convertExpr(*exact->value);
+              if (valOrErr)
+                exactVals.push_back(*valOrErr);
+              else {
+                llvm::consumeError(valOrErr.takeError());
+                allOk = false;
+              }
+            } else if (auto *range = std::get_if<IntConstraintRange>(&c)) {
+              auto loOrErr = convertExpr(*range->lo);
+              auto hiOrErr = convertExpr(*range->hi);
+              if (loOrErr && hiOrErr) {
+                rangeBounds.push_back(*loOrErr);
+                rangeBounds.push_back(*hiOrErr);
+              } else {
+                if (loOrErr) llvm::consumeError(loOrErr.takeError());
+                if (hiOrErr) llvm::consumeError(hiOrErr.takeError());
+                allOk = false;
+              }
+            }
+          }
+          if (allOk && (!exactVals.empty() || !rangeBounds.empty())) {
+            argVal = ap::ConstrainOp::create(builder, loc,
+                ap::IntType::get(builder.getContext()), argVal,
+                exactVals, rangeBounds);
+          }
+        }
+      }
     }
     symbolTable.insert(func.args[i].first, argVal);
   }

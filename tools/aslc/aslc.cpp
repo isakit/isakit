@@ -98,24 +98,22 @@ static void buildHighLevelPipeline(mlir::PassManager &pm, bool opt) {
   // APMonomorphize can see scf.if patterns for intra-function specialization.
   pm.addPass(mlir::createLiftControlFlowToSCFPass());
 
-  // -- Monomorphization: eliminate !ap.bits where possible --
+  // -- Monomorphization --
 
-  // Propagate integer constraints through arithmetic.
-  pm.addNestedPass<mlir::func::FuncOp>(slkit::ap::createAPPropagateConstraints());
   // Expand ap.constrain on small constraint sets into scf.if chains,
   // enabling monomorphization to see constant widths per branch.
   pm.addNestedPass<mlir::func::FuncOp>(slkit::ap::createAPExpandConstraints());
-  // Specialize functions for constant ap.int arguments.
+  // Specialize functions for constant constraints at call sites.
   pm.addPass(slkit::ap::createAPMonomorphize());
-  // TODO: APToComb -- lower constrained ap.bits ops to iN + comb.
-  // TODO: APToArith -- lower constrained ap.int ops to iN + arith.
+  // TODO: APPropagateConstraints -- propagate integer range and bitvector width constraints.
+  // TODO: APLower -- lower constrained !ap.int and !ap.bits to iN + arith/comb ops.
 
   if (opt) {
     pm.addPass(mlir::createCanonicalizerPass());
     pm.addPass(mlir::createCSEPass());
     pm.addPass(mlir::createSCCPPass());
-    // Inline after monomorphization so we inline specialized functions
-    // with concrete iN types rather than generic !ap.bits bodies.
+    // Inline after lowering so we inline already-static iN + arith/comb code
+    // rather than generic !ap.bits bodies.
     pm.addPass(mlir::createInlinerPass());
     pm.addPass(mlir::createCanonicalizerPass());
     pm.addPass(mlir::createCSEPass());

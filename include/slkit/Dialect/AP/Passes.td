@@ -49,16 +49,37 @@ def APMonomorphize : Pass<"ap-monomorphize", "mlir::ModuleOp"> {
   ];
 }
 
-def APPropagateConstraints : Pass<"ap-propagate-constraints", "mlir::func::FuncOp"> {
-  let summary = "Propagate integer constraints through arithmetic";
+def APLower : Pass<"ap-lower", "mlir::ModuleOp"> {
+  let summary = "Lower constrained AP ops to fixed-width arith and comb ops";
   let description = [{
-    For each AP integer arithmetic op whose inputs have constraints (via
-    ap.constrain), inserts an ap.constrain on the result with bounds computed
-    from the input bounds using interval arithmetic. The bound computations
-    are expressed as AP ops so that canonicalize folds them to constants.
+    Converts constrained `!ap.int` and `!ap.bits` values to fixed-width `iN`
+    types, replacing AP dialect ops with `arith` and `comb` equivalents.
+
+    This pass assumes `ap-propagate-constraints`, `ap-monomorphize`, and
+    canonicalization have already run. Unconstrained values remain as
+    `!ap.int`/`!ap.bits` for future bignum/dynamic lowering.
   }];
   let dependentDialects = [
-    "slkit::ap::APDialect"
+    "slkit::ap::APDialect",
+    "mlir::arith::ArithDialect",
+    "mlir::func::FuncDialect",
+    "circt::comb::CombDialect"
+  ];
+}
+
+def APPropagateConstraints : Pass<"ap-propagate-constraints", "mlir::func::FuncOp"> {
+  let summary = "Propagate integer and bitvector constraints through arithmetic";
+  let description = [{
+    Propagates integer range constraints and bitvector width constraints through
+    the dataflow graph. For AP integer ops with constrained inputs (via
+    ap.constrain), inserts ap.constrain on the result with bounds computed using
+    interval arithmetic. For AP bitvector ops with constrained inputs (via
+    ap.bits.constrain), inserts ap.bits.constrain on the result with the width
+    derived from the operation semantics.
+  }];
+  let dependentDialects = [
+    "slkit::ap::APDialect",
+    "mlir::arith::ArithDialect"
   ];
 }
 
