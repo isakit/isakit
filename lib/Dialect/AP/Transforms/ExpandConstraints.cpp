@@ -78,7 +78,11 @@ static void sinkIfUsers(func::FuncOp func) {
     ifOps.push_back(ifOp);
   });
 
-  for (auto ifOp : llvm::reverse(ifOps)) {
+  for (auto ifOp : ifOps) {
+    // The ifOp may have been erased if it was nested inside an outer scf.if
+    // that was already processed and replaced.
+    if (!ifOp->getBlock())
+      continue;
     Value apResult = ifOp.getResult(0);
     Block *parentBlock = ifOp->getBlock();
 
