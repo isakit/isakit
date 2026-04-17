@@ -103,58 +103,58 @@ func.func @rconstant_negative() -> !ap.real {
 
 // CHECK-LABEL: func.func @integer_arithmetic
 func.func @integer_arithmetic(%a: !ap.int, %b: !ap.int) -> !ap.int {
-  // CHECK: ap.addi %arg0, %arg1 : !ap.int
-  %0 = ap.addi %a, %b : !ap.int
-  // CHECK: ap.subi %arg0, %arg1 : !ap.int
-  %1 = ap.subi %a, %b : !ap.int
-  // CHECK: ap.muli %arg0, %arg1 : !ap.int
-  %2 = ap.muli %a, %b : !ap.int
-  // CHECK: ap.divi %arg0, %arg1 : !ap.int
-  %3 = ap.divi %a, %b : !ap.int
-  // CHECK: ap.floordivi %arg0, %arg1 : !ap.int
-  %4 = ap.floordivi %a, %b : !ap.int
-  // CHECK: ap.ceildivi %arg0, %arg1 : !ap.int
-  %5 = ap.ceildivi %a, %b : !ap.int
-  // CHECK: ap.remi %arg0, %arg1 : !ap.int
-  %6 = ap.remi %a, %b : !ap.int
-  // CHECK: ap.modi %arg0, %arg1 : !ap.int
-  %7 = ap.modi %a, %b : !ap.int
-  // CHECK: ap.powi %arg0, %arg1 : !ap.int
-  %8 = ap.powi %a, %b : !ap.int
-  // CHECK: ap.shli %arg0, %arg1 : !ap.int
-  %9 = ap.shli %a, %b : !ap.int
-  // CHECK: ap.shri %arg0, %arg1 : !ap.int
-  %10 = ap.shri %a, %b : !ap.int
-  // CHECK: ap.mini %arg0, %arg1 : !ap.int
-  %11 = ap.mini %a, %b : !ap.int
-  // CHECK: ap.maxi %arg0, %arg1 : !ap.int
-  %12 = ap.maxi %a, %b : !ap.int
+  // CHECK: ap.addi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %0 = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.subi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %1 = ap.subi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.muli %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %2 = ap.muli %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.divi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %3 = ap.divi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.floordivi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %4 = ap.floordivi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.ceildivi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %5 = ap.ceildivi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.remi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %6 = ap.remi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.modi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %7 = ap.modi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.powi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %8 = ap.powi %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.shli %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %9 = ap.shli %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.shri %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %10 = ap.shri %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.mini %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %11 = ap.mini %a, %b : (!ap.int, !ap.int) -> !ap.int
+  // CHECK: ap.maxi %arg0, %arg1 : (!ap.int, !ap.int) -> !ap.int
+  %12 = ap.maxi %a, %b : (!ap.int, !ap.int) -> !ap.int
   return %0 : !ap.int
 }
 
 // CHECK-LABEL: func.func @integer_unary
 func.func @integer_unary(%a: !ap.int) -> !ap.int {
-  // CHECK: ap.negi %arg0 : !ap.int
-  %0 = ap.negi %a : !ap.int
-  // CHECK: ap.absi %arg0 : !ap.int
-  %1 = ap.absi %a : !ap.int
+  // CHECK: ap.negi %arg0 : (!ap.int) -> !ap.int
+  %0 = ap.negi %a : (!ap.int) -> !ap.int
+  // CHECK: ap.absi %arg0 : (!ap.int) -> !ap.int
+  %1 = ap.absi %a : (!ap.int) -> !ap.int
   return %0 : !ap.int
 }
 
 // CHECK-LABEL: func.func @integer_compare
 func.func @integer_compare(%a: !ap.int, %b: !ap.int) {
-  // CHECK: ap.cmpi eq, %arg0, %arg1 : !ap.int
-  %0 = ap.cmpi eq, %a, %b : !ap.int
-  // CHECK: ap.cmpi ne, %arg0, %arg1 : !ap.int
-  %1 = ap.cmpi ne, %a, %b : !ap.int
-  // CHECK: ap.cmpi lt, %arg0, %arg1 : !ap.int
-  %2 = ap.cmpi lt, %a, %b : !ap.int
-  // CHECK: ap.cmpi le, %arg0, %arg1 : !ap.int
-  %3 = ap.cmpi le, %a, %b : !ap.int
-  // CHECK: ap.cmpi gt, %arg0, %arg1 : !ap.int
-  %4 = ap.cmpi gt, %a, %b : !ap.int
-  // CHECK: ap.cmpi ge, %arg0, %arg1 : !ap.int
-  %5 = ap.cmpi ge, %a, %b : !ap.int
+  // CHECK: ap.cmpi eq, %arg0, %arg1 : (!ap.int, !ap.int)
+  %0 = ap.cmpi eq, %a, %b : (!ap.int, !ap.int)
+  // CHECK: ap.cmpi ne, %arg0, %arg1 : (!ap.int, !ap.int)
+  %1 = ap.cmpi ne, %a, %b : (!ap.int, !ap.int)
+  // CHECK: ap.cmpi lt, %arg0, %arg1 : (!ap.int, !ap.int)
+  %2 = ap.cmpi lt, %a, %b : (!ap.int, !ap.int)
+  // CHECK: ap.cmpi le, %arg0, %arg1 : (!ap.int, !ap.int)
+  %3 = ap.cmpi le, %a, %b : (!ap.int, !ap.int)
+  // CHECK: ap.cmpi gt, %arg0, %arg1 : (!ap.int, !ap.int)
+  %4 = ap.cmpi gt, %a, %b : (!ap.int, !ap.int)
+  // CHECK: ap.cmpi ge, %arg0, %arg1 : (!ap.int, !ap.int)
+  %5 = ap.cmpi ge, %a, %b : (!ap.int, !ap.int)
   return
 }
 

@@ -21,6 +21,75 @@ using namespace slkit::ap;
 #define GET_TYPEDEF_CLASSES
 #include "slkit/Dialect/AP/APTypes.cpp.inc"
 
+// IntType custom assembly format
+
+Type IntType::parse(AsmParser &parser) {
+  auto *ctx = parser.getContext();
+
+  // No '<' means unconstrained.
+  if (parser.parseOptionalLess())
+    return IntType::get(ctx);
+
+  // '[' means range: !ap.int<[lo, hi]>
+  if (!parser.parseOptionalLSquare()) {
+    int64_t lo, hi;
+    if (parser.parseInteger(lo) || parser.parseComma() ||
+        parser.parseInteger(hi) || parser.parseRSquare() ||
+        parser.parseGreater())
+      return {};
+    int64_t values[] = {lo, hi};
+    return IntType::get(ctx, /*isRange=*/true, values);
+  }
+
+  // Otherwise a set: !ap.int<v1, v2, ...>
+  SmallVector<int64_t> values;
+  int64_t v;
+  if (parser.parseInteger(v))
+    return {};
+  values.push_back(v);
+  while (!parser.parseOptionalComma()) {
+    if (parser.parseInteger(v))
+      return {};
+    values.push_back(v);
+  }
+  if (parser.parseGreater())
+    return {};
+  return IntType::get(ctx, /*isRange=*/false, values);
+}
+
+void IntType::print(AsmPrinter &printer) const {
+  if (!isConstrained())
+    return;
+
+  printer << '<';
+  if (isRange()) {
+    printer << '[' << getRangeLo() << ", " << getRangeHi() << ']';
+  } else {
+    llvm::interleaveComma(getValues(), printer.getStream());
+  }
+  printer << '>';
+}
+
+// BitsType custom assembly format
+
+Type BitsType::parse(AsmParser &parser) {
+  auto *ctx = parser.getContext();
+
+  if (parser.parseOptionalLess())
+    return BitsType::get(ctx, 0);
+
+  int64_t width;
+  if (parser.parseInteger(width) || parser.parseGreater())
+    return {};
+  return BitsType::get(ctx, width);
+}
+
+void BitsType::print(AsmPrinter &printer) const {
+  if (!isConstrained())
+    return;
+  printer << '<' << getWidth() << '>';
+}
+
 // RationalAttr helpers
 
 // Parse an optionally-negative arbitrary-precision integer.

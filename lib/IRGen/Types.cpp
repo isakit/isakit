@@ -1,6 +1,7 @@
 #include "IRGenInternals.h"
 #include "slkit/Dialect/AP/APAttributes.h"
 #include "circt/Dialect/HW/HWTypes.h"
+#include "mlir/Dialect/LLVMIR/LLVMTypes.h"
 
 using namespace slkit;
 using namespace slkit::ast;
@@ -173,6 +174,9 @@ LogicalResult IRGen::registerGlobal(const GlobalStorage &global) {
 LogicalResult IRGen::registerFunc(const Func &func) {
   auto *ctx = builder.getContext();
 
+  if (func.name == "AArch32_ITAdvance")
+    llvm::errs() << "DEBUG registerFunc: " << func.name << "\n";
+
   // Temporarily set typeParams for this function.
   llvm::StringSet<> savedTypeParams;
   std::swap(savedTypeParams, typeParams);
@@ -246,8 +250,7 @@ llvm::Expected<Type> IRGen::convertType(const Ty &ty) {
         } else if constexpr (std::is_same_v<T, TReal>) {
           return ap::RealType::get(ctx);
         } else if constexpr (std::is_same_v<T, TString>) {
-          return llvm::make_error<llvm::StringError>(
-              "string type unsupported", llvm::inconvertibleErrorCode());
+          return LLVM::LLVMPointerType::get(ctx);
         } else if constexpr (std::is_same_v<T, TEnum>) {
           unsigned count = t.labels.size();
           unsigned bits = count <= 1 ? 1 : llvm::Log2_64_Ceil(count);
@@ -296,6 +299,11 @@ llvm::Expected<Type> IRGen::convertType(const Ty &ty) {
               return fTyOrErr.takeError();
             fields.push_back({StringAttr::get(ctx, f.first), *fTyOrErr});
           }
+          // Sort fields by name so that the struct type is canonical
+          // regardless of field ordering in the AST.
+          llvm::sort(fields, [](const auto &a, const auto &b) {
+            return a.name.getValue() < b.name.getValue();
+          });
           return circt::hw::StructType::get(ctx, fields);
         } else if constexpr (std::is_same_v<T, TNamed>) {
           auto it = typeTable.find(t.name);
@@ -389,6 +397,29 @@ Value IRGen::coerceValue(Value val, Type targetTy, Location loc) {
       fields.push_back(coerceValue(extracted, tgtFields[i].type, loc));
     }
     return circt::hw::StructCreateOp::create(builder, loc, tgtStructTy, fields);
+  }
+
+  // Array: recursively coerce each element.
+  auto valArrayTy = dyn_cast<circt::hw::ArrayType>(val.getType());
+  auto tgtArrayTy = dyn_cast<circt::hw::ArrayType>(targetTy);
+  if (valArrayTy && tgtArrayTy &&
+      valArrayTy.getNumElements() == tgtArrayTy.getNumElements() &&
+      valArrayTy.getElementType() != tgtArrayTy.getElementType()) {
+    SmallVector<Value> elems;
+    for (unsigned i = 0; i < valArrayTy.getNumElements(); ++i) {
+      auto idx = arith::ConstantOp::create(builder, loc,
+          builder.getIntegerType(
+              std::max(1u, (unsigned)llvm::Log2_64_Ceil(
+                               valArrayTy.getNumElements()))),
+          builder.getIntegerAttr(
+              builder.getIntegerType(
+                  std::max(1u, (unsigned)llvm::Log2_64_Ceil(
+                                   valArrayTy.getNumElements()))),
+              i));
+      auto elem = circt::hw::ArrayGetOp::create(builder, loc, val, idx);
+      elems.push_back(coerceValue(elem, tgtArrayTy.getElementType(), loc));
+    }
+    return circt::hw::ArrayCreateOp::create(builder, loc, elems);
   }
 
   return val;

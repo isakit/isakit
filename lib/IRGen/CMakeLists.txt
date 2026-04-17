@@ -19,6 +19,7 @@ add_llvm_library(SLKitIRGen
   MLIRArithDialect
   MLIRControlFlowDialect
   MLIRFuncDialect
+  MLIRLLVMDialect
   MLIRMathDialect
   MLIRSCFDialect
 )

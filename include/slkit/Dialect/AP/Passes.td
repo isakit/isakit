@@ -67,6 +67,28 @@ def APLower : Pass<"ap-lower", "mlir::ModuleOp"> {
   ];
 }
 
+def APLowerConstraints : Pass<"ap-lower-constraints", "mlir::ModuleOp"> {
+  let summary = "Lower ap.constrain and ap.bits.constrain ops to constrained types";
+  let description = [{
+    Reads `ap.constrain` and `ap.bits.constrain` ops with constant bounds and
+    converts the constraint information into constrained type parameters
+    (`!ap.int<...>` and `!ap.bits<N>`), erasing the constraint ops.
+
+    After erasing constraint ops, the pass forward-propagates constrained types
+    through ops with `SameOperandsAndResultType` so that result types stay
+    consistent with operand types.
+
+    Finally, function signatures and call sites are updated to reflect the new
+    types.
+
+    Dynamic constraints (non-constant bounds or widths) are left as-is.
+  }];
+  let dependentDialects = [
+    "slkit::ap::APDialect",
+    "mlir::func::FuncDialect"
+  ];
+}
+
 def APPropagateConstraints : Pass<"ap-propagate-constraints", "mlir::func::FuncOp"> {
   let summary = "Propagate integer and bitvector constraints through arithmetic";
   let description = [{

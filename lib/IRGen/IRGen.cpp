@@ -1,6 +1,7 @@
 #include "IRGenInternals.h"
 #include "slkit/IRGen/IRGen.h"
 #include "slkit/Dialect/AP/APAttributes.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 
 using namespace slkit;
 using namespace slkit::ast;
@@ -19,7 +20,7 @@ llvm::Expected<OwningOpRef<ModuleOp>> IRGen::convert(const AST &ast) {
                     circt::comb::CombDialect, circt::hw::HWDialect,
                     mlir::arith::ArithDialect, mlir::cf::ControlFlowDialect,
                     mlir::scf::SCFDialect, mlir::func::FuncDialect,
-                    mlir::math::MathDialect>();
+                    mlir::math::MathDialect, mlir::LLVM::LLVMDialect>();
 
   auto module = ModuleOp::create(builder.getUnknownLoc());
   builder.setInsertionPointToEnd(module.getBody());
@@ -61,8 +62,11 @@ LogicalResult IRGen::convertDecl(const Decl &decl) {
 
 LogicalResult IRGen::convertFunc(const Func &func, Location loc) {
   auto it = funcSignatures.find(func.name);
-  if (it == funcSignatures.end())
+  if (it == funcSignatures.end()) {
+    emitWarning(loc) << "skipping function '" << func.name
+                      << "': not in funcSignatures";
     return success(); // Skip functions with unsupported types.
+  }
 
   auto funcType = it->second;
 
@@ -110,12 +114,21 @@ LogicalResult IRGen::convertFunc(const Func &func, Location loc) {
     funcOp->setAttr("builtin", builder.getUnitAttr());
 
   // For primitive functions, leave as a declaration (no body).
-  if (auto *prim = std::get_if<SubprogramBodyPrimitive>(&func.body))
+  if (auto *prim = std::get_if<SubprogramBodyPrimitive>(&func.body)) {
+    if (func.name == "AArch32_ITAdvance")
+      llvm::errs() << "DEBUG convertFunc: " << func.name << " is primitive\n";
     return success();
+  }
 
   auto *body = std::get_if<SubprogramBodyASL>(&func.body);
-  if (!body)
+  if (!body) {
+    if (func.name == "AArch32_ITAdvance")
+      llvm::errs() << "DEBUG convertFunc: " << func.name << " has no ASL body\n";
     return success();
+  }
+
+  if (func.name == "AArch32_ITAdvance")
+    llvm::errs() << "DEBUG convertFunc: " << func.name << " converting body\n";
 
   // Create entry block with arguments.
   auto &entryBlock = *funcOp.addEntryBlock();
@@ -136,72 +149,28 @@ LogicalResult IRGen::convertFunc(const Func &func, Location loc) {
     symbolTable.insert(param.first, entryBlock.getArgument(argIdx++));
   }
 
-  // Bind value parameters to block args, adding width constraints for
-  // !ap.bits arguments whose AST type has a known width expression.
+  // Bind value parameters to block args, adding constraints from the
+  // ASL type declarations.
   for (unsigned i = 0; i < func.args.size(); ++i) {
     Value argVal = entryBlock.getArgument(argIdx++);
-    if (isa<ap::BitsType>(argVal.getType())) {
-      // Look up the original TBits width expression for this argument.
-      if (auto *bits = std::get_if<TBits>(&func.args[i].second->desc)) {
-        auto widthOrErr = convertExpr(*bits->width);
-        if (widthOrErr) {
-          Value widthIdx = *widthOrErr;
-          if (isa<ap::IntType>(widthIdx.getType()))
-            widthIdx = ap::ToIndexOp::create(builder, loc,
-                builder.getIndexType(), widthIdx);
-          argVal = ap::BitsConstrainOp::create(builder, loc,
-              ap::BitsType::get(builder.getContext()), argVal, widthIdx);
-        } else {
-          llvm::consumeError(widthOrErr.takeError());
-        }
-      }
-    } else if (isa<ap::IntType>(argVal.getType())) {
-      // Emit ap.constrain for integer arguments with known constraints.
-      if (auto *intTy = std::get_if<TInt>(&func.args[i].second->desc)) {
-        if (auto *wc = std::get_if<CKWellConstrained>(&intTy->constraints)) {
-          SmallVector<Value> exactVals;
-          SmallVector<Value> rangeBounds;
-          bool allOk = true;
-          for (auto &c : wc->constraints) {
-            if (auto *exact = std::get_if<IntConstraintExact>(&c)) {
-              auto valOrErr = convertExpr(*exact->value);
-              if (valOrErr)
-                exactVals.push_back(*valOrErr);
-              else {
-                llvm::consumeError(valOrErr.takeError());
-                allOk = false;
-              }
-            } else if (auto *range = std::get_if<IntConstraintRange>(&c)) {
-              auto loOrErr = convertExpr(*range->lo);
-              auto hiOrErr = convertExpr(*range->hi);
-              if (loOrErr && hiOrErr) {
-                rangeBounds.push_back(*loOrErr);
-                rangeBounds.push_back(*hiOrErr);
-              } else {
-                if (loOrErr) llvm::consumeError(loOrErr.takeError());
-                if (hiOrErr) llvm::consumeError(hiOrErr.takeError());
-                allOk = false;
-              }
-            }
-          }
-          if (allOk && (!exactVals.empty() || !rangeBounds.empty())) {
-            argVal = ap::ConstrainOp::create(builder, loc,
-                ap::IntType::get(builder.getContext()), argVal,
-                exactVals, rangeBounds);
-          }
-        }
-      }
-    }
+    argVal = emitConstraint(argVal, *func.args[i].second, loc);
     symbolTable.insert(func.args[i].first, argVal);
   }
 
-  // Save and set the current function type.
+  // Save and set the current function type and ASL return type.
   auto savedFuncType = currentFuncType;
+  auto savedReturnASTType = currentReturnASTType;
   currentFuncType = funcType;
+  currentReturnASTType = func.returnType ? func.returnType->get() : nullptr;
 
   // Convert the body.
+  if (func.name == "AArch32_ITAdvance")
+    llvm::errs() << "DEBUG: about to convertStmt for " << func.name << "\n";
   if (failed(convertStmt(*body->body))) {
+    llvm::errs() << "dropping function '" << func.name
+                  << "': body conversion failed\n";
     currentFuncType = savedFuncType;
+    currentReturnASTType = savedReturnASTType;
     typeParams.clear();
     // Remove the function since its body is invalid.
     funcOp.erase();
@@ -235,7 +204,14 @@ LogicalResult IRGen::convertFunc(const Func &func, Location loc) {
   }
 
   currentFuncType = savedFuncType;
+  currentReturnASTType = savedReturnASTType;
   typeParams.clear();
+
+  if (func.name == "AArch32_ITAdvance")
+    llvm::errs() << "DEBUG convertFunc: " << func.name
+                  << " completed, funcOp valid=" << (bool)funcOp
+                  << " parent=" << (funcOp->getParentOp() ? "yes" : "no")
+                  << "\n";
 
   // Restore insertion point to module body.
   builder.setInsertionPointToEnd(&moduleBody->front());

@@ -234,6 +234,8 @@ OpFoldResult PowIOp::fold(FoldAdaptor adaptor) {
   APInt b = base.sext(result.getBitWidth());
   for (unsigned i = 0; i < e; ++i) {
     unsigned w = result.getSignificantBits() + b.getSignificantBits();
+    w = std::max(w, result.getBitWidth());
+    w = std::max(w, b.getBitWidth());
     result = result.sext(w);
     b = b.sext(w);
     result *= b;

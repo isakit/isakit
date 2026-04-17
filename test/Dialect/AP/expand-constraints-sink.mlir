@@ -30,7 +30,7 @@ func.func @sink_cmpi(%arg0: !ap.int) -> !ap.int {
   %c16 = ap.constant 16 : !ap.int
   %c32 = ap.constant 32 : !ap.int
   %nc = ap.constrain %arg0, {%c8, %c16, %c32} : !ap.int
-  %cmp = ap.cmpi eq, %nc, %c32 : !ap.int
+  %cmp = ap.cmpi eq, %nc, %c32 : (!ap.int, !ap.int)
   %r = scf.if %cmp -> !ap.int {
     scf.yield %c16 : !ap.int
   } else {

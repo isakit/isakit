@@ -5,6 +5,13 @@ using namespace slkit;
 using namespace slkit::ast;
 using namespace mlir;
 
+static Value toAPBits(OpBuilder &builder, Location loc, Value val) {
+  if (isa<ap::BitsType>(val.getType()))
+    return val;
+  return ap::BitsFromStaticOp::create(builder, loc,
+      ap::BitsType::get(builder.getContext()), val);
+}
+
 // Inject rhs into old[hi:lo], returning the new full-width value.
 // Extracts the upper and lower parts of old around the slice, then
 // concatenates upper : rhs : lower.
@@ -206,12 +213,9 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
             llvm::consumeError(oldOrErr.takeError());
             return failure();
           }
-          // For bitvector field assignment, use slices info.
           auto old = *oldOrErr;
+          // Bitvector field assignment: use slices info to inject bits.
           if (isa<IntegerType>(old.getType())) {
-            // le.slices contains (lo, width) pairs for each field.
-            // rhs is a concatenated bitvector of all the field values.
-            // For now, inject each field's bits.
             unsigned offset = 0;
             for (unsigned i = 0; i < le.fields.size(); ++i) {
               if (i < le.slices.size()) {
@@ -222,6 +226,24 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
                 old = injectStaticSlice(builder, loc, old, part,
                                         lo, lo + w - 1);
                 offset += w;
+              }
+            }
+            return convertAssign(*le.lexpr, old, loc);
+          }
+          // Struct field assignment: extract each field from the rhs tuple
+          // and inject into the struct.
+          if (auto structTy =
+                  dyn_cast<circt::hw::StructType>(old.getType())) {
+            // rhs is a tuple struct with fields "0", "1", ...
+            for (unsigned i = 0; i < le.fields.size(); ++i) {
+              auto elem = circt::hw::StructExtractOp::create(
+                  builder, loc, rhs, std::to_string(i));
+              auto fieldIdx = structTy.getFieldIndex(le.fields[i]);
+              if (fieldIdx) {
+                auto fieldTy = structTy.getElements()[*fieldIdx].type;
+                Value coerced = coerceValue(elem, fieldTy, loc);
+                old = circt::hw::StructInjectOp::create(
+                    builder, loc, old, le.fields[i], coerced);
               }
             }
             return convertAssign(*le.lexpr, old, loc);
@@ -266,7 +288,9 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
             llvm::consumeError(idxOrErr.takeError());
             return failure();
           }
-          auto newVal = circt::hw::ArrayInjectOp::create(builder, 
+          auto arrTy = cast<circt::hw::ArrayType>((*oldOrErr).getType());
+          rhs = coerceValue(rhs, arrTy.getElementType(), loc);
+          auto newVal = circt::hw::ArrayInjectOp::create(builder,
               loc, *oldOrErr, *idxOrErr, rhs);
           return convertAssign(*le.lexpr, newVal, loc);
         } else if constexpr (std::is_same_v<T, LESetCollectionFields>) {
@@ -279,7 +303,13 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
           Value current = old;
           if (le.fields.size() == 1) {
             // Single field: inject directly.
-            if (isa<circt::hw::StructType>(current.getType())) {
+            if (auto structTy =
+                    dyn_cast<circt::hw::StructType>(current.getType())) {
+              auto fieldIdx = structTy.getFieldIndex(le.fields[0]);
+              if (fieldIdx) {
+                auto fieldTy = structTy.getElements()[*fieldIdx].type;
+                rhs = coerceValue(rhs, fieldTy, loc);
+              }
               current = circt::hw::StructInjectOp::create(builder,
                   loc, current, le.fields[0], rhs);
             }
@@ -305,6 +335,12 @@ LogicalResult IRGen::convertAssign(const LExpr &lexpr, Value rhs,
                   fieldWidths.push_back(1);
                 }
               }
+              // Coerce rhs to static iN if it's !ap.bits.
+              unsigned totalWidth = 0;
+              for (unsigned w : fieldWidths)
+                totalWidth += w;
+              if (isa<ap::BitsType>(rhs.getType()) && totalWidth > 0)
+                rhs = coerceValue(rhs, builder.getIntegerType(totalWidth), loc);
               // Extract from rhs (LSB-first extraction).
               for (unsigned i = le.fields.size(); i-- > 0;) {
                 unsigned w = fieldWidths[i];
@@ -426,6 +462,67 @@ llvm::Expected<Value> IRGen::convertLExprToValue(const LExpr &lexpr,
           }
           return llvm::make_error<llvm::StringError>(
               "unsupported l-expression slice read",
+              llvm::inconvertibleErrorCode());
+        } else if constexpr (std::is_same_v<T, LESetCollectionFields>) {
+          auto gIt = globalTypes.find(le.name);
+          if (gIt == globalTypes.end())
+            return llvm::make_error<llvm::StringError>(
+                "unknown collection '" + le.name + "'",
+                llvm::inconvertibleErrorCode());
+          Value val = var::GlobalReadOp::create(builder, loc, gIt->second,
+                                                builder.getStringAttr(le.name));
+          if (le.fields.size() == 1) {
+            return circt::hw::StructExtractOp::create(builder, loc, val,
+                                                      le.fields[0])
+                .getResult();
+          }
+          // Multiple fields: extract and concat.
+          if (auto structTy = dyn_cast<circt::hw::StructType>(val.getType())) {
+            SmallVector<Value> parts;
+            for (const auto &field : le.fields)
+              parts.push_back(
+                  circt::hw::StructExtractOp::create(builder, loc, val, field));
+            bool hasAPBits = false;
+            for (auto &p : parts)
+              if (isa<ap::BitsType>(p.getType())) { hasAPBits = true; break; }
+            if (hasAPBits) {
+              for (auto &p : parts)
+                p = toAPBits(builder, loc, p);
+              return ap::BitsConcatOp::create(builder, loc,
+                  ap::BitsType::get(builder.getContext()), parts).getResult();
+            }
+            return circt::comb::ConcatOp::create(builder, loc, parts)
+                .getResult();
+          }
+          return llvm::make_error<llvm::StringError>(
+              "unsupported collection field read",
+              llvm::inconvertibleErrorCode());
+        } else if constexpr (std::is_same_v<T, LESetFields>) {
+          // Read the base value, then extract the named fields.
+          auto baseOrErr = convertLExprToValue(*le.lexpr, loc);
+          if (!baseOrErr)
+            return baseOrErr.takeError();
+          auto base = *baseOrErr;
+          if (auto intTy = dyn_cast<IntegerType>(base.getType())) {
+            // Bitfield read: extract bits for each field.
+            if (!le.slices.empty()) {
+              SmallVector<Value> parts;
+              for (unsigned i = 0; i < le.fields.size(); ++i) {
+                if (i < le.slices.size()) {
+                  int lo = le.slices[i].first;
+                  int w = le.slices[i].second - le.slices[i].first + 1;
+                  parts.push_back(circt::comb::ExtractOp::create(builder, loc,
+                      builder.getIntegerType(w), base, lo));
+                }
+              }
+              if (parts.size() == 1)
+                return parts[0];
+              return circt::comb::ConcatOp::create(builder, loc, parts)
+                  .getResult();
+            }
+          }
+          return llvm::make_error<llvm::StringError>(
+              "unsupported set_fields read",
               llvm::inconvertibleErrorCode());
         } else {
           return llvm::make_error<llvm::StringError>(

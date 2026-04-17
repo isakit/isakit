@@ -1,6 +1,7 @@
 add_llvm_library(SLKitAPTransforms
   ExpandConstraints.cpp
   Lower.cpp
+  LowerConstraints.cpp
   Monomorphize.cpp
   PropagateConstraints.cpp
 

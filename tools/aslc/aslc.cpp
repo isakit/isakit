@@ -5,9 +5,11 @@
 #include "slkit/IRGen/IRGen.h"
 #include "slkit/Conversion/ConversionPasses.h"
 #include "slkit/Dialect/AP/Passes.h"
+#include "slkit/Dialect/AP/APTypes.h"
 #include "slkit/Dialect/Var/Passes.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/Verifier.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
 #include "mlir/Transforms/Passes.h"
@@ -55,6 +57,8 @@ static cl::opt<bool> emitLLVM("emit-llvm",
 static cl::opt<bool> optimize("O",
                                cl::desc("Enable optimizations"),
                                cl::init(false));
+static cl::opt<std::string> outputFile("o", cl::desc("Output file (default: stdout)"),
+                                       cl::value_desc("file"));
 
 static cl::list<std::string>
     inputFiles(cl::Positional, cl::desc("<input ASL files>"), cl::OneOrMore);
@@ -76,9 +80,54 @@ static cl::list<std::string>
                 cl::desc("Functions to treat as external (declaration only, public)"),
                 cl::value_desc("name"), cl::CommaSeparated);
 
+static cl::opt<bool> warnUnconstrained(
+    "warn-unconstrained",
+    cl::desc("Warn about unconstrained !ap.int/!ap.bits values after "
+             "constraint lowering"),
+    cl::init(false));
+
 static cl::opt<bool> verbose("v", cl::desc("Display subcommands"),
                              cl::init(false));
 static cl::alias verboseAlias("verbose", cl::aliasopt(verbose));
+
+// Walk the module and print a warning for every SSA value with an
+// unconstrained !ap.int or !ap.bits type.
+static void warnUnconstrainedValues(mlir::ModuleOp module) {
+  auto warn = [](mlir::Location loc, StringRef kind) {
+    errs() << "warning: unconstrained " << kind;
+    if (auto fileLoc = mlir::dyn_cast<mlir::FileLineColLoc>(loc))
+      errs() << " at " << fileLoc.getFilename() << ":"
+             << fileLoc.getLine() << ":" << fileLoc.getColumn();
+    errs() << "\n";
+  };
+
+  module.walk([&](mlir::Operation *op) {
+    for (mlir::Value result : op->getResults()) {
+      mlir::Type ty = result.getType();
+      if (auto intTy = mlir::dyn_cast<slkit::ap::IntType>(ty)) {
+        if (!intTy.isConstrained())
+          warn(op->getLoc(), "!ap.int");
+      } else if (auto bitsTy = mlir::dyn_cast<slkit::ap::BitsType>(ty)) {
+        if (!bitsTy.isConstrained())
+          warn(op->getLoc(), "!ap.bits");
+      }
+    }
+    for (mlir::Region &region : op->getRegions()) {
+      for (mlir::Block &block : region) {
+        for (mlir::BlockArgument arg : block.getArguments()) {
+          mlir::Type ty = arg.getType();
+          if (auto intTy = mlir::dyn_cast<slkit::ap::IntType>(ty)) {
+            if (!intTy.isConstrained())
+              warn(op->getLoc(), "!ap.int block argument");
+          } else if (auto bitsTy = mlir::dyn_cast<slkit::ap::BitsType>(ty)) {
+            if (!bitsTy.isConstrained())
+              warn(op->getLoc(), "!ap.bits block argument");
+          }
+        }
+      }
+    }
+  });
+}
 
 // High-level optimization and lowering of SLKit dialects. Shared between
 // --emit-mlir -O and --emit-llvm pipelines.
@@ -105,6 +154,9 @@ static void buildHighLevelPipeline(mlir::PassManager &pm, bool opt) {
   pm.addNestedPass<mlir::func::FuncOp>(slkit::ap::createAPExpandConstraints());
   // Specialize functions for constant constraints at call sites.
   pm.addPass(slkit::ap::createAPMonomorphize());
+  pm.addPass(mlir::createSymbolDCEPass());
+  // Lower ap.constrain / ap.bits.constrain ops to constrained type parameters.
+  pm.addPass(slkit::ap::createAPLowerConstraints());
   // TODO: APPropagateConstraints -- propagate integer range and bitvector width constraints.
   // TODO: APLower -- lower constrained !ap.int and !ap.bits to iN + arith/comb ops.
 
@@ -265,13 +317,27 @@ int main(int argc, char **argv) {
 
   auto &ast = *astOrErr;
 
+  // Set up output stream.
+  std::unique_ptr<raw_fd_ostream> outputFileStream;
+  if (!outputFile.empty()) {
+    std::error_code ec;
+    outputFileStream =
+        std::make_unique<raw_fd_ostream>(outputFile, ec, sys::fs::OF_None);
+    if (ec) {
+      errs() << "error: could not open output file '" << outputFile
+             << "': " << ec.message() << "\n";
+      return 1;
+    }
+  }
+  raw_ostream &os = outputFileStream ? *outputFileStream : outs();
+
   if (dumpAST) {
-    slkit::ast::dump(ast, outs());
+    slkit::ast::dump(ast, os);
     return 0;
   }
 
   if (emitASL) {
-    slkit::ast::print(ast, outs());
+    slkit::ast::print(ast, os);
     return 0;
   }
 
@@ -306,6 +372,10 @@ int main(int argc, char **argv) {
              << toString(moduleOrErr.takeError()) << "\n";
       return 1;
     }
+
+    // Verify the module produced by IRGen (warn but don't abort).
+    if (mlir::failed(mlir::verify(moduleOrErr->get())))
+      errs() << "warning: IRGen produced invalid IR\n";
 
     // Mark symbol visibility based on --public flag.
     if (!publicSymbols.empty()) {
@@ -354,6 +424,8 @@ int main(int argc, char **argv) {
         errs() << "error: optimization pipeline failed\n";
         return 1;
       }
+      if (warnUnconstrained)
+        warnUnconstrainedValues(**moduleOrErr);
     }
 
     if (emitLLVM) {
@@ -368,6 +440,8 @@ int main(int argc, char **argv) {
         errs() << "error: lowering to LLVM failed\n";
         return 1;
       }
+      if (warnUnconstrained)
+        warnUnconstrainedValues(**moduleOrErr);
 
       llvm::LLVMContext llvmCtx;
       auto llvmModule = mlir::translateModuleToLLVMIR(**moduleOrErr, llvmCtx);
@@ -376,17 +450,17 @@ int main(int argc, char **argv) {
         return 1;
       }
 
-      llvmModule->print(outs(), nullptr);
+      llvmModule->print(os, nullptr);
     } else {
-      (*moduleOrErr)->print(outs());
-      outs() << "\n";
+      (*moduleOrErr)->print(os);
+      os << "\n";
     }
 
     return 0;
   }
 
   // Default: print summary.
-  outs() << "loaded " << ast.size() << " declarations\n";
+  os << "loaded " << ast.size() << " declarations\n";
   size_t funcs = 0, globals = 0, types = 0, pragmas = 0;
   for (const auto &decl : ast) {
     if (std::holds_alternative<slkit::ast::Func>(decl.desc))
@@ -398,9 +472,9 @@ int main(int argc, char **argv) {
     else if (std::holds_alternative<slkit::ast::Pragma>(decl.desc))
       pragmas++;
   }
-  outs() << "  functions: " << funcs << "\n";
-  outs() << "  globals:   " << globals << "\n";
-  outs() << "  types:     " << types << "\n";
-  outs() << "  pragmas:   " << pragmas << "\n";
+  os << "  functions: " << funcs << "\n";
+  os << "  globals:   " << globals << "\n";
+  os << "  types:     " << types << "\n";
+  os << "  pragmas:   " << pragmas << "\n";
   return 0;
 }

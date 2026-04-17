@@ -15,32 +15,41 @@ types.
 
 ### `!ap.int` -- Arbitrary-precision integer
 
-Represents a mathematical integer (Z). Constraints on the value set are
-expressed as `ap.constrain` operations, not as type parameters.
+Represents a mathematical integer (Z). An optional constraint parameter
+restricts the value set to a discrete set of values or an inclusive range:
 
 ```mlir
-!ap.int
+!ap.int               // unconstrained (full Z)
+!ap.int<1, 2, 3>      // constrained to the set {1, 2, 3}
+!ap.int<[0, 255]>     // constrained to the range [0, 255]
 ```
+
+Unconstrained `!ap.int` is a structural subtype of all constrained variants:
+a value of type `!ap.int<[0, 10]>` can be passed directly where `!ap.int` is
+expected, and ops accept mixed constrained/unconstrained operands.
+
+Constraints flow through the pipeline: IRGen emits unconstrained types with
+`ap.constrain` ops; LowerConstraints converts those ops into constrained types;
+PropagateConstraints infers constraints through dataflow; APLower converts
+constrained types to fixed-width `iN`.
 
 ### `!ap.bits` -- Arbitrary-width bitvector
 
-Represents an unsigned bitvector whose width may or may not be statically
-known. This is the dynamic-width counterpart to MLIR's builtin `iN`: where
-`iN` encodes width in the type system, `!ap.bits` tracks width via constraints.
+Represents an unsigned bitvector. An optional width parameter specifies the
+bit width:
 
 ```mlir
-!ap.bits    // unconstrained width (truly dynamic)
-```
-
-Width information is attached via `ap.bits.constrain`:
-
-```mlir
-%x_w = ap.bits.constrain %x, %c32 : !ap.bits   // width is 32 bits
+!ap.bits           // unconstrained width
+!ap.bits<32>       // 32-bit bitvector
 ```
 
 When the width is statically known, prefer MLIR's builtin `iN` with `comb` ops
 instead. Conversion between static and dynamic representations is explicit (see
 Conversions).
+
+Width information originates from `ap.bits.constrain` ops emitted by IRGen.
+The LowerConstraints pass converts these ops into constrained `!ap.bits<N>`
+types.
 
 ### `!ap.real` -- Arbitrary-precision real
 
@@ -223,8 +232,19 @@ Same predicates as `ap.cmpi`.
 %bv = ap.bits.constrain %raw, %c32 : !ap.bits  // assert width is 32
 ```
 
+These ops are emitted by IRGen with unconstrained types. The LowerConstraints
+pass reads the constant constraint operands and converts them into constrained
+type parameters, erasing the ops:
+
+```mlir
+// Before LowerConstraints:
+%x = ap.constrain %v, {%c32, %c64} : !ap.int     // explicit constraint op
+// After LowerConstraints:
+// %v now has type !ap.int<32, 64>, constraint op erased
+```
+
 `ap.bits.constrain` takes the width as an `index` SSA value. When the width is
-a constant, downstream passes can resolve the bitvector to `iN`.
+a constant, LowerConstraints converts the result to `!ap.bits<N>`.
 
 ### Arbitrary Values
 
@@ -246,31 +266,37 @@ with the appropriate width.
 
 ## Constraint Propagation
 
-A dedicated analysis pass propagates constraints through arithmetic:
+The PropagateConstraints pass infers constrained types through dataflow,
+operating on the type parameters set by LowerConstraints.
 
 **Integer range propagation**:
 ```
-addi(!ap.int<0 to 10>, !ap.int<0 to 20>)   -> !ap.int<0 to 30>
-muli(!ap.int<-5 to 5>, !ap.int<0 to 10>)   -> !ap.int<-50 to 50>
+ap.addi(%a : !ap.int<[0, 10]>, %b : !ap.int<[0, 20]>) -> !ap.int<[0, 30]>
+ap.muli(%a : !ap.int<[-5, 5]>, %b : !ap.int<[0, 10]>) -> !ap.int<[-50, 50]>
 ```
 
 **Bitvector width propagation**:
 ```
-ap.bits.add(constrain(a, 32), constrain(b, 32)) -> constrain(result, 32)
-ap.bits.concat(constrain(a, 11), constrain(b, 21)) -> constrain(result, 32)
-ap.bits.extract(constrain(a, 32), 0, 8) -> constrain(result, 8)
+ap.bits.add(%a : !ap.bits<32>, %b : !ap.bits<32>)    -> !ap.bits<32>
+ap.bits.concat(%a : !ap.bits<11>, %b : !ap.bits<21>) -> !ap.bits<32>
+ap.bits.extract(%a : !ap.bits<32>, 0, 8)             -> !ap.bits<8>
 ```
+
+If any operand is unconstrained, the result is unconstrained.
 
 ## Lowering Strategy
 
-1. **Constraint propagation** -- propagate integer ranges and bitvector widths.
-2. **Inter-procedural monomorphization** -- specialize functions based on
-   constant constraints at call sites.
-3. **APToComb** -- width-constrained `!ap.bits` with constant widths are lowered
-   to `iN` + `comb` ops.
-4. **APToArith** -- range-constrained `!ap.int` are lowered to the narrowest
-   `iN` + `arith` ops.
-5. **Inlining** -- inline the now-static specialized functions.
+1. **Monomorphization** -- specialize functions based on constant `!ap.int`
+   arguments at call sites, creating per-width clones.
+2. **LowerConstraints** -- read `ap.constrain` and `ap.bits.constrain` ops,
+   convert to constrained type parameters (`!ap.int<...>`, `!ap.bits<N>`),
+   erase the constraint ops.
+3. **ExpandConstraints** -- for `!ap.int` types with small value sets or
+   ranges, expand into `scf.if` chains with one branch per value.
+4. **PropagateConstraints** -- infer constrained types through dataflow using
+   interval arithmetic (integers) and width rules (bitvectors).
+5. **APLower** -- convert constrained `!ap.bits<N>` to `iN` + `comb` ops,
+   constrained `!ap.int<...>` to the narrowest `iN` + `arith` ops.
 6. **Fallback** -- unconstrained integers lower to a runtime bignum library;
    unconstrained bitvectors lower to a runtime dynamic bitvector library;
    reals lower to a rational arithmetic library.
@@ -278,6 +304,7 @@ ap.bits.extract(constrain(a, 32), 0, 8) -> constrain(result, 8)
 ## Example
 
 ```mlir
+// After IRGen (unconstrained types, explicit constraint ops):
 func.func @add_bits(%a: !ap.bits, %b: !ap.bits, %w: !ap.int) -> !ap.bits {
   %idx = ap.to_index %w : !ap.int -> index
   %a_w = ap.bits.constrain %a, %idx : !ap.bits
@@ -286,7 +313,13 @@ func.func @add_bits(%a: !ap.bits, %b: !ap.bits, %w: !ap.int) -> !ap.bits {
   return %sum : !ap.bits
 }
 
-// After constraint propagation + monomorphization with w=32:
+// After Monomorphize (w=32) + LowerConstraints + PropagateConstraints:
+func.func @add_bits$w32(%a: !ap.bits<32>, %b: !ap.bits<32>) -> !ap.bits<32> {
+  %sum = ap.bits.add %a, %b : !ap.bits<32>
+  return %sum : !ap.bits<32>
+}
+
+// After APLower:
 func.func @add_bits$w32(%a: i32, %b: i32) -> i32 {
   %sum = comb.add %a, %b : i32
   return %sum : i32

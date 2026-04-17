@@ -52,11 +52,11 @@ def AP_RConstantOp : APOp<"rconstant", [ConstantLike, Pure]> {
 // Integer binary arithmetic
 
 class AP_IntBinaryOp<string mnemonic, list<Trait> traits = []>
-    : APOp<mnemonic, traits # [Pure, SameOperandsAndResultType]> {
+    : APOp<mnemonic, traits # [Pure]> {
   let arguments = (ins APIntLike:$lhs, APIntLike:$rhs);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
-    "$lhs `,` $rhs attr-dict `:` type($result)";
+    "$lhs `,` $rhs attr-dict `:` functional-type(operands, results)";
   let hasFolder = 1;
 }
 
@@ -103,11 +103,11 @@ def AP_MaxIOp      : AP_IntBinaryOp<"maxi"> {
 // Integer unary ops
 
 class AP_IntUnaryOp<string mnemonic, list<Trait> traits = []>
-    : APOp<mnemonic, traits # [Pure, SameOperandsAndResultType]> {
+    : APOp<mnemonic, traits # [Pure]> {
   let arguments = (ins APIntLike:$input);
   let results = (outs APIntLike:$result);
   let assemblyFormat =
-    "$input attr-dict `:` type($result)";
+    "$input attr-dict `:` functional-type(operands, results)";
   let hasFolder = 1;
 }
 
@@ -120,7 +120,7 @@ def AP_AbsIOp : AP_IntUnaryOp<"absi"> {
 
 // Integer comparison
 
-def AP_CmpIOp : APOp<"cmpi", [Pure, SameTypeOperands]> {
+def AP_CmpIOp : APOp<"cmpi", [Pure]> {
   let summary = "Integer comparison";
   let description = [{
     Compares two arbitrary-precision integers using the given predicate.
@@ -128,14 +128,14 @@ def AP_CmpIOp : APOp<"cmpi", [Pure, SameTypeOperands]> {
 
     Example:
     ```mlir
-    %r = ap.cmpi lt, %a, %b : !ap.int
+    %r = ap.cmpi lt, %a, %b : (!ap.int, !ap.int)
     ```
   }];
 
   let arguments = (ins PredicateAttr:$predicate, APIntLike:$lhs, APIntLike:$rhs);
   let results = (outs I1:$result);
   let assemblyFormat =
-    "$predicate `,` $lhs `,` $rhs attr-dict `:` type($lhs)";
+    "$predicate `,` $lhs `,` $rhs attr-dict `:` `(` type($lhs) `,` type($rhs) `)`";
   let hasFolder = 1;
 }
 

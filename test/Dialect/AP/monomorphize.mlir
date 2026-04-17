@@ -88,12 +88,12 @@ func.func @call_twice_different(%a: !ap.bits, %b: !ap.bits) -> (!ap.bits, !ap.bi
 // Recursive function: clone calls itself, no infinite specialization.
 func.func @recursive(%w: !ap.int, %x: !ap.bits, %n: !ap.int) -> !ap.bits {
   %c0 = ap.constant 0 : !ap.int
-  %done = ap.cmpi eq, %n, %c0 : !ap.int
+  %done = ap.cmpi eq, %n, %c0 : (!ap.int, !ap.int)
   %r = scf.if %done -> !ap.bits {
     scf.yield %x : !ap.bits
   } else {
     %c1 = ap.constant 1 : !ap.int
-    %n1 = ap.subi %n, %c1 : !ap.int
+    %n1 = ap.subi %n, %c1 : (!ap.int, !ap.int) -> !ap.int
     %idx = ap.to_index %w : !ap.int -> index
     %z = ap.bits.zeros %idx : !ap.bits
     %y = ap.bits.add %x, %z : !ap.bits
@@ -113,7 +113,7 @@ func.func @call_recursive(%x: !ap.bits, %n: !ap.int) -> !ap.bits {
 
 // All args constant: produces a zero-parameter clone.
 func.func @all_const(%a: !ap.int, %b: !ap.int) -> !ap.int {
-  %r = ap.addi %a, %b : !ap.int
+  %r = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   return %r : !ap.int
 }
 
@@ -138,7 +138,7 @@ func.func @leaf(%w: !ap.int, %x: !ap.bits) -> !ap.bits {
 
 func.func @intermediate(%w: !ap.int, %x: !ap.bits) -> !ap.bits {
   %c2 = ap.constant 2 : !ap.int
-  %half = ap.divi %w, %c2 : !ap.int
+  %half = ap.divi %w, %c2 : (!ap.int, !ap.int) -> !ap.int
   %r = func.call @leaf(%half, %x) : (!ap.int, !ap.bits) -> !ap.bits
   return %r : !ap.bits
 }

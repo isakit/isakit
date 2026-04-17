@@ -5,7 +5,7 @@ func.func @fold_addi() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant 20 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 30 : !ap.int
-  %c = ap.addi %a, %b : !ap.int
+  %c = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -15,7 +15,7 @@ func.func @fold_addi_negative() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant -3 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 7 : !ap.int
-  %c = ap.addi %a, %b : !ap.int
+  %c = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -25,7 +25,7 @@ func.func @fold_subi() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant 20 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -10 : !ap.int
-  %c = ap.subi %a, %b : !ap.int
+  %c = ap.subi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -35,7 +35,7 @@ func.func @fold_muli() -> !ap.int {
   %a = ap.constant 999999999 : !ap.int
   %b = ap.constant 999999999 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 999999998000000001 : !ap.int
-  %c = ap.muli %a, %b : !ap.int
+  %c = ap.muli %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -45,7 +45,7 @@ func.func @fold_divi() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant 2 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -3 : !ap.int
-  %c = ap.divi %a, %b : !ap.int
+  %c = ap.divi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -55,7 +55,7 @@ func.func @fold_floordivi() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant 2 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -4 : !ap.int
-  %c = ap.floordivi %a, %b : !ap.int
+  %c = ap.floordivi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -65,7 +65,7 @@ func.func @fold_ceildivi() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant 2 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -3 : !ap.int
-  %c = ap.ceildivi %a, %b : !ap.int
+  %c = ap.ceildivi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -75,7 +75,7 @@ func.func @fold_remi() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant 3 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -1 : !ap.int
-  %c = ap.remi %a, %b : !ap.int
+  %c = ap.remi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -85,7 +85,7 @@ func.func @fold_modi() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant 3 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 2 : !ap.int
-  %c = ap.modi %a, %b : !ap.int
+  %c = ap.modi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -96,7 +96,7 @@ func.func @fold_remi_neg_divisor() -> !ap.int {
   %a = ap.constant 7 : !ap.int
   %b = ap.constant -3 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 1 : !ap.int
-  %c = ap.remi %a, %b : !ap.int
+  %c = ap.remi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -107,7 +107,7 @@ func.func @fold_modi_neg_divisor() -> !ap.int {
   %a = ap.constant 7 : !ap.int
   %b = ap.constant -3 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -2 : !ap.int
-  %c = ap.modi %a, %b : !ap.int
+  %c = ap.modi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -117,7 +117,7 @@ func.func @fold_powi() -> !ap.int {
   %a = ap.constant 2 : !ap.int
   %b = ap.constant 10 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 1024 : !ap.int
-  %c = ap.powi %a, %b : !ap.int
+  %c = ap.powi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -127,7 +127,7 @@ func.func @fold_shli() -> !ap.int {
   %a = ap.constant 1 : !ap.int
   %b = ap.constant 32 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 4294967296 : !ap.int
-  %c = ap.shli %a, %b : !ap.int
+  %c = ap.shli %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -137,7 +137,7 @@ func.func @fold_shri() -> !ap.int {
   %a = ap.constant -100 : !ap.int
   %b = ap.constant 3 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -13 : !ap.int
-  %c = ap.shri %a, %b : !ap.int
+  %c = ap.shri %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -147,7 +147,7 @@ func.func @fold_mini() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant -5 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -5 : !ap.int
-  %c = ap.mini %a, %b : !ap.int
+  %c = ap.mini %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -157,7 +157,7 @@ func.func @fold_maxi() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant -5 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 10 : !ap.int
-  %c = ap.maxi %a, %b : !ap.int
+  %c = ap.maxi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -166,7 +166,7 @@ func.func @fold_maxi() -> !ap.int {
 func.func @fold_negi() -> !ap.int {
   %a = ap.constant 42 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -42 : !ap.int
-  %b = ap.negi %a : !ap.int
+  %b = ap.negi %a : (!ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %b : !ap.int
 }
@@ -175,7 +175,7 @@ func.func @fold_negi() -> !ap.int {
 func.func @fold_absi() -> !ap.int {
   %a = ap.constant -42 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 42 : !ap.int
-  %b = ap.absi %a : !ap.int
+  %b = ap.absi %a : (!ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %b : !ap.int
 }
@@ -185,7 +185,7 @@ func.func @fold_absi() -> !ap.int {
 func.func @fold_absi_positive() -> !ap.int {
   %a = ap.constant 42 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 42 : !ap.int
-  %b = ap.absi %a : !ap.int
+  %b = ap.absi %a : (!ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %b : !ap.int
 }
@@ -195,9 +195,9 @@ func.func @fold_absi_positive() -> !ap.int {
 func.func @fold_chain() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant 3 : !ap.int
-  %c = ap.addi %a, %b : !ap.int
+  %c = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: %[[C:.+]] = ap.constant 39 : !ap.int
-  %d = ap.muli %c, %b : !ap.int
+  %d = ap.muli %c, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %d : !ap.int
 }
@@ -207,7 +207,7 @@ func.func @fold_powi_zero_exp() -> !ap.int {
   %a = ap.constant 42 : !ap.int
   %b = ap.constant 0 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 1 : !ap.int
-  %c = ap.powi %a, %b : !ap.int
+  %c = ap.powi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -218,7 +218,7 @@ func.func @fold_floordivi_exact() -> !ap.int {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant 5 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 2 : !ap.int
-  %c = ap.floordivi %a, %b : !ap.int
+  %c = ap.floordivi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -228,7 +228,7 @@ func.func @fold_cmpi_lt() -> i1 {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant 20 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant true
-  %c = ap.cmpi lt, %a, %b : !ap.int
+  %c = ap.cmpi lt, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -238,7 +238,7 @@ func.func @fold_cmpi_eq() -> i1 {
   %a = ap.constant 42 : !ap.int
   %b = ap.constant 42 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant true
-  %c = ap.cmpi eq, %a, %b : !ap.int
+  %c = ap.cmpi eq, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -248,7 +248,7 @@ func.func @fold_cmpi_false() -> i1 {
   %a = ap.constant 20 : !ap.int
   %b = ap.constant 10 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant false
-  %c = ap.cmpi lt, %a, %b : !ap.int
+  %c = ap.cmpi lt, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -258,7 +258,7 @@ func.func @fold_cmpi_ne() -> i1 {
   %a = ap.constant 5 : !ap.int
   %b = ap.constant 10 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant true
-  %c = ap.cmpi ne, %a, %b : !ap.int
+  %c = ap.cmpi ne, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -268,7 +268,7 @@ func.func @fold_cmpi_le() -> i1 {
   %a = ap.constant 5 : !ap.int
   %b = ap.constant 5 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant true
-  %c = ap.cmpi le, %a, %b : !ap.int
+  %c = ap.cmpi le, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -278,7 +278,7 @@ func.func @fold_cmpi_gt_false() -> i1 {
   %a = ap.constant 5 : !ap.int
   %b = ap.constant 10 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant false
-  %c = ap.cmpi gt, %a, %b : !ap.int
+  %c = ap.cmpi gt, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -288,7 +288,7 @@ func.func @fold_cmpi_ge() -> i1 {
   %a = ap.constant 10 : !ap.int
   %b = ap.constant 5 : !ap.int
   // CHECK: %[[C:.+]] = arith.constant true
-  %c = ap.cmpi ge, %a, %b : !ap.int
+  %c = ap.cmpi ge, %a, %b : (!ap.int, !ap.int)
   // CHECK: return %[[C]]
   return %c : i1
 }
@@ -559,7 +559,7 @@ func.func @fold_addi_zeros() -> !ap.int {
   %a = ap.constant 0 : !ap.int
   %b = ap.constant 0 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 0 : !ap.int
-  %c = ap.addi %a, %b : !ap.int
+  %c = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -569,7 +569,7 @@ func.func @fold_muli_by_zero() -> !ap.int {
   %a = ap.constant 999 : !ap.int
   %b = ap.constant 0 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 0 : !ap.int
-  %c = ap.muli %a, %b : !ap.int
+  %c = ap.muli %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -578,7 +578,7 @@ func.func @fold_muli_by_zero() -> !ap.int {
 func.func @fold_negi_zero() -> !ap.int {
   %a = ap.constant 0 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 0 : !ap.int
-  %b = ap.negi %a : !ap.int
+  %b = ap.negi %a : (!ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %b : !ap.int
 }
@@ -588,7 +588,7 @@ func.func @fold_powi_one_exp() -> !ap.int {
   %a = ap.constant 42 : !ap.int
   %b = ap.constant 1 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 42 : !ap.int
-  %c = ap.powi %a, %b : !ap.int
+  %c = ap.powi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -599,7 +599,7 @@ func.func @fold_shri_all_bits() -> !ap.int {
   %a = ap.constant 255 : !ap.int
   %b = ap.constant 100 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 0 : !ap.int
-  %c = ap.shri %a, %b : !ap.int
+  %c = ap.shri %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -610,7 +610,7 @@ func.func @fold_shri_all_bits_neg() -> !ap.int {
   %a = ap.constant -42 : !ap.int
   %b = ap.constant 100 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant -1 : !ap.int
-  %c = ap.shri %a, %b : !ap.int
+  %c = ap.shri %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -621,7 +621,7 @@ func.func @fold_floordivi_neg_both() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant -2 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 3 : !ap.int
-  %c = ap.floordivi %a, %b : !ap.int
+  %c = ap.floordivi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -632,7 +632,7 @@ func.func @fold_ceildivi_neg_both() -> !ap.int {
   %a = ap.constant -7 : !ap.int
   %b = ap.constant -2 : !ap.int
   // CHECK: %[[C:.+]] = ap.constant 4 : !ap.int
-  %c = ap.ceildivi %a, %b : !ap.int
+  %c = ap.ceildivi %a, %b : (!ap.int, !ap.int) -> !ap.int
   // CHECK: return %[[C]]
   return %c : !ap.int
 }
@@ -759,7 +759,7 @@ func.func @fold_real_to_int_nearest_no_tie() -> !ap.int {
 func.func @no_fold_divi_by_zero(%a: !ap.int) -> !ap.int {
   %zero = ap.constant 0 : !ap.int
   // CHECK: ap.divi
-  %c = ap.divi %a, %zero : !ap.int
+  %c = ap.divi %a, %zero : (!ap.int, !ap.int) -> !ap.int
   return %c : !ap.int
 }
 
@@ -774,7 +774,7 @@ func.func @no_fold_divr_by_zero(%a: !ap.real) -> !ap.real {
 // CHECK-LABEL: func.func @no_fold_non_constant
 func.func @no_fold_non_constant(%a: !ap.int, %b: !ap.int) -> !ap.int {
   // CHECK: ap.addi
-  %c = ap.addi %a, %b : !ap.int
+  %c = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   return %c : !ap.int
 }
 

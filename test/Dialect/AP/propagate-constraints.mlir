@@ -11,7 +11,7 @@ func.func @addi(%a: !ap.int, %b: !ap.int) -> !ap.int {
   %c255 = ap.constant 255 : !ap.int
   %ac = ap.constrain %a, [%c0, %c255] : !ap.int
   %bc = ap.constrain %b, [%c0, %c255] : !ap.int
-  %sum = ap.addi %ac, %bc : !ap.int
+  %sum = ap.addi %ac, %bc : (!ap.int, !ap.int) -> !ap.int
   return %sum : !ap.int
 }
 
@@ -26,7 +26,7 @@ func.func @subi(%a: !ap.int, %b: !ap.int) -> !ap.int {
   %c5 = ap.constant 5 : !ap.int
   %ac = ap.constrain %a, [%c0, %c10] : !ap.int
   %bc = ap.constrain %b, [%c0, %c5] : !ap.int
-  %diff = ap.subi %ac, %bc : !ap.int
+  %diff = ap.subi %ac, %bc : (!ap.int, !ap.int) -> !ap.int
   return %diff : !ap.int
 }
 
@@ -40,7 +40,7 @@ func.func @negi(%a: !ap.int) -> !ap.int {
   %c0 = ap.constant 0 : !ap.int
   %c255 = ap.constant 255 : !ap.int
   %ac = ap.constrain %a, [%c0, %c255] : !ap.int
-  %neg = ap.negi %ac : !ap.int
+  %neg = ap.negi %ac : (!ap.int) -> !ap.int
   return %neg : !ap.int
 }
 
@@ -53,7 +53,7 @@ func.func @absi(%a: !ap.int) -> !ap.int {
   %cn10 = ap.constant -10 : !ap.int
   %c5 = ap.constant 5 : !ap.int
   %ac = ap.constrain %a, [%cn10, %c5] : !ap.int
-  %abs = ap.absi %ac : !ap.int
+  %abs = ap.absi %ac : (!ap.int) -> !ap.int
   return %abs : !ap.int
 }
 
@@ -88,8 +88,8 @@ func.func @chain(%a: !ap.int, %b: !ap.int) -> !ap.int {
   %c10 = ap.constant 10 : !ap.int
   %ac = ap.constrain %a, [%c0, %c10] : !ap.int
   %bc = ap.constrain %b, [%c0, %c10] : !ap.int
-  %sum = ap.addi %ac, %bc : !ap.int
-  %neg = ap.negi %sum : !ap.int
+  %sum = ap.addi %ac, %bc : (!ap.int, !ap.int) -> !ap.int
+  %neg = ap.negi %sum : (!ap.int) -> !ap.int
   return %neg : !ap.int
 }
 
@@ -106,7 +106,7 @@ func.func @mini(%a: !ap.int, %b: !ap.int) -> !ap.int {
   %c20 = ap.constant 20 : !ap.int
   %ac = ap.constrain %a, [%c0, %c10] : !ap.int
   %bc = ap.constrain %b, [%c5, %c20] : !ap.int
-  %m = ap.mini %ac, %bc : !ap.int
+  %m = ap.mini %ac, %bc : (!ap.int, !ap.int) -> !ap.int
   return %m : !ap.int
 }
 
@@ -115,7 +115,7 @@ func.func @mini(%a: !ap.int, %b: !ap.int) -> !ap.int {
 // CHECK: ap.addi
 // CHECK-NOT: ap.constrain
 func.func @unconstrained(%a: !ap.int, %b: !ap.int) -> !ap.int {
-  %sum = ap.addi %a, %b : !ap.int
+  %sum = ap.addi %a, %b : (!ap.int, !ap.int) -> !ap.int
   return %sum : !ap.int
 }
 
@@ -127,7 +127,7 @@ func.func @partial(%a: !ap.int, %b: !ap.int) -> !ap.int {
   %c0 = ap.constant 0 : !ap.int
   %c10 = ap.constant 10 : !ap.int
   %ac = ap.constrain %a, [%c0, %c10] : !ap.int
-  %sum = ap.addi %ac, %b : !ap.int
+  %sum = ap.addi %ac, %b : (!ap.int, !ap.int) -> !ap.int
   return %sum : !ap.int
 }
 
@@ -140,7 +140,7 @@ func.func @modi(%a: !ap.int, %b: !ap.int) -> !ap.int {
   %c1 = ap.constant 1 : !ap.int
   %c10 = ap.constant 10 : !ap.int
   %bc = ap.constrain %b, [%c1, %c10] : !ap.int
-  %m = ap.modi %a, %bc : !ap.int
+  %m = ap.modi %a, %bc : (!ap.int, !ap.int) -> !ap.int
   return %m : !ap.int
 }
 

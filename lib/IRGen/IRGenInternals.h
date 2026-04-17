@@ -69,6 +69,9 @@ private:
   // The current function's return type (for return statements).
   mlir::FunctionType currentFuncType;
 
+  // The current function's ASL return type (for emitting return constraints).
+  const ast::Ty *currentReturnASTType = nullptr;
+
   mlir::Location loc(const ast::Position &start, const ast::Position &end);
 
   // Try to evaluate a width expression as a compile-time constant.
@@ -180,6 +183,12 @@ private:
   // conversions recursively.
   mlir::Value coerceValue(mlir::Value val, mlir::Type targetTy,
                           mlir::Location loc);
+
+  // Emit ap.constrain or ap.bits.constrain based on the ASL type.
+  // Returns the constrained value, or the original value if no constraint
+  // could be emitted.
+  mlir::Value emitConstraint(mlir::Value val, const ast::Ty &astTy,
+                             mlir::Location loc);
 };
 
 } // namespace slkit

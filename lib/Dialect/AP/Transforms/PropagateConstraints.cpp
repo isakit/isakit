@@ -46,9 +46,10 @@ static std::optional<Bounds> getConstraint(Value val, OpBuilder &builder,
 
   // Compute bounding box: min of all lo, max of all hi.
   Value lo = allLo[0], hi = allHi[0];
+  auto intTy = lo.getType();
   for (unsigned i = 1; i < allLo.size(); ++i) {
-    lo = MinIOp::create(builder, loc, lo, allLo[i]);
-    hi = MaxIOp::create(builder, loc, hi, allHi[i]);
+    lo = MinIOp::create(builder, loc, intTy, lo, allLo[i]);
+    hi = MaxIOp::create(builder, loc, intTy, hi, allHi[i]);
   }
   return Bounds{lo, hi};
 }
@@ -107,12 +108,13 @@ static Bounds fourCorners(OpBuilder &builder, Location loc,
   Value p1 = binop(builder, loc, a.lo, b.hi);
   Value p2 = binop(builder, loc, a.hi, b.lo);
   Value p3 = binop(builder, loc, a.hi, b.hi);
-  Value lo = MinIOp::create(builder, loc,
-                             MinIOp::create(builder, loc, p0, p1),
-                             MinIOp::create(builder, loc, p2, p3));
-  Value hi = MaxIOp::create(builder, loc,
-                             MaxIOp::create(builder, loc, p0, p1),
-                             MaxIOp::create(builder, loc, p2, p3));
+  auto intTy = p0.getType();
+  Value lo = MinIOp::create(builder, loc, intTy,
+                             MinIOp::create(builder, loc, intTy, p0, p1),
+                             MinIOp::create(builder, loc, intTy, p2, p3));
+  Value hi = MaxIOp::create(builder, loc, intTy,
+                             MaxIOp::create(builder, loc, intTy, p0, p1),
+                             MaxIOp::create(builder, loc, intTy, p2, p3));
   return {lo, hi};
 }
 
@@ -165,50 +167,51 @@ void PropagateConstraintsPass::runOnOperation() {
         Value self = constOp.getResult();
         outputBounds = Bounds{self, self};
       }
+      auto intTy = resultType;
       // Binary integer ops.
-      else if (auto addi = dyn_cast<AddIOp>(op)) {
+      if (auto addi = dyn_cast<AddIOp>(op)) {
         auto a = getConstraint(addi.getLhs(), builder, loc);
         auto b = getConstraint(addi.getRhs(), builder, loc);
         if (a && b)
-          outputBounds = Bounds{AddIOp::create(builder, loc, a->lo, b->lo),
-                                AddIOp::create(builder, loc, a->hi, b->hi)};
+          outputBounds = Bounds{AddIOp::create(builder, loc, intTy, a->lo, b->lo),
+                                AddIOp::create(builder, loc, intTy, a->hi, b->hi)};
       } else if (auto subi = dyn_cast<SubIOp>(op)) {
         auto a = getConstraint(subi.getLhs(), builder, loc);
         auto b = getConstraint(subi.getRhs(), builder, loc);
         if (a && b)
-          outputBounds = Bounds{SubIOp::create(builder, loc, a->lo, b->hi),
-                                SubIOp::create(builder, loc, a->hi, b->lo)};
+          outputBounds = Bounds{SubIOp::create(builder, loc, intTy, a->lo, b->hi),
+                                SubIOp::create(builder, loc, intTy, a->hi, b->lo)};
       } else if (auto muli = dyn_cast<MulIOp>(op)) {
         auto a = getConstraint(muli.getLhs(), builder, loc);
         auto b = getConstraint(muli.getRhs(), builder, loc);
         if (a && b)
           outputBounds = fourCorners(builder, loc, *a, *b,
-              [](OpBuilder &b, Location l, Value x, Value y) -> Value {
-                return MulIOp::create(b, l, x, y);
+              [&](OpBuilder &b, Location l, Value x, Value y) -> Value {
+                return MulIOp::create(b, l, intTy, x, y);
               });
       } else if (auto divi = dyn_cast<DivIOp>(op)) {
         auto a = getConstraint(divi.getLhs(), builder, loc);
         auto b = getConstraint(divi.getRhs(), builder, loc);
         if (a && b)
           outputBounds = fourCorners(builder, loc, *a, *b,
-              [](OpBuilder &b, Location l, Value x, Value y) -> Value {
-                return DivIOp::create(b, l, x, y);
+              [&](OpBuilder &b, Location l, Value x, Value y) -> Value {
+                return DivIOp::create(b, l, intTy, x, y);
               });
       } else if (auto fdivi = dyn_cast<FloorDivIOp>(op)) {
         auto a = getConstraint(fdivi.getLhs(), builder, loc);
         auto b = getConstraint(fdivi.getRhs(), builder, loc);
         if (a && b)
           outputBounds = fourCorners(builder, loc, *a, *b,
-              [](OpBuilder &b, Location l, Value x, Value y) -> Value {
-                return FloorDivIOp::create(b, l, x, y);
+              [&](OpBuilder &b, Location l, Value x, Value y) -> Value {
+                return FloorDivIOp::create(b, l, intTy, x, y);
               });
       } else if (auto cdivi = dyn_cast<CeilDivIOp>(op)) {
         auto a = getConstraint(cdivi.getLhs(), builder, loc);
         auto b = getConstraint(cdivi.getRhs(), builder, loc);
         if (a && b)
           outputBounds = fourCorners(builder, loc, *a, *b,
-              [](OpBuilder &b, Location l, Value x, Value y) -> Value {
-                return CeilDivIOp::create(b, l, x, y);
+              [&](OpBuilder &b, Location l, Value x, Value y) -> Value {
+                return CeilDivIOp::create(b, l, intTy, x, y);
               });
       } else if (isa<ModIOp>(op)) {
         auto b = getConstraint(op->getOperand(1), builder, loc);
@@ -216,41 +219,41 @@ void PropagateConstraintsPass::runOnOperation() {
           Value zero = cst(builder, loc, 0);
           Value one = cst(builder, loc, 1);
           outputBounds = Bounds{zero,
-                                SubIOp::create(builder, loc, b->hi, one)};
+                                SubIOp::create(builder, loc, intTy, b->hi, one)};
         }
       } else if (isa<RemIOp>(op)) {
         auto b = getConstraint(op->getOperand(1), builder, loc);
         if (b) {
           Value one = cst(builder, loc, 1);
-          Value maxMag = SubIOp::create(builder, loc, b->hi, one);
-          outputBounds = Bounds{NegIOp::create(builder, loc, maxMag), maxMag};
+          Value maxMag = SubIOp::create(builder, loc, intTy, b->hi, one);
+          outputBounds = Bounds{NegIOp::create(builder, loc, intTy, maxMag), maxMag};
         }
       } else if (auto mini = dyn_cast<MinIOp>(op)) {
         auto a = getConstraint(mini.getLhs(), builder, loc);
         auto b = getConstraint(mini.getRhs(), builder, loc);
         if (a && b)
-          outputBounds = Bounds{MinIOp::create(builder, loc, a->lo, b->lo),
-                                MinIOp::create(builder, loc, a->hi, b->hi)};
+          outputBounds = Bounds{MinIOp::create(builder, loc, intTy, a->lo, b->lo),
+                                MinIOp::create(builder, loc, intTy, a->hi, b->hi)};
       } else if (auto maxi = dyn_cast<MaxIOp>(op)) {
         auto a = getConstraint(maxi.getLhs(), builder, loc);
         auto b = getConstraint(maxi.getRhs(), builder, loc);
         if (a && b)
-          outputBounds = Bounds{MaxIOp::create(builder, loc, a->lo, b->lo),
-                                MaxIOp::create(builder, loc, a->hi, b->hi)};
+          outputBounds = Bounds{MaxIOp::create(builder, loc, intTy, a->lo, b->lo),
+                                MaxIOp::create(builder, loc, intTy, a->hi, b->hi)};
       }
       // Unary ops.
       else if (auto negi = dyn_cast<NegIOp>(op)) {
         auto a = getConstraint(negi.getInput(), builder, loc);
         if (a)
-          outputBounds = Bounds{NegIOp::create(builder, loc, a->hi),
-                                NegIOp::create(builder, loc, a->lo)};
+          outputBounds = Bounds{NegIOp::create(builder, loc, intTy, a->hi),
+                                NegIOp::create(builder, loc, intTy, a->lo)};
       } else if (auto absi = dyn_cast<AbsIOp>(op)) {
         auto a = getConstraint(absi.getInput(), builder, loc);
         if (a) {
           Value zero = cst(builder, loc, 0);
-          Value negLo = NegIOp::create(builder, loc, a->lo);
+          Value negLo = NegIOp::create(builder, loc, intTy, a->lo);
           outputBounds = Bounds{zero,
-                                MaxIOp::create(builder, loc, negLo, a->hi)};
+                                MaxIOp::create(builder, loc, intTy, negLo, a->hi)};
         }
       }
       // Conversions.

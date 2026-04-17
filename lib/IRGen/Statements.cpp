@@ -11,6 +11,59 @@ static bool needsTerminator(Block *block) {
          !block->back().hasTrait<OpTrait::IsTerminator>();
 }
 
+Value IRGen::emitConstraint(Value val, const Ty &astTy, Location loc) {
+  if (isa<ap::BitsType>(val.getType())) {
+    if (auto *bits = std::get_if<TBits>(&astTy.desc)) {
+      auto widthOrErr = convertExpr(*bits->width);
+      if (widthOrErr) {
+        Value widthIdx = *widthOrErr;
+        if (isa<ap::IntType>(widthIdx.getType()))
+          widthIdx = ap::ToIndexOp::create(builder, loc,
+              builder.getIndexType(), widthIdx);
+        return ap::BitsConstrainOp::create(builder, loc,
+            ap::BitsType::get(builder.getContext()), val, widthIdx);
+      } else {
+        llvm::consumeError(widthOrErr.takeError());
+      }
+    }
+  } else if (isa<ap::IntType>(val.getType())) {
+    if (auto *intTy = std::get_if<TInt>(&astTy.desc)) {
+      if (auto *wc = std::get_if<CKWellConstrained>(&intTy->constraints)) {
+        SmallVector<Value> exactVals;
+        SmallVector<Value> rangeBounds;
+        bool allOk = true;
+        for (auto &c : wc->constraints) {
+          if (auto *exact = std::get_if<IntConstraintExact>(&c)) {
+            auto valOrErr = convertExpr(*exact->value);
+            if (valOrErr)
+              exactVals.push_back(*valOrErr);
+            else {
+              llvm::consumeError(valOrErr.takeError());
+              allOk = false;
+            }
+          } else if (auto *range = std::get_if<IntConstraintRange>(&c)) {
+            auto loOrErr = convertExpr(*range->lo);
+            auto hiOrErr = convertExpr(*range->hi);
+            if (loOrErr && hiOrErr) {
+              rangeBounds.push_back(*loOrErr);
+              rangeBounds.push_back(*hiOrErr);
+            } else {
+              if (loOrErr) llvm::consumeError(loOrErr.takeError());
+              if (hiOrErr) llvm::consumeError(hiOrErr.takeError());
+              allOk = false;
+            }
+          }
+        }
+        if (allOk && (!exactVals.empty() || !rangeBounds.empty()))
+          return ap::ConstrainOp::create(builder, loc,
+              ap::IntType::get(builder.getContext()), val,
+              exactVals, rangeBounds);
+      }
+    }
+  }
+  return val;
+}
+
 LogicalResult IRGen::convertStmt(const Stmt &stmt) {
   auto location = loc(stmt.posStart, stmt.posEnd);
 
@@ -109,24 +162,9 @@ LogicalResult IRGen::convertSDecl(const SDecl &decl, Location loc) {
               initVal = emitBaseValue(ty, loc, dynWidth);
             }
 
-            // Add width constraint for ap.bits values when the type has
-            // a width expression.
-            if (isa<ap::BitsType>(ty) && decl.ty) {
-              if (auto *bits = std::get_if<TBits>(&(*decl.ty)->desc)) {
-                auto widthOrErr = convertExpr(*bits->width);
-                if (widthOrErr) {
-                  Value widthIdx = *widthOrErr;
-                  if (isa<ap::IntType>(widthIdx.getType()))
-                    widthIdx = ap::ToIndexOp::create(builder, loc,
-                        builder.getIndexType(), widthIdx);
-                  initVal = ap::BitsConstrainOp::create(builder, loc,
-                      ap::BitsType::get(builder.getContext()),
-                      initVal, widthIdx);
-                } else {
-                  llvm::consumeError(widthOrErr.takeError());
-                }
-              }
-            }
+            // Add constraint for the declared type.
+            if (decl.ty)
+              initVal = emitConstraint(initVal, **decl.ty, loc);
 
             initVal = coerceValue(initVal, ty, loc);
             auto refTy = var::RefType::get(builder.getContext(), ty);
@@ -147,13 +185,14 @@ LogicalResult IRGen::convertSDecl(const SDecl &decl, Location loc) {
           }
           auto val = *initOrErr;
 
-          // Type conversion if explicit type specified.
+          // Type conversion and constraint if explicit type specified.
           if (decl.ty) {
             auto tyOrErr = convertType(**decl.ty);
             if (tyOrErr)
               val = coerceValue(val, *tyOrErr, loc);
             else
               llvm::consumeError(tyOrErr.takeError());
+            val = emitConstraint(val, **decl.ty, loc);
           }
 
           symbolTable.insert(item.name, val);
@@ -255,6 +294,9 @@ LogicalResult IRGen::convertSReturn(const SReturn &ret, Location loc) {
       auto expectedTy = currentFuncType.getResult(0);
       val = coerceValue(val, expectedTy, loc);
     }
+    // Emit constraint for the return value based on the ASL return type.
+    if (currentReturnASTType)
+      val = emitConstraint(val, *currentReturnASTType, loc);
     func::ReturnOp::create(builder, loc, ValueRange{val});
   } else {
     func::ReturnOp::create(builder, loc);
@@ -367,9 +409,9 @@ LogicalResult IRGen::convertSFor(const SFor &forStmt, Location loc) {
             IntegerAttr::get(IntegerType::get(ctx, 64), 1));
     Value nextIdx;
     if (forStmt.dir == ForDirection::Up)
-      nextIdx = ap::AddIOp::create(builder, loc, indexArg, one);
+      nextIdx = ap::AddIOp::create(builder, loc, indexArg.getType(), indexArg, one);
     else
-      nextIdx = ap::SubIOp::create(builder, loc, indexArg, one);
+      nextIdx = ap::SubIOp::create(builder, loc, indexArg.getType(), indexArg, one);
     cf::BranchOp::create(builder, loc, headerBlock, ValueRange{nextIdx});
   }
 

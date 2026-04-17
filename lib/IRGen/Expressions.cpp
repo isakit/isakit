@@ -1,6 +1,8 @@
 #include "IRGenInternals.h"
 #include "slkit/Dialect/AP/APAttributes.h"
 #include "circt/Dialect/HW/HWTypes.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/Dialect/LLVMIR/LLVMTypes.h"
 
 using namespace slkit;
 using namespace slkit::ast;
@@ -27,17 +29,17 @@ static llvm::Expected<Value> emitAPBitsBinop(OpBuilder &builder, Location loc,
   auto bitsTy = ap::BitsType::get(builder.getContext());
   switch (op) {
   case BinOp::ADD:
-    return ap::BitsAddOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsAddOp::create(builder, loc, bitsTy, lhs, rhs).getResult();
   case BinOp::SUB:
-    return ap::BitsSubOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsSubOp::create(builder, loc, bitsTy, lhs, rhs).getResult();
   case BinOp::MUL:
-    return ap::BitsMulOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsMulOp::create(builder, loc, bitsTy, lhs, rhs).getResult();
   case BinOp::AND:
-    return ap::BitsAndOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsAndOp::create(builder, loc, bitsTy, lhs, rhs).getResult();
   case BinOp::OR:
-    return ap::BitsOrOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsOrOp::create(builder, loc, bitsTy, lhs, rhs).getResult();
   case BinOp::XOR:
-    return ap::BitsXorOp::create(builder, loc, lhs, rhs).getResult();
+    return ap::BitsXorOp::create(builder, loc, bitsTy, lhs, rhs).getResult();
   case BinOp::BV_CONCAT:
     return ap::BitsConcatOp::create(builder, loc, bitsTy, ValueRange{lhs, rhs})
         .getResult();
@@ -174,7 +176,7 @@ llvm::Expected<Value> IRGen::evaluatePattern(const ast::Pattern &p,
 llvm::Expected<Value> IRGen::convertExpr(const Expr &expr) {
   auto location = loc(expr.posStart, expr.posEnd);
 
-  return std::visit(
+  auto result = std::visit(
       [&](const auto &e) -> llvm::Expected<Value> {
         using T = std::decay_t<decltype(e)>;
         if constexpr (std::is_same_v<T, ELiteral>)
@@ -222,6 +224,15 @@ llvm::Expected<Value> IRGen::convertExpr(const Expr &expr) {
               "unknown expression kind", llvm::inconvertibleErrorCode());
       },
       expr.desc);
+
+  if (!result) {
+    auto err = result.takeError();
+    llvm::errs() << location << ": expr error: "
+                 << toString(std::move(err)) << "\n";
+    return llvm::make_error<llvm::StringError>(
+        "expression conversion failed", llvm::inconvertibleErrorCode());
+  }
+  return result;
 }
 
 // Literals
@@ -320,9 +331,30 @@ llvm::Expected<Value> IRGen::convertLiteral(const ELiteral &lit, Location loc) {
                                          builder.getIntegerAttr(ty, val))
               .getResult();
         } else if constexpr (std::is_same_v<T, LitString>) {
-          emitWarning(loc) << "string literals not yet supported";
-          return llvm::make_error<llvm::StringError>(
-              "string literal unsupported", llvm::inconvertibleErrorCode());
+          // Emit a global string constant and return a pointer to it.
+          auto ptrTy = LLVM::LLVMPointerType::get(ctx);
+          auto arrayTy = LLVM::LLVMArrayType::get(
+              IntegerType::get(ctx, 8), l.value.size() + 1);
+
+          // Create a unique global name.
+          static unsigned strCounter = 0;
+          std::string globalName = ".str." + std::to_string(strCounter++);
+
+          // Save/restore insertion point to create the global at module scope.
+          auto savedIP = builder.saveInsertionPoint();
+          auto *module = builder.getBlock()
+                             ->getParent()
+                             ->getParentOfType<ModuleOp>()
+                             .getOperation();
+          builder.setInsertionPointToStart(
+              &module->getRegion(0).front());
+          auto global = LLVM::GlobalOp::create(builder, loc, arrayTy,
+              /*isConstant=*/true, LLVM::Linkage::Internal,
+              globalName, builder.getStringAttr(l.value + '\0'));
+          builder.restoreInsertionPoint(savedIP);
+
+          return LLVM::AddressOfOp::create(builder, loc, ptrTy,
+                                           global.getSymName()).getResult();
         } else if constexpr (std::is_same_v<T, LitLabel>) {
           // Look up enum label.
           auto it = labelTable.find(l.value);
@@ -461,23 +493,23 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
   if (isa<ap::IntType>(lhsTy) && isa<ap::IntType>(rhsTy)) {
     switch (binop.op) {
     case BinOp::ADD:
-      return ap::AddIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::AddIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::SUB:
-      return ap::SubIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::SubIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::MUL:
-      return ap::MulIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::MulIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::DIV:
-      return ap::DivIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::DivIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::DIVRM:
-      return ap::FloorDivIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::FloorDivIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::MOD:
-      return ap::ModIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::ModIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::POW:
-      return ap::PowIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::PowIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::SHL:
-      return ap::ShlIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::ShlIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::SHR:
-      return ap::ShrIOp::create(builder, loc, lhs, rhs).getResult();
+      return ap::ShrIOp::create(builder, loc, lhs.getType(), lhs, rhs).getResult();
     case BinOp::EQ:
       return ap::CmpIOp::create(builder, loc, builder.getI1Type(), ap::Predicate::EQ, lhs, rhs)
           .getResult();
@@ -723,6 +755,26 @@ llvm::Expected<Value> IRGen::convertBinop(const EBinop &binop, Location loc) {
     }
   }
 
+  // i1 AND/OR/XOR: use arith ops (comb doesn't support i1).
+  if (lhsTy.isInteger(1) && rhsTy.isInteger(1)) {
+    switch (binop.op) {
+    case BinOp::AND:
+      return arith::AndIOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::OR:
+      return arith::OrIOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::XOR:
+      return arith::XOrIOp::create(builder, loc, lhs, rhs).getResult();
+    case BinOp::EQ:
+      return arith::CmpIOp::create(builder, loc,
+          arith::CmpIPredicate::eq, lhs, rhs).getResult();
+    case BinOp::NE:
+      return arith::CmpIOp::create(builder, loc,
+          arith::CmpIPredicate::ne, lhs, rhs).getResult();
+    default:
+      break;
+    }
+  }
+
   if (isa<ap::BitsType>(lhsTy) && isa<ap::BitsType>(rhsTy)) {
     auto result = emitAPBitsBinop(builder, loc, binop.op, lhs, rhs);
     if (result)
@@ -752,7 +804,7 @@ llvm::Expected<Value> IRGen::convertUnop(const EUnop &unop, Location loc) {
   }
   case UnOp::NEG: {
     if (isa<ap::IntType>(ty))
-      return ap::NegIOp::create(builder, loc, val).getResult();
+      return ap::NegIOp::create(builder, loc, val.getType(), val).getResult();
     if (isa<ap::RealType>(ty))
       return ap::NegROp::create(builder, loc, val).getResult();
     return llvm::make_error<llvm::StringError>(
@@ -765,7 +817,7 @@ llvm::Expected<Value> IRGen::convertUnop(const EUnop &unop, Location loc) {
       return circt::comb::XorOp::create(builder, loc, val, allOnes).getResult();
     }
     if (isa<ap::BitsType>(ty))
-      return ap::BitsNotOp::create(builder, loc, val).getResult();
+      return ap::BitsNotOp::create(builder, loc, val.getType(), val).getResult();
     return llvm::make_error<llvm::StringError>(
         "NOT on unsupported type", llvm::inconvertibleErrorCode());
   }
@@ -833,13 +885,9 @@ llvm::Expected<Value> IRGen::convertCall(const ECall &callExpr, Location loc) {
     auto argVal = *argOrErr;
     unsigned formalIdx = paramCount + i;
 
-    // Insert ap.bits.from_static if callee expects !ap.bits but we have iN.
     if (formalIdx < funcType.getNumInputs()) {
       auto expectedTy = funcType.getInput(formalIdx);
-      if (isa<ap::BitsType>(expectedTy) &&
-          isa<IntegerType>(argVal.getType())) {
-        argVal = toAPBits(builder, loc, argVal);
-      }
+      argVal = coerceValue(argVal, expectedTy, loc);
     }
     args.push_back(argVal);
   }
@@ -1175,12 +1223,33 @@ llvm::Expected<Value> IRGen::convertGetFields(const EGetFields &gf,
     return baseOrErr.takeError();
   auto base = *baseOrErr;
 
+  // Struct field access: extract named fields and concat.
+  if (auto structTy = dyn_cast<circt::hw::StructType>(base.getType())) {
+    SmallVector<Value> parts;
+    for (const auto &field : gf.fields)
+      parts.push_back(
+          circt::hw::StructExtractOp::create(builder, loc, base, field));
+    if (parts.size() == 1)
+      return parts[0];
+    bool hasAPBits = false;
+    for (auto &p : parts)
+      if (isa<ap::BitsType>(p.getType())) { hasAPBits = true; break; }
+    if (hasAPBits) {
+      for (auto &p : parts)
+        p = toAPBits(builder, loc, p);
+      return ap::BitsConcatOp::create(builder, loc,
+          ap::BitsType::get(builder.getContext()), parts).getResult();
+    }
+    return circt::comb::ConcatOp::create(builder, loc, parts).getResult();
+  }
+
+  // Bitvector bitfield access: look up bitfield positions.
   SmallVector<Value> parts;
   for (const auto &field : gf.fields) {
     for (auto &[typeName, fields] : bitfieldTable) {
       for (auto &[name, lo, width] : fields) {
         if (name == field) {
-          parts.push_back(circt::comb::ExtractOp::create(builder, 
+          parts.push_back(circt::comb::ExtractOp::create(builder,
               loc, builder.getIntegerType(width), base, lo));
           break;
         }
@@ -1190,7 +1259,10 @@ llvm::Expected<Value> IRGen::convertGetFields(const EGetFields &gf,
 
   if (parts.size() == 1)
     return parts[0];
-  return circt::comb::ConcatOp::create(builder, loc, parts).getResult();
+  if (!parts.empty())
+    return circt::comb::ConcatOp::create(builder, loc, parts).getResult();
+  return llvm::make_error<llvm::StringError>(
+      "get_fields: no matching fields", llvm::inconvertibleErrorCode());
 }
 
 llvm::Expected<Value> IRGen::convertGetArray(const EGetArray &ga,
@@ -1258,6 +1330,16 @@ IRGen::convertGetCollectionFields(const EGetCollectionFields &gcf,
     parts.push_back(
         circt::hw::StructExtractOp::create(builder, loc, val, field));
 
+  // If any field is !ap.bits, convert all to !ap.bits and use ap.bits.concat.
+  bool hasAPBits = false;
+  for (auto &p : parts)
+    if (isa<ap::BitsType>(p.getType())) { hasAPBits = true; break; }
+  if (hasAPBits) {
+    for (auto &p : parts)
+      p = toAPBits(builder, loc, p);
+    return ap::BitsConcatOp::create(builder, loc,
+        ap::BitsType::get(builder.getContext()), parts).getResult();
+  }
   return circt::comb::ConcatOp::create(builder, loc, parts).getResult();
 }
 
