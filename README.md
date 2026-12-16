@@ -44,3 +44,19 @@ cmake -G Ninja -S circt -B build/circt \
     -DLLVM_DIR=$PWD/build/llvm/lib/cmake/llvm
 cmake --build build/circt
 ```
+
+# Build isakit
+
+```
+cmake -G Ninja -S . -B build/isakit \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_CXX_COMPILER=clang++ \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    -DLLVM_ENABLE_LLD=ON \
+    -DMLIR_DIR=$PWD/build/llvm/lib/cmake/mlir \
+    -DCIRCT_DIR=$PWD/build/circt/lib/cmake/circt
+cmake --build build/isakit
+cmake --build build/isakit --target check-isakit
+```
