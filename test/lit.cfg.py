@@ -1,11 +1,13 @@
 import os
+import sys
 
 import lit.formats
 from lit.llvm import llvm_config
 
 config.name = "isakit"
 config.test_format = lit.formats.ShTest()
-config.suffixes = [".mlir"]
+config.suffixes = [".mlir", ".asl", ".test"]
+config.excludes = ["Inputs"]
 
 config.test_source_root = os.path.dirname(__file__)
 config.test_exec_root = os.path.join(config.isakit_obj_root, "test")
@@ -15,4 +17,18 @@ llvm_config.use_default_substitutions()
 llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 
 tool_dirs = [os.path.join(config.isakit_obj_root, "bin"), config.llvm_tools_dir]
-llvm_config.add_tool_substitutions(["isakit-opt"], tool_dirs)
+llvm_config.add_tool_substitutions(["isakit-ast", "isakit-opt"], tool_dirs)
+config.substitutions.append(("%python", sys.executable))
+
+# Tests that need aslref or the extracted Arm specification run only after
+# setup.sh has prepared them.
+herdtools7 = os.path.join(config.isakit_src_root, "external", "herdtools7")
+aslref = os.path.join(herdtools7, "_build", "default", "asllib", "aslref.exe")
+arm_asl = os.path.join(herdtools7, "herd", "libdir", "asl-pseudocode")
+if os.path.exists(aslref):
+    config.available_features.add("aslref")
+    config.substitutions.append(("%aslref", aslref))
+    config.substitutions.append(("%herdtools7", herdtools7))
+if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
+    config.available_features.add("arm-asl")
+    config.substitutions.append(("%arm_asl", arm_asl))

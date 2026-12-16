@@ -1,0 +1,3 @@
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-typed --serialize-bin %t.msgpack features.asl all_system_registers.asl all_instructions.asl shared_pseudocode.asl type-checking-implementations.asl pmu_event_types.asl trbmpam_el1.asl > %t.expected
+; RUN: isakit-ast %t.msgpack | cmp %t.expected -
+; REQUIRES: aslref, arm-asl

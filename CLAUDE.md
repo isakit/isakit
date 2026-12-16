@@ -3,7 +3,7 @@ never changes between iterations or steps in a plan.
 
 Do not use semicolons or unicode symbols in comments.
 
-Comments should be sentences and end with a period.
+Follow the LLVM style for comments.
 
 Place comments on a separate line (before) from code for non-assembly files.
 

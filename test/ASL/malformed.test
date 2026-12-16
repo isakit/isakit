@@ -1,0 +1,31 @@
+; RUN: %python %S/Inputs/craft.py unknown-entry > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ENTRY
+; RUN: %python %S/Inputs/craft.py undefined-type > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=TYPE
+; RUN: %python %S/Inputs/craft.py undefined-file > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=FILE
+; RUN: %python %S/Inputs/craft.py line-range > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=LINE
+; RUN: %python %S/Inputs/craft.py arity > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ARITY
+; RUN: %python %S/Inputs/craft.py unknown-tag > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=TAG
+; RUN: %python %S/Inputs/craft.py invalid-enum > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ENUM
+; RUN: %python %S/Inputs/craft.py short-seq > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=SEQ
+; RUN: %python %S/Inputs/craft.py bad-literal > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=LITERAL
+; RUN: %python %S/Inputs/craft.py deep > %t.bin
+; RUN: not isakit-ast %t.bin 2>&1 | FileCheck %s --check-prefix=DEEP
+
+; ENTRY: error: entry 1: unknown entry kind 7
+; TYPE: error: entry 1: undefined type index 5
+; FILE: error: entry 2: undefined file index 3
+; LINE: error: entry 3: line out of range: 1099511627776
+; ARITY: error: entry 1: expected 2 fields in declaration 2, found 1
+; TAG: error: entry 1: unknown declaration tag 9
+; ENUM: error: entry 2: invalid storage keyword 7
+; SEQ: error: entry 1: sequence with fewer than two statements
+; LITERAL: error: entry 2: malformed bitvector literal '012'
+; DEEP: error: entry 2: nesting deeper than 1000
