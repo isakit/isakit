@@ -1,5 +1,5 @@
-; The driver produces the same static IR and Lean model as the developer
-; tools, writes the intermediate modules with --save-temps, and accepts them
+; The driver produces the same static IR, Lean model, and SMT-LIB relation as
+; the developer tools, writes the intermediate modules with --save-temps, and accepts them
 ; again in the role their stage gives them.
 ;
 ; RUN: rm -rf %t && mkdir -p %t && cd %t
@@ -8,6 +8,7 @@
 ; RUN: isakit-spec dynamic.mlir --config %S/../Specialize/Inputs/basic.yaml \
 ; RUN:   -o expected.mlir
 ; RUN: isakit-lean expected.mlir --namespace Basic -o expected.lean
+; RUN: isakit-smt expected.mlir --root add_regs -o expected.smt2
 ;
 ; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
 ; RUN:   -o basic.mlir --save-temps=temps
@@ -21,6 +22,13 @@
 ; RUN: diff expected.lean from-static.lean
 ; RUN: isakit - --namespace=Basic < basic.mlir > from-stdin.lean
 ; RUN: diff expected.lean from-stdin.lean
+;
+; An output ending in .smt2 is an SMT-LIB relation.
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   --root=add_regs -o basic.smt2
+; RUN: diff expected.smt2 basic.smt2
+; RUN: isakit basic.mlir --emit=smt --root=add_regs > from-static.smt2
+; RUN: diff expected.smt2 from-static.smt2
 ;
 ; An output ending in .mlirbc is static IR in bytecode.
 ; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
@@ -40,6 +48,11 @@
 ; RUN: FileCheck %s --check-prefix=COMMANDS < repro.sh
 ; RUN: sh repro.sh
 ; RUN: diff expected.lean repro.lean
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   --root=add_regs -o repro.smt2 -### > repro-smt.sh
+; RUN: FileCheck %s --check-prefix=SMT-COMMANDS < repro-smt.sh
+; RUN: sh repro-smt.sh
+; RUN: diff expected.smt2 repro.smt2
 ;
 ; The commands create the directory of --save-temps and write bytecode for an
 ; output ending in .mlirbc. The bytecode differs in its locations only.
@@ -65,6 +78,7 @@
 ; COMMANDS: isakit-import spec.msgpack -o repro.dynamic.mlir
 ; COMMANDS-NEXT: isakit-spec repro.dynamic.mlir --config {{.*}}basic.yaml -o repro.static.mlir
 ; COMMANDS-NEXT: isakit-lean repro.static.mlir --namespace Basic -o repro.lean
+; SMT-COMMANDS: isakit-smt repro.static.mlir --root add_regs -o repro.smt2
 ; TEMPS: mkdir -p repro-temps
 ; TEMPS-NEXT: isakit-import spec.msgpack -o repro-temps/repro.dynamic.mlir
 ; TEMPS-NEXT: isakit-spec repro-temps/repro.dynamic.mlir --config {{.*}}basic.yaml -o repro-temps/repro.static.mlir

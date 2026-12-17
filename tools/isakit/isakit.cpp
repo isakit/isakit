@@ -15,6 +15,7 @@
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Lean/Emitter.h"
 #include "isakit/Model/Model.h"
+#include "isakit/SMT/Emitter.h"
 #include "isakit/Specialize/Config.h"
 #include "isakit/Specialize/Evaluator.h"
 #include "isakit/Specialize/PartialEvaluator.h"
@@ -49,7 +50,7 @@
 using namespace llvm;
 
 namespace {
-enum class EmitKind { Default, MLIR, Lean };
+enum class EmitKind { Default, MLIR, Lean, SMT };
 } // namespace
 
 static cl::OptionCategory category("isakit options");
@@ -71,7 +72,8 @@ static cl::opt<std::string> configFilename("config",
 static cl::opt<EmitKind>
     emit("emit", cl::desc("Output to produce"), cl::init(EmitKind::Default),
          cl::values(clEnumValN(EmitKind::MLIR, "mlir", "Static IR"),
-                    clEnumValN(EmitKind::Lean, "lean", "Lean model")),
+                    clEnumValN(EmitKind::Lean, "lean", "Lean model"),
+                    clEnumValN(EmitKind::SMT, "smt", "SMT-LIB relation")),
          cl::cat(category));
 
 static cl::opt<std::string> outputFilename("o", cl::desc("Output file"),
@@ -87,6 +89,12 @@ static cl::opt<unsigned>
               cl::desc("Append this many checks against the static IR to the "
                        "Lean model"),
               cl::init(0), cl::cat(category));
+
+static cl::opt<std::string>
+    smtRoot("root",
+            cl::desc("Root of the SMT-LIB relation, which may be omitted when "
+                     "the configuration has one"),
+            cl::init(""), cl::cat(category));
 
 static cl::opt<std::string>
     leanProject("lean-project",
@@ -169,6 +177,10 @@ static bool isBytecodeFile(StringRef path) {
 
 static bool isMLIRFile(StringRef path) {
   return sys::path::extension(path) == ".mlir" || isBytecodeFile(path);
+}
+
+static bool isSMTFile(StringRef path) {
+  return sys::path::extension(path) == ".smt2";
 }
 
 /// Returns whether a name is a Lean identifier that can name a module.
@@ -281,6 +293,14 @@ static void printToolCommands(StringRef binDir, EmitKind kind) {
     if (kind == EmitKind::MLIR && !direct)
       print("isakit-opt",
             {staticIR, "--emit-bytecode", "-o", std::string(outputFilename)});
+  }
+  if (kind == EmitKind::SMT) {
+    std::vector<std::string> args = {staticIR};
+    if (!smtRoot.empty())
+      args.insert(args.end(), {"--root", smtRoot});
+    args.insert(args.end(), {"-o", std::string(outputFilename)});
+    print("isakit-smt", args);
+    return;
   }
   if (kind != EmitKind::Lean)
     return;
@@ -439,8 +459,8 @@ static std::optional<EmitKind> validate() {
   }
   if (run) {
     if (!configFilename.empty() || emit != EmitKind::Default ||
-        !leanProject.empty() || outputFilename != "-") {
-      error("--run takes no --config, --emit, --lean-project, or -o");
+        !leanProject.empty() || !smtRoot.empty() || outputFilename != "-") {
+      error("--run takes no --config, --emit, --lean-project, --root, or -o");
       return std::nullopt;
     }
     return EmitKind::Default;
@@ -451,7 +471,8 @@ static std::optional<EmitKind> validate() {
   }
   EmitKind kind = emit;
   if (!leanProject.empty()) {
-    if (kind == EmitKind::MLIR || outputFilename != "-") {
+    if (kind == EmitKind::MLIR || kind == EmitKind::SMT ||
+        outputFilename != "-") {
       error("--lean-project writes a Lean model and takes no -o");
       return std::nullopt;
     }
@@ -467,7 +488,13 @@ static std::optional<EmitKind> validate() {
     return EmitKind::Lean;
   }
   if (kind == EmitKind::Default) {
-    kind = isMLIRFile(outputFilename) ? EmitKind::MLIR : EmitKind::Lean;
+    kind = isMLIRFile(outputFilename)  ? EmitKind::MLIR
+           : isSMTFile(outputFilename) ? EmitKind::SMT
+                                       : EmitKind::Lean;
+  }
+  if (!smtRoot.empty() && kind != EmitKind::SMT) {
+    error("--root selects the root of an SMT-LIB relation");
+    return std::nullopt;
   }
   if (kind == EmitKind::MLIR && !inputFilename.empty()) {
     error("the input is already static IR");
@@ -577,6 +604,23 @@ int main(int argc, char **argv) {
                        isBytecodeFile(outputFilename))
                ? 0
                : 1;
+
+  if (*kind == EmitKind::SMT) {
+    StageTimer timer("emit smt");
+    isakit::smtlib::EmitOptions options;
+    options.root = smtRoot;
+    std::string relation;
+    llvm::raw_string_ostream os(relation);
+    if (failed(isakit::smtlib::emit(*staticModule, options, os, errs())))
+      return 1;
+    std::error_code ec;
+    ToolOutputFile output(outputFilename, ec, sys::fs::OF_None);
+    if (ec)
+      return error("cannot write " + outputFilename + ": " + ec.message());
+    output.os() << relation;
+    output.keep();
+    return 0;
+  }
 
   StageTimer timer("emit lean");
   mlir::OwningOpRef<mlir::ModuleOp> prepared(staticModule->clone());

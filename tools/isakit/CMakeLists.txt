@@ -14,6 +14,7 @@ target_link_libraries(isakit PRIVATE
   IsakitISA
   IsakitLean
   IsakitModel
+  IsakitSMT
   IsakitSpecialize
   IsakitSupport
   IsakitVar
