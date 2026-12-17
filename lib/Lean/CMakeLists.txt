@@ -11,6 +11,7 @@ add_llvm_library(IsakitLean
   IsakitAP
   IsakitISA
   IsakitSpecialize
+  IsakitSupport
   MLIRArithDialect
   MLIRControlFlowToSCF
   MLIRFuncDialect

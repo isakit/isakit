@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(isakit LANGUAGES CXX C)
+project(isakit VERSION 0.1.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard to conform to")
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
@@ -33,6 +33,11 @@ include(HandleLLVMOptions)
 set(ISAKIT_SOURCE_DIR ${PROJECT_SOURCE_DIR})
 set(ISAKIT_BINARY_DIR ${PROJECT_BINARY_DIR})
 
+file(STRINGS ${ISAKIT_SOURCE_DIR}/lean/lean-toolchain ISAKIT_LEAN_TOOLCHAIN
+     LIMIT_COUNT 1)
+configure_file(${ISAKIT_SOURCE_DIR}/include/isakit/Support/Config.h.cmake
+               ${ISAKIT_BINARY_DIR}/include/isakit/Support/Config.h)
+
 include_directories(${LLVM_INCLUDE_DIRS})
 include_directories(${MLIR_INCLUDE_DIRS})
 include_directories(${CIRCT_INCLUDE_DIRS})
@@ -44,3 +49,4 @@ add_subdirectory(include/isakit)
 add_subdirectory(lib)
 add_subdirectory(tools)
 add_subdirectory(test)
+add_subdirectory(dist)
