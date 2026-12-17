@@ -21,7 +21,8 @@ the fixes the subagent recommends after verifying them, and then doing that in
 a loop with new subagents until the reviewer reports no more issues with the
 code.
 
-Commits should be title-only with no body, and no longer than 50 characters.
+Commits should be title-only with no body, and no longer than 50 characters, and
+should use `[component]` to mark the component they are modifying.
 
 Commits should go directly to master unless otherwise directed.
 
