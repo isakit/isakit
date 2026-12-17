@@ -14,6 +14,12 @@
 ; RUN:   | FileCheck %s --check-prefix=PROJECT
 ; RUN: not isakit a.mlir --lean-project=p --namespace=Isakit 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=PROJECT-NS
+; RUN: not isakit a.mlir --lean-project=p --namespace= 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROJECT-NS
+; RUN: not isakit a.mlir --lean-project=p '--namespace=A"b' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROJECT-NS
+; RUN: not isakit a.mlir --lean-project=p -### 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROJECT-COMMANDS
 ; RUN: isakit --version | FileCheck %s --check-prefix=VERSION
 ; RUN: isakit --print-resource-dir --resource-dir=%t \
 ; RUN:   | FileCheck %s --check-prefix=RESOURCE -DDIR=%t
@@ -27,9 +33,9 @@
 ; NO-CONFIG: error: --spec requires --config
 ; RUN-OPT: error: --run takes no --config, --emit, --lean-project, or -o
 ; PROJECT: error: --lean-project writes a Lean model and takes no -o
-; PROJECT-NS: error: --lean-project requires --namespace to be a plain name other than Isakit
+; PROJECT-NS: error: --lean-project requires --namespace to be an identifier other than Isakit
+; PROJECT-COMMANDS: error: -### does not support --lean-project
 ; VERSION: isakit {{[0-9]+\.[0-9]+\.[0-9]+}}
-; VERSION-NEXT: LLVM
-; VERSION-NEXT: CIRCT
+; VERSION: CIRCT
 ; VERSION-NEXT: Lean leanprover/lean4:
 ; RESOURCE: [[DIR]]

@@ -19,6 +19,13 @@
 ; RUN: diff expected.lean basic.lean
 ; RUN: isakit basic.mlir --namespace=Basic -o from-static.lean
 ; RUN: diff expected.lean from-static.lean
+; RUN: isakit - --namespace=Basic < basic.mlir > from-stdin.lean
+; RUN: diff expected.lean from-stdin.lean
+;
+; An output ending in .mlirbc is static IR in bytecode.
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   -o basic.mlirbc
+; RUN: isakit-opt basic.mlirbc | FileCheck %s
 ; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
 ; RUN:   --check=50 --emit=mlir | FileCheck %s
 ;
@@ -33,6 +40,22 @@
 ; RUN: FileCheck %s --check-prefix=COMMANDS < repro.sh
 ; RUN: sh repro.sh
 ; RUN: diff expected.lean repro.lean
+;
+; The commands create the directory of --save-temps and write bytecode for an
+; output ending in .mlirbc. The bytecode differs in its locations only.
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   --save-temps=repro-temps -o repro.mlirbc -### > repro-temps.sh
+; RUN: FileCheck %s --check-prefix=TEMPS < repro-temps.sh
+; RUN: sh repro-temps.sh
+; RUN: isakit-opt basic.mlirbc -o basic.roundtrip.mlir
+; RUN: isakit-opt repro.mlirbc -o repro.roundtrip.mlir
+; RUN: diff basic.roundtrip.mlir repro.roundtrip.mlir
+;
+; The commands quote names that the shell would split or expand.
+; RUN: isakit basic.mlir --namespace=Basic -o "odd \`name\` 'x'.lean" -### \
+; RUN:   > repro-quoted.sh
+; RUN: sh repro-quoted.sh
+; RUN: diff expected.lean "odd \`name\` 'x'.lean"
 ; REQUIRES: aslref
 
 ; CHECK: module attributes {isa.stage = "static"}
@@ -42,3 +65,7 @@
 ; COMMANDS: isakit-import spec.msgpack -o repro.dynamic.mlir
 ; COMMANDS-NEXT: isakit-spec repro.dynamic.mlir --config {{.*}}basic.yaml -o repro.static.mlir
 ; COMMANDS-NEXT: isakit-lean repro.static.mlir --namespace Basic -o repro.lean
+; TEMPS: mkdir -p repro-temps
+; TEMPS-NEXT: isakit-import spec.msgpack -o repro-temps/repro.dynamic.mlir
+; TEMPS-NEXT: isakit-spec repro-temps/repro.dynamic.mlir --config {{.*}}basic.yaml -o repro-temps/repro.static.mlir
+; TEMPS-NEXT: isakit-opt repro-temps/repro.static.mlir --emit-bytecode -o repro.mlirbc

@@ -153,18 +153,27 @@ static bool fail(const Twine &message) {
 static std::string getResourceDir(StringRef executable) {
   if (!resourceDirOption.empty())
     return resourceDirOption;
-  if (std::optional<std::string> dir =
-          sys::Process::GetEnv("ISAKIT_RESOURCE_DIR"))
+  std::optional<std::string> dir = sys::Process::GetEnv("ISAKIT_RESOURCE_DIR");
+  if (dir && !dir->empty())
     return *dir;
-  SmallString<256> dir(
+  SmallString<256> path(
       sys::path::parent_path(sys::path::parent_path(executable)));
-  sys::path::append(dir, "share", "isakit");
-  return std::string(dir);
+  sys::path::append(path, "share", "isakit");
+  return std::string(path);
+}
+
+static bool isBytecodeFile(StringRef path) {
+  return sys::path::extension(path) == ".mlirbc";
 }
 
 static bool isMLIRFile(StringRef path) {
-  StringRef ext = sys::path::extension(path);
-  return ext == ".mlir" || ext == ".mlirbc";
+  return sys::path::extension(path) == ".mlir" || isBytecodeFile(path);
+}
+
+/// Returns whether a name is a Lean identifier that can name a module.
+static bool isLeanModuleName(StringRef name) {
+  return !name.empty() && (isAlpha(name.front()) || name.front() == '_') &&
+         llvm::all_of(name, [](char c) { return isAlnum(c) || c == '_'; });
 }
 
 namespace {
@@ -209,13 +218,24 @@ static std::string leanProjectModel() {
   return std::string(path);
 }
 
-/// Prints an argument of a shell command, quoted when the shell would
-/// otherwise split or expand it.
+/// Prints an argument of a shell command, in single quotes unless every
+/// character is one the shell takes literally.
 static void printShellArg(StringRef arg) {
   bool plain = !arg.empty() && llvm::all_of(arg, [](char c) {
     return isAlnum(c) || StringRef("_-+=/.,:@%").contains(c);
   });
-  sys::printArg(outs(), arg, !plain);
+  if (plain) {
+    outs() << arg;
+    return;
+  }
+  outs() << "'";
+  for (char c : arg) {
+    if (c == '\'')
+      outs() << "'\\''";
+    else
+      outs() << c;
+  }
+  outs() << "'";
 }
 
 /// Prints the developer tool commands that reproduce the run.
@@ -230,6 +250,11 @@ static void printToolCommands(StringRef binDir, EmitKind kind) {
     }
     outs() << "\n";
   };
+  if (!saveTemps.empty() && saveTemps != ".") {
+    outs() << "mkdir -p ";
+    printShellArg(saveTemps);
+    outs() << "\n";
+  }
   std::string seedArg = std::to_string(seed);
   std::string staticIR = inputFilename;
   if (!specFilename.empty()) {
@@ -242,8 +267,8 @@ static void printToolCommands(StringRef binDir, EmitKind kind) {
       print("isakit-run", {dynamicIR});
       return;
     }
-    staticIR = kind == EmitKind::MLIR ? std::string(outputFilename)
-                                      : tempPath(".static.mlir");
+    bool direct = kind == EmitKind::MLIR && !isBytecodeFile(outputFilename);
+    staticIR = direct ? std::string(outputFilename) : tempPath(".static.mlir");
     std::vector<std::string> args = {dynamicIR, "--config", configFilename};
     if (noSimplify)
       args.push_back("--no-simplify");
@@ -252,6 +277,9 @@ static void printToolCommands(StringRef binDir, EmitKind kind) {
                   {"--check", std::to_string(check), "--seed", seedArg});
     args.insert(args.end(), {"-o", staticIR});
     print("isakit-spec", args);
+    if (kind == EmitKind::MLIR && !direct)
+      print("isakit-opt",
+            {staticIR, "--emit-bytecode", "-o", std::string(outputFilename)});
   }
   if (kind != EmitKind::Lean)
     return;
@@ -393,7 +421,7 @@ static std::optional<EmitKind> validate() {
     return std::nullopt;
   }
   if (!inputFilename.empty()) {
-    if (!isMLIRFile(inputFilename)) {
+    if (inputFilename != "-" && !isMLIRFile(inputFilename)) {
       error(inputFilename + " is not static IR (.mlir, .mlirbc), pass a "
                             "specification with --spec");
       return std::nullopt;
@@ -426,16 +454,19 @@ static std::optional<EmitKind> validate() {
       error("--lean-project writes a Lean model and takes no -o");
       return std::nullopt;
     }
-    if (ns == "Isakit" || ns.find_first_of("./ ") != std::string::npos) {
-      error("--lean-project requires --namespace to be a plain name other "
+    if (!isLeanModuleName(ns) || ns == "Isakit") {
+      error("--lean-project requires --namespace to be an identifier other "
             "than Isakit");
+      return std::nullopt;
+    }
+    if (printCommands) {
+      error("-### does not support --lean-project");
       return std::nullopt;
     }
     return EmitKind::Lean;
   }
   if (kind == EmitKind::Default) {
-    StringRef ext = sys::path::extension(outputFilename);
-    kind = ext == ".mlir" ? EmitKind::MLIR : EmitKind::Lean;
+    kind = isMLIRFile(outputFilename) ? EmitKind::MLIR : EmitKind::Lean;
   }
   if (kind == EmitKind::MLIR && !inputFilename.empty()) {
     error("the input is already static IR");
@@ -500,7 +531,7 @@ int main(int argc, char **argv) {
   if (!specFilename.empty()) {
     mlir::OwningOpRef<mlir::ModuleOp> module = loadSpec(context, sourceMgr);
     if (!module)
-      return 1;
+      return run ? 3 : 1;
     if (!saveTemps.empty() && !isMLIRFile(specFilename) &&
         !writeModule(*module, tempPath(".dynamic.mlirbc"), true))
       return 1;
@@ -541,11 +572,22 @@ int main(int argc, char **argv) {
   }
 
   if (*kind == EmitKind::MLIR)
-    return writeModule(*staticModule, outputFilename, false) ? 0 : 1;
+    return writeModule(*staticModule, outputFilename,
+                       isBytecodeFile(outputFilename))
+               ? 0
+               : 1;
 
   StageTimer timer("emit lean");
   mlir::OwningOpRef<mlir::ModuleOp> prepared(staticModule->clone());
   if (failed(isakit::lean::prepare(*prepared)))
+    return 1;
+  isakit::lean::EmitOptions options;
+  options.ns = ns;
+  options.tests = leanTests;
+  options.seed = seed;
+  std::string model;
+  llvm::raw_string_ostream os(model);
+  if (failed(isakit::lean::emit(*prepared, *staticModule, options, os, errs())))
     return 1;
   if (!leanProject.empty() && !writeLeanProject(resourceDir))
     return 1;
@@ -555,13 +597,7 @@ int main(int argc, char **argv) {
   ToolOutputFile output(path, ec, sys::fs::OF_None);
   if (ec)
     return error("cannot write " + path + ": " + ec.message());
-  isakit::lean::EmitOptions options;
-  options.ns = ns;
-  options.tests = leanTests;
-  options.seed = seed;
-  if (failed(isakit::lean::emit(*prepared, *staticModule, options, output.os(),
-                                errs())))
-    return 1;
+  output.os() << model;
   output.keep();
   return 0;
 }

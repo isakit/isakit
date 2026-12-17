@@ -11,12 +11,22 @@ set(ISAKIT_HERDTOOLS7_DIR "${ISAKIT_SOURCE_DIR}/external/herdtools7" CACHE PATH
 
 set(resources)
 
+# Adds a file of the resource directory, at a path relative to it, which the
+# isakit-resources component installs.
+function(isakit_add_resource to)
+  get_filename_component(dir ${to} DIRECTORY)
+  install(FILES ${ISAKIT_RESOURCE_DIR}/${to} DESTINATION share/isakit/${dir}
+          COMPONENT isakit-resources)
+  set(resources ${resources} ${ISAKIT_RESOURCE_DIR}/${to} PARENT_SCOPE)
+endfunction()
+
 function(isakit_copy_resource from to)
   add_custom_command(OUTPUT ${ISAKIT_RESOURCE_DIR}/${to}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${from}
             ${ISAKIT_RESOURCE_DIR}/${to}
     DEPENDS ${from})
-  set(resources ${resources} ${ISAKIT_RESOURCE_DIR}/${to} PARENT_SCOPE)
+  isakit_add_resource(${to})
+  set(resources ${resources} PARENT_SCOPE)
 endfunction()
 
 file(GLOB_RECURSE lean_files RELATIVE ${ISAKIT_SOURCE_DIR}/lean
@@ -55,7 +65,7 @@ elseif(EXISTS ${aslref} AND EXISTS ${arm_asl}/all_instructions.asl)
     WORKING_DIRECTORY ${arm_asl}
     DEPENDS ${aslref} ${arm_paths}
     COMMENT "Serializing the Arm specification")
-  list(APPEND resources ${ISAKIT_RESOURCE_DIR}/${arm_ast})
+  isakit_add_resource(${arm_ast})
 else()
   message(STATUS "The Arm specification is not in the resource directory: "
                  "set ISAKIT_ARM_AST or run setup.sh")
@@ -76,8 +86,6 @@ set(ISAKIT_DEV_TOOLS
 )
 install(TARGETS ${ISAKIT_DEV_TOOLS} RUNTIME DESTINATION bin
         COMPONENT isakit-dev)
-install(DIRECTORY ${ISAKIT_RESOURCE_DIR}/ DESTINATION share/isakit
-        COMPONENT isakit-resources)
 
 set(ISAKIT_DISTRIBUTION_COMPONENTS "isakit;isakit-resources" CACHE STRING
     "Components that install-distribution installs")

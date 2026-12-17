@@ -1,11 +1,13 @@
 ; --run runs main of the specification and exits with its result, from a
-; serialized AST and from the dynamic IR written by --save-temps.
+; serialized AST and from the dynamic IR written by --save-temps. A
+; specification that cannot be read is an internal error.
 ;
 ; RUN: %aslref --no-exec --serialize-bin %t.msgpack %S/Inputs/run.asl
 ; RUN: not isakit --spec=%t.msgpack --run --save-temps=%t.temps > %t.out
 ; RUN: FileCheck %s < %t.out
 ; RUN: not isakit --spec=%t.temps/isakit.dynamic.mlirbc --run | FileCheck %s
 ; RUN: sh -c 'isakit --spec=%t.msgpack --run > /dev/null; test $? -eq 3'
+; RUN: sh -c 'isakit --spec=%t.missing.msgpack --run 2> /dev/null; test $? -eq 3'
 ; REQUIRES: aslref
 
 ; CHECK: 5

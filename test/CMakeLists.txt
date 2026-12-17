@@ -16,6 +16,7 @@ set(ISAKIT_TEST_DEPENDS
   isakit-opt
   isakit-run
   isakit-spec
+  isakit-resources
 )
 
 # The Lean tests build generated models against the support library.

@@ -35,6 +35,8 @@ set(ISAKIT_BINARY_DIR ${PROJECT_BINARY_DIR})
 
 file(STRINGS ${ISAKIT_SOURCE_DIR}/lean/lean-toolchain ISAKIT_LEAN_TOOLCHAIN
      LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${ISAKIT_SOURCE_DIR}/lean/lean-toolchain)
 configure_file(${ISAKIT_SOURCE_DIR}/include/isakit/Support/Config.h.cmake
                ${ISAKIT_BINARY_DIR}/include/isakit/Support/Config.h)
 
@@ -44,6 +46,9 @@ include_directories(${CIRCT_INCLUDE_DIRS})
 include_directories(${ISAKIT_SOURCE_DIR}/include)
 include_directories(${ISAKIT_BINARY_DIR}/include)
 link_directories(${LLVM_BUILD_LIBRARY_DIR})
+
+# The libraries are linked into the tools statically and are not installed.
+set(LLVM_INSTALL_TOOLCHAIN_ONLY ON)
 
 add_subdirectory(include/isakit)
 add_subdirectory(lib)
