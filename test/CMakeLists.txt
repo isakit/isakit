@@ -1,5 +1,7 @@
 # Generated Lean models are checked when Lake is installed.
 find_program(ISAKIT_LAKE lake)
+# Generated SMT-LIB relations are checked when Z3 is installed.
+find_program(ISAKIT_Z3 z3)
 
 configure_lit_site_cfg(
   ${CMAKE_CURRENT_SOURCE_DIR}/lit.site.cfg.py.in
@@ -15,6 +17,7 @@ set(ISAKIT_TEST_DEPENDS
   isakit-lean
   isakit-opt
   isakit-run
+  isakit-smt
   isakit-spec
   isakit-resources
 )

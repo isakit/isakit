@@ -28,8 +28,9 @@
 namespace isakit::model {
 
 /// Turns the control flow of the residual functions into structured control
-/// flow. The exits that end with isa.unreachable return poison values. A
-/// module of dynamic IR is an error that names the backend.
+/// flow. Poison values of the static IR become default values, and the exits
+/// that end with isa.unreachable return poison values. A module of dynamic IR
+/// is an error that names the backend.
 mlir::LogicalResult prepare(mlir::ModuleOp module, llvm::StringRef backend);
 
 /// Returns the width of an index into an array of `length` elements.

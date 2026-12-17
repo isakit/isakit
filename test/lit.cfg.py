@@ -25,6 +25,7 @@ llvm_config.add_tool_substitutions(
         "isakit-lean",
         "isakit-opt",
         "isakit-run",
+        "isakit-smt",
         "isakit-spec",
     ],
     tool_dirs,
@@ -42,6 +43,11 @@ if config.lake and not config.lake.endswith("NOTFOUND"):
     config.substitutions.append(
         ("%isakit_lean", os.path.join(config.isakit_src_root, "lean"))
     )
+
+# Generated SMT-LIB relations are checked with Z3.
+if config.z3 and not config.z3.endswith("NOTFOUND"):
+    config.available_features.add("z3")
+    config.substitutions.append(("%z3", config.z3))
 
 # Tests that need aslref or the extracted Arm specification run only after
 # setup.sh has prepared them.
