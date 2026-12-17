@@ -14,6 +14,7 @@
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Lean/Emitter.h"
+#include "isakit/Model/Model.h"
 #include "isakit/Specialize/Config.h"
 #include "isakit/Specialize/Evaluator.h"
 #include "isakit/Specialize/PartialEvaluator.h"
@@ -579,7 +580,7 @@ int main(int argc, char **argv) {
 
   StageTimer timer("emit lean");
   mlir::OwningOpRef<mlir::ModuleOp> prepared(staticModule->clone());
-  if (failed(isakit::lean::prepare(*prepared)))
+  if (failed(isakit::model::prepare(*prepared, "Lean")))
     return 1;
   isakit::lean::EmitOptions options;
   options.ns = ns;

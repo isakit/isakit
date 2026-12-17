@@ -25,12 +25,9 @@ struct EmitOptions {
   uint64_t seed = 1;
 };
 
-/// Turns the control flow of the residual functions into structured control
-/// flow for the emitter.
-mlir::LogicalResult prepare(mlir::ModuleOp module);
-
-/// Emits the model of a prepared module. The checks run the residual
-/// functions of `original`, the module before preparation.
+/// Emits the model of a module prepared with isakit::model::prepare. The
+/// checks run the residual functions of `original`, the module before
+/// preparation.
 mlir::LogicalResult emit(mlir::ModuleOp prepared, mlir::ModuleOp original,
                          const EmitOptions &options, llvm::raw_ostream &os,
                          llvm::raw_ostream &err);

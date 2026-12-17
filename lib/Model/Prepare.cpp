@@ -1,4 +1,4 @@
-//===- Prepare.cpp - Structured control flow for the Lean backend ---------===//
+//===- Prepare.cpp - Structured control flow for the backends -------------===//
 //
 // The partial evaluator proves the exits that end with isa.unreachable
 // infeasible, so they return poison values instead, and every exit of a
@@ -7,8 +7,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "isakit/Dialect/ISA/ISA.h"
-#include "isakit/Lean/Emitter.h"
+#include "isakit/Model/Model.h"
 
 #include "mlir/Conversion/ControlFlowToSCF/ControlFlowToSCF.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -19,10 +18,11 @@
 using namespace mlir;
 namespace ISA = isakit::isa;
 
-LogicalResult isakit::lean::prepare(ModuleOp module) {
+LogicalResult isakit::model::prepare(ModuleOp module, StringRef backend) {
   if (ISA::getStage(module) == ISA::Stage::Dynamic)
-    return module.emitError("the Lean backend requires static IR, but the "
-                            "module is dynamic IR");
+    return module.emitError("the " + backend +
+                            " backend requires static IR, but the module is "
+                            "dynamic IR");
   SmallVector<ISA::UnreachableOp> exits;
   module.walk([&](ISA::UnreachableOp op) { exits.push_back(op); });
   for (ISA::UnreachableOp op : exits) {
