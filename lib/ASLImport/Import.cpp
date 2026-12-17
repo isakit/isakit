@@ -1015,9 +1015,12 @@ Value BodyImporter::condExpr(const asl::CondExpr *e) {
     if (thenValue.getType() != elseValue.getType())
       return fail("conditional branches have different types",
                   thenValue.getType());
-    if (!thenConditions.empty() || !elseConditions.empty())
-      factConditions->push_back(arith::SelectOp::create(
-          b, loc, cond, all(thenConditions), all(elseConditions)));
+    if (!thenConditions.empty() || !elseConditions.empty()) {
+      Value thenFact = all(thenConditions);
+      Value elseFact = all(elseConditions);
+      factConditions->push_back(
+          arith::SelectOp::create(b, loc, cond, thenFact, elseFact));
+    }
     return arith::SelectOp::create(b, loc, cond, thenValue, elseValue);
   }
   Block *thenBlock = newBlock();
@@ -1103,8 +1106,11 @@ Value BodyImporter::binop(asl::Binop op, Value lhs, Value rhs) {
   }();
   bool isEquality = op == Binop::Eq || op == Binop::Ne;
 
-  if (op == Binop::StrConcat)
-    return ISA::StringConcatOp::create(b, loc, toString(lhs), toString(rhs));
+  if (op == Binop::StrConcat) {
+    Value lhsString = toString(lhs);
+    Value rhsString = toString(rhs);
+    return ISA::StringConcatOp::create(b, loc, lhsString, rhsString);
+  }
 
   if (isa<ap::IntType>(lt) && isa<ap::RealType>(rt) && op == Binop::Mul)
     return ap::RealMulOp::create(b, loc, ap::RealFromIntOp::create(b, loc, lhs),
@@ -1181,9 +1187,10 @@ Value BodyImporter::binop(asl::Binop op, Value lhs, Value rhs) {
   if (isa<ap::RealType>(lt) && isa<ap::IntType>(rt) && op == Binop::Pow) {
     Value zero = ap::RealConstantOp::create(
         b, loc, ap::RealAttr::get(ctx, APInt(2, 0), APInt(2, 1)));
-    check(ori(ap::RealCmpOp::create(b, loc, Predicate::ne, lhs, zero),
-              icmp(Predicate::ge, rhs, intConst(0))),
-          ISA::ErrorCode::BO, "zero raised to a negative power");
+    Value nonzero = ap::RealCmpOp::create(b, loc, Predicate::ne, lhs, zero);
+    Value nonnegative = icmp(Predicate::ge, rhs, intConst(0));
+    check(ori(nonzero, nonnegative), ISA::ErrorCode::BO,
+          "zero raised to a negative power");
     return ap::RealPowOp::create(b, loc, lhs, rhs);
   }
 
@@ -1271,9 +1278,11 @@ Value BodyImporter::toString(Value value) {
 /// bounds.
 Value BodyImporter::membership(Value value, ArrayRef<Value> bounds) {
   Value result = boolConst(false);
-  for (size_t k = 0; k + 1 < bounds.size(); k += 2)
-    result = ori(result, andi(icmp(Predicate::ge, value, bounds[k]),
-                              icmp(Predicate::le, value, bounds[k + 1])));
+  for (size_t k = 0; k + 1 < bounds.size(); k += 2) {
+    Value above = icmp(Predicate::ge, value, bounds[k]);
+    Value below = icmp(Predicate::le, value, bounds[k + 1]);
+    result = ori(result, andi(above, below));
+  }
   return result;
 }
 
@@ -1609,8 +1618,8 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
     if (base == "Replicate") {
       Value one = icmp(Predicate::eq, m, intConst(1));
       Value positive = icmp(Predicate::gt, m, intConst(0));
-      Value exact =
-          icmp(Predicate::eq, ap::IntModOp::create(b, loc, n, m), intConst(0));
+      Value remainder = ap::IntModOp::create(b, loc, n, m);
+      Value exact = icmp(Predicate::eq, remainder, intConst(0));
       check(ori(one, andi(positive, exact)), ISA::ErrorCode::BO,
             "inexact division");
       check(icmp(Predicate::ge, n, intConst(0)), ISA::ErrorCode::BI,
@@ -1629,10 +1638,11 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
        base == "BitCount") &&
       params.size() == 1 && args.size() == 1 && isBits(args[0])) {
     Value x = args[0];
-    if (base.ends_with("NZ"))
-      check(
-          icmp(Predicate::ne, ap::BitsToUIntOp::create(b, loc, x), intConst(0)),
-          ISA::ErrorCode::DAF, "assertion failed");
+    if (base.ends_with("NZ")) {
+      Value value = ap::BitsToUIntOp::create(b, loc, x);
+      check(icmp(Predicate::ne, value, intConst(0)), ISA::ErrorCode::DAF,
+            "assertion failed");
+    }
     if (base.starts_with("Highest"))
       return ap::BitsHighestSetBitOp::create(b, loc, x).getResult();
     if (base.starts_with("Lowest"))
@@ -1652,8 +1662,8 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
     Value mask = ap::BitsShlOp::create(b, loc, ones, y);
     Value low = ap::BitsNotOp::create(b, loc, mask);
     auto isZero = [&](Value v) {
-      return icmp(Predicate::eq, ap::BitsToUIntOp::create(b, loc, v),
-                  intConst(0));
+      Value value = ap::BitsToUIntOp::create(b, loc, v);
+      return icmp(Predicate::eq, value, intConst(0));
     };
     Value high = ap::IntSubOp::create(b, loc, n, y);
     if (base == "AlignDown") {
@@ -1671,13 +1681,14 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
     }
     Value nZero = icmp(Predicate::eq, n, intConst(0));
     if (base == "IsAlignedP2") {
-      check(ori(ori(nZero, icmp(Predicate::eq, y, intConst(0))),
-                sliceInside(x, intConst(0), y)),
-            ISA::ErrorCode::BI, "slice out of range");
+      Value trivial = ori(nZero, icmp(Predicate::eq, y, intConst(0)));
+      Value inside = sliceInside(x, intConst(0), y);
+      check(ori(trivial, inside), ISA::ErrorCode::BI, "slice out of range");
       return isZero(ap::BitsAndOp::create(b, loc, x, low));
     }
-    check(ori(ori(nZero, icmp(Predicate::eq, n, y)), sliceInside(x, y, high)),
-          ISA::ErrorCode::BI, "slice out of range");
+    Value trivial = ori(nZero, icmp(Predicate::eq, n, y));
+    Value inside = sliceInside(x, y, high);
+    check(ori(trivial, inside), ISA::ErrorCode::BI, "slice out of range");
     if (base == "AlignDownP2")
       return ap::BitsAndOp::create(b, loc, x, mask).getResult();
     return up;
@@ -1692,8 +1703,9 @@ Value BodyImporter::primitive(StringRef name, ArrayRef<Value> args) {
   if (name == "UInt" && isa<ap::BitsType>(x.getType()))
     return ap::BitsToUIntOp::create(b, loc, x);
   if (name == "SInt" && isa<ap::BitsType>(x.getType())) {
-    check(icmp(Predicate::gt, ap::BitsWidthOp::create(b, loc, x), intConst(0)),
-          ISA::ErrorCode::DAF, "SInt of an empty bitvector");
+    Value width = ap::BitsWidthOp::create(b, loc, x);
+    check(icmp(Predicate::gt, width, intConst(0)), ISA::ErrorCode::DAF,
+          "SInt of an empty bitvector");
     return ap::BitsToSIntOp::create(b, loc, x);
   }
   if (name == "FloorLog2" && isa<ap::IntType>(x.getType())) {
@@ -1719,7 +1731,8 @@ std::pair<Value, Value> BodyImporter::slice(const asl::Slice &s) {
   case asl::Slice::Kind::Range: {
     Value high = index(s.first);
     Value low = index(s.second);
-    Value width = add(ap::IntSubOp::create(b, loc, high, low), intConst(1));
+    Value difference = ap::IntSubOp::create(b, loc, high, low);
+    Value width = add(difference, intConst(1));
     return {low, width};
   }
   case asl::Slice::Kind::Length:
@@ -1758,12 +1771,13 @@ void BodyImporter::checkSlice(Value bits, Value lo, Value width) {
 Value BodyImporter::sliceInside(Value bits, Value lo, Value width) {
   Value zero = intConst(0);
   Value size = ap::BitsWidthOp::create(b, loc, bits);
-  Value inside = andi(
-      icmp(Predicate::le, add(lo, width), size),
-      ori(icmp(Predicate::gt, width, zero), icmp(Predicate::lt, lo, size)));
-  return andi(
-      andi(icmp(Predicate::ge, lo, zero), icmp(Predicate::ge, width, zero)),
-      inside);
+  Value fits = icmp(Predicate::le, add(lo, width), size);
+  Value nonempty = icmp(Predicate::gt, width, zero);
+  Value starts = icmp(Predicate::lt, lo, size);
+  Value inside = andi(fits, ori(nonempty, starts));
+  Value loValid = icmp(Predicate::ge, lo, zero);
+  Value widthValid = icmp(Predicate::ge, width, zero);
+  return andi(andi(loValid, widthValid), inside);
 }
 
 Value BodyImporter::extractBits(Value bits, Value lo, Value width) {
@@ -1789,9 +1803,10 @@ Value BodyImporter::sliceValue(Value base, ArrayRef<asl::Slice> slices) {
   for (auto [lo, width] : ranges) {
     if (isInt) {
       Value zero = intConst(0);
-      check(
-          andi(icmp(Predicate::ge, lo, zero), icmp(Predicate::ge, width, zero)),
-          ISA::ErrorCode::BI, "slice out of range");
+      Value loValid = icmp(Predicate::ge, lo, zero);
+      Value widthValid = icmp(Predicate::ge, width, zero);
+      check(andi(loValid, widthValid), ISA::ErrorCode::BI,
+            "slice out of range");
       parts.push_back(ap::IntExtractOp::create(b, loc, base, lo, width));
     } else {
       parts.push_back(extractBits(base, lo, width));
@@ -1809,9 +1824,10 @@ Value BodyImporter::arrayGet(Value array, Value i) {
   if (isa<ISA::EnumType>(i.getType()))
     i = ISA::EnumIndexOp::create(b, loc, i);
   Value length = ISA::ArrayLengthOp::create(b, loc, array);
-  check(
-      andi(icmp(Predicate::ge, i, intConst(0)), icmp(Predicate::lt, i, length)),
-      ISA::ErrorCode::BI, "array index out of range");
+  Value nonnegative = icmp(Predicate::ge, i, intConst(0));
+  Value below = icmp(Predicate::lt, i, length);
+  check(andi(nonnegative, below), ISA::ErrorCode::BI,
+        "array index out of range");
   return ISA::ArrayGetOp::create(b, loc, array, i);
 }
 
@@ -1848,9 +1864,11 @@ Value BodyImporter::pattern(Value subject, const asl::Pattern &p) {
     return binop(asl::Binop::Ge, subject, expr(p.first));
   case asl::Pattern::Kind::Leq:
     return binop(asl::Binop::Le, subject, expr(p.first));
-  case asl::Pattern::Kind::Range:
-    return andi(binop(asl::Binop::Ge, subject, expr(p.first)),
-                binop(asl::Binop::Le, subject, expr(p.second)));
+  case asl::Pattern::Kind::Range: {
+    Value above = binop(asl::Binop::Ge, subject, expr(p.first));
+    Value below = binop(asl::Binop::Le, subject, expr(p.second));
+    return andi(above, below);
+  }
   case asl::Pattern::Kind::Mask: {
     unsigned width = p.mask.size();
     APInt care = width ? APInt(width, 0) : APInt::getZeroWidth();
@@ -2062,7 +2080,8 @@ BodyImporter::LoopLimit BodyImporter::loopLimit(const asl::Expr *limit) {
 void BodyImporter::countIteration(const LoopLimit &limit) {
   if (!limit.counter)
     return;
-  Value next = add(var::LoadOp::create(b, loc, limit.counter), intConst(1));
+  Value count = var::LoadOp::create(b, loc, limit.counter);
+  Value next = add(count, intConst(1));
   var::StoreOp::create(b, loc, next, limit.counter);
   check(icmp(Predicate::le, next, limit.bound), ISA::ErrorCode::LE,
         "loop limit exceeded");
@@ -2291,9 +2310,10 @@ void BodyImporter::assign(const asl::LExpr *le, Value value) {
     if (isa<ISA::EnumType>(i.getType()))
       i = ISA::EnumIndexOp::create(b, loc, i);
     Value length = ISA::ArrayLengthOp::create(b, loc, old);
-    check(andi(icmp(Predicate::ge, i, intConst(0)),
-               icmp(Predicate::lt, i, length)),
-          ISA::ErrorCode::BI, "array index out of range");
+    Value nonnegative = icmp(Predicate::ge, i, intConst(0));
+    Value below = icmp(Predicate::lt, i, length);
+    check(andi(nonnegative, below), ISA::ErrorCode::BI,
+          "array index out of range");
     assign(s->base, ISA::ArraySetOp::create(b, loc, old, i, value));
     return;
   }
@@ -2312,9 +2332,9 @@ void BodyImporter::assign(const asl::LExpr *le, Value value) {
       for (size_t j = i + 1; j < ranges.size(); ++j) {
         auto [lo1, w1] = ranges[i];
         auto [lo2, w2] = ranges[j];
-        check(ori(icmp(Predicate::le, add(lo1, w1), lo2),
-                  icmp(Predicate::le, add(lo2, w2), lo1)),
-              ISA::ErrorCode::OSA, "overlapping slices");
+        Value before = icmp(Predicate::le, add(lo1, w1), lo2);
+        Value after = icmp(Predicate::le, add(lo2, w2), lo1);
+        check(ori(before, after), ISA::ErrorCode::OSA, "overlapping slices");
       }
     // The last slice receives the least significant bits of the value. The
     // type checker makes the width of the value the sum of the slice widths,
@@ -2341,8 +2361,9 @@ void BodyImporter::assign(const asl::LExpr *le, Value value) {
         fail("assignment to an unknown field " + field);
         return;
       }
-      Value piece =
-          extractBits(value, intConst(range.first), intConst(range.second));
+      Value lo = intConst(range.first);
+      Value width = intConst(range.second);
+      Value piece = extractBits(value, lo, width);
       old = hw::StructInjectOp::create(b, loc, old, field, piece);
     }
     assign(s->base, old);
@@ -2361,8 +2382,9 @@ void BodyImporter::assign(const asl::LExpr *le, Value value) {
         fail("assignment to an unknown field " + field);
         return;
       }
-      Value piece =
-          extractBits(value, intConst(range.first), intConst(range.second));
+      Value lo = intConst(range.first);
+      Value width = intConst(range.second);
+      Value piece = extractBits(value, lo, width);
       old = hw::StructInjectOp::create(b, loc, old, field, piece);
     }
     writeVar(s->collection, old);
