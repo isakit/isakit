@@ -109,6 +109,9 @@ std::optional<Rational> div(const Rational &a, const Rational &b);
 std::optional<Rational> pow(const Rational &a, const APInt &b, unsigned limit);
 int compare(const Rational &a, const Rational &b);
 APInt round(const Rational &a, APInt::Rounding rounding);
+/// The floor of the base-2 logarithm of the absolute value of a nonzero
+/// rational.
+APInt ilog2(const Rational &a);
 
 /// Returns the number of bits of the larger part of a rational.
 unsigned bitWidth(const Rational &a);

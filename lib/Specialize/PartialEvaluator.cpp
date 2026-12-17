@@ -11,446 +11,23 @@
 //===----------------------------------------------------------------------===//
 
 #include "isakit/Specialize/PartialEvaluator.h"
-#include "Configured.h"
-#include "isakit/Dialect/AP/AP.h"
-#include "isakit/Dialect/AP/Arith.h"
-#include "isakit/Dialect/ISA/ISA.h"
+#include "Specializer.h"
+
 #include "isakit/Dialect/Var/Var.h"
 
-#include "circt/Dialect/Comb/CombOps.h"
-#include "circt/Dialect/HW/HWOps.h"
-#include "mlir/Analysis/Liveness.h"
-#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
-#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
-#include "mlir/IR/Dominance.h"
-#include "mlir/IR/SymbolTable.h"
 #include "mlir/IR/Verifier.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Transforms/Passes.h"
-#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/thread.h"
 
-using namespace mlir;
 using namespace isakit::spec;
-namespace ap = isakit::ap;
-namespace num = isakit::ap::num;
+using namespace isakit::spec::detail;
 namespace var = isakit::var;
-namespace ISA = isakit::isa;
-namespace comb = circt::comb;
-namespace hw = circt::hw;
-using llvm::APInt;
-
-//===----------------------------------------------------------------------===//
-// Partially static values
-//===----------------------------------------------------------------------===//
-
-namespace {
-
-/// An inclusive range of integers.
-struct Interval {
-  APInt lo, hi;
-};
-
-Interval point(const APInt &v) { return {v, v}; }
-
-APInt minOf(const APInt &a, const APInt &b) {
-  return num::compare(a, b) <= 0 ? a : b;
-}
-
-APInt maxOf(const APInt &a, const APInt &b) {
-  return num::compare(a, b) >= 0 ? a : b;
-}
-
-Interval hull(const Interval &a, const Interval &b) {
-  return {minOf(a.lo, b.lo), maxOf(a.hi, b.hi)};
-}
-
-/// Returns the interval spanning a set of values.
-Interval span(ArrayRef<APInt> values) {
-  Interval r = point(values.front());
-  for (const APInt &v : values.drop_front())
-    r = hull(r, point(v));
-  return r;
-}
-
-/// Returns the width of the smallest signed integer type covering a range,
-/// with at least two bits so that integers stay apart from booleans.
-unsigned widthOf(const Interval &r) {
-  return std::max({2u, r.lo.getSignificantBits(), r.hi.getSignificantBits()});
-}
-
-bool isPoint(const Interval &r) { return num::compare(r.lo, r.hi) == 0; }
-
-/// A run of bits of a partially static bitvector.
-struct Segment {
-  unsigned width = 0;
-  std::optional<APInt> constant;
-  Value residual;
-  unsigned low = 0;
-};
-
-/// What the residual code knows about a dynamic scalar.
-struct Dyn {
-  /// The residual value of an integer, boolean, or enumeration label.
-  Value residual;
-  /// The range of an integer.
-  std::optional<Interval> range;
-  /// The bits of a bitvector, least significant first.
-  SmallVector<Segment> segments;
-};
-
-class PValue {
-public:
-  enum class Kind { Static, Dynamic, Aggregate, Exception, Unread, Global };
-
-  static PValue of(RuntimeValue v) {
-    PValue p;
-    p.value = std::move(v);
-    return p;
-  }
-  static PValue dynamic(Dyn d) {
-    PValue p;
-    p.kind = Kind::Dynamic;
-    p.dyn = std::make_shared<const Dyn>(std::move(d));
-    return p;
-  }
-  static PValue aggregate(std::vector<PValue> elements) {
-    if (llvm::all_of(elements, [](const PValue &e) {
-          return e.isStatic() && !e.fixed;
-        })) {
-      Elements values;
-      for (PValue &e : elements)
-        values.push_back(e.value);
-      return of(RuntimeValue::aggregate(std::move(values)));
-    }
-    PValue p;
-    p.kind = Kind::Aggregate;
-    p.elements =
-        std::make_shared<const std::vector<PValue>>(std::move(elements));
-    return p;
-  }
-  static PValue exception(StringAttr type, PValue payload) {
-    if (payload.isStatic())
-      return of(RuntimeValue::exception(type, payload.value));
-    PValue p;
-    p.kind = Kind::Exception;
-    p.name = type;
-    p.payload = std::make_shared<const PValue>(std::move(payload));
-    return p;
-  }
-  static PValue unread(unsigned input) {
-    PValue p;
-    p.kind = Kind::Unread;
-    p.input = input;
-    return p;
-  }
-  static PValue global(StringAttr name) {
-    PValue p;
-    p.kind = Kind::Global;
-    p.name = name;
-    return p;
-  }
-
-  bool isStatic() const { return kind == Kind::Static; }
-  bool isUnspecified() const { return isStatic() && value.isUnspecified(); }
-
-  /// Returns a static value that the residual value `origin` equals on the
-  /// path holding it.
-  PValue from(Value residual) const {
-    PValue p = *this;
-    p.origin = residual;
-    return p;
-  }
-
-  Kind kind = Kind::Static;
-  RuntimeValue value;
-  /// A residual value equal to a static value.
-  Value origin;
-  /// Whether a value depends on an ARBITRARY integer without a range, which
-  /// the evaluator fixes to zero. It may be data but may not decide control
-  /// flow or a shape.
-  bool fixed = false;
-  std::shared_ptr<const Dyn> dyn;
-  std::shared_ptr<const std::vector<PValue>> elements;
-  std::shared_ptr<const PValue> payload;
-  StringAttr name;
-  unsigned input = 0;
-};
-
-bool sameSegments(const Dyn &a, const Dyn &b) {
-  if (a.segments.size() != b.segments.size())
-    return false;
-  for (auto [x, y] : llvm::zip(a.segments, b.segments)) {
-    if (x.width != y.width || x.residual != y.residual || x.low != y.low ||
-        x.constant.has_value() != y.constant.has_value())
-      return false;
-    if (x.constant && *x.constant != *y.constant)
-      return false;
-  }
-  return true;
-}
-
-/// Returns whether two values are the same value.
-bool same(const PValue &a, const PValue &b) {
-  if (a.kind != b.kind)
-    return false;
-  switch (a.kind) {
-  case PValue::Kind::Static:
-    return equal(a.value, b.value);
-  case PValue::Kind::Dynamic:
-    if (a.dyn == b.dyn)
-      return true;
-    if (!a.dyn->segments.empty() || !b.dyn->segments.empty())
-      return sameSegments(*a.dyn, *b.dyn);
-    if (a.dyn->residual != b.dyn->residual)
-      return false;
-    if (a.dyn->range.has_value() != b.dyn->range.has_value())
-      return false;
-    return !a.dyn->range ||
-           (num::compare(a.dyn->range->lo, b.dyn->range->lo) == 0 &&
-            num::compare(a.dyn->range->hi, b.dyn->range->hi) == 0);
-  case PValue::Kind::Aggregate:
-    return llvm::equal(*a.elements, *b.elements, same);
-  case PValue::Kind::Exception:
-    return a.name == b.name && same(*a.payload, *b.payload);
-  case PValue::Kind::Unread:
-    return a.input == b.input;
-  case PValue::Kind::Global:
-    return a.name == b.name;
-  }
-  return false;
-}
-
-/// Returns whether a value is a whole array in the residual code.
-bool isWhole(const PValue &v) {
-  return v.kind == PValue::Kind::Dynamic && v.dyn->residual &&
-         llvm::isa<hw::ArrayType>(v.dyn->residual.getType());
-}
-
-/// Returns whether an operand of an operation selects a value or decides a
-/// shape, which a fixed choice may not.
-bool decidesShape(Operation &op, unsigned operand) {
-  if (isa<arith::SelectOp, ISA::ArrayFillOp>(op))
-    return operand == 0;
-  if (isa<ap::BitsExtractOp, ap::IntExtractOp, ap::BitsZExtOp, ap::BitsSExtOp,
-          ap::BitsReplicateOp, ISA::ArrayGetOp, ISA::ArraySetOp>(op))
-    return operand >= 1;
-  if (isa<ap::BitsInsertOp>(op))
-    return operand == 1;
-  return false;
-}
-
-/// Returns the width of the index of an array of a length.
-unsigned indexWidth(uint64_t length) { return llvm::Log2_64_Ceil(length); }
-
-unsigned bitsWidth(const Dyn &d) {
-  unsigned width = 0;
-  for (const Segment &s : d.segments)
-    width += s.width;
-  return width;
-}
-
-//===----------------------------------------------------------------------===//
-// Paths
-//===----------------------------------------------------------------------===//
-
-struct Frame {
-  func::FuncOp func;
-  DenseMap<Value, PValue> values;
-  Block::iterator ip;
-  /// The call or invoke waiting for the frame above.
-  Operation *pending = nullptr;
-};
-
-struct Path {
-  SmallVector<std::shared_ptr<Frame>> frames;
-  /// The values of the globals the path touched.
-  llvm::MapVector<StringAttr, PValue> globals;
-  Block *insert = nullptr;
-  /// The residual conditions the path assumes, with their values.
-  std::vector<std::pair<Value, bool>> facts;
-};
-
-/// A path that ended the root.
-struct Exit {
-  Path path;
-  std::string outcome;
-  StringAttr exceptionType;
-  std::optional<PValue> payload;
-};
-
-/// A global, or an element of one, whose initial value the root reads.
-struct InputInfo {
-  StringAttr global;
-  SmallVector<unsigned> path;
-  Type type;
-  RuntimeValue initial;
-  std::optional<Interval> range;
-  Value argument;
-  DenseMap<unsigned, unsigned> children;
-  /// The input this input is an element of.
-  std::optional<unsigned> parent;
-};
-
-struct Pinned {
-  StatePath where;
-  RuntimeValue value;
-};
-
-enum class Step { Continue, Terminated, Failed, Split };
-
-//===----------------------------------------------------------------------===//
-// The specializer
-//===----------------------------------------------------------------------===//
-
-class Specializer {
-public:
-  Specializer(ModuleOp module, const Config &config,
-              const EvaluatorOptions &options, llvm::raw_ostream &err)
-      : module(module), config(config), options(options), err(err),
-        symbols(module), machine(module, options, llvm::nulls(), err),
-        builder(module.getContext()) {}
-
-  OwningOpRef<ModuleOp> run();
-
-private:
-  ModuleOp module;
-  const Config &config;
-  const EvaluatorOptions &options;
-  llvm::raw_ostream &err;
-  SymbolTable symbols;
-  Machine machine;
-  OpBuilder builder;
-  ModuleOp residual;
-  bool failed = false;
-  uint64_t steps = 0;
-  /// The path whose operation is being evaluated, for error messages.
-  const Path *active = nullptr;
-  std::vector<Pinned> pinned;
-  DenseMap<Operation *, std::unique_ptr<PostDominanceInfo>> postDominance;
-  DenseMap<Operation *, std::unique_ptr<Liveness>> liveness;
-
-  // The state of the root being specialized.
-  func::FuncOp function;
-  Block *entry = nullptr;
-  SmallVector<std::string> argNames;
-  SmallVector<std::optional<Interval>> argRanges;
-  std::vector<InputInfo> inputs;
-  DenseMap<StringAttr, unsigned> rootInputs;
-  llvm::StringMap<Value> choices;
-  DenseMap<StringAttr, PValue> initialGlobals;
-  std::vector<Exit> exits;
-  /// The encoding pattern of the root, with x for free bits.
-  std::string encoding;
-  /// Whether the residual code holds a value of a fixed choice.
-  bool fixedUsed = false;
-  /// The slices of function arguments, created once at the start of the
-  /// function so that values depending on the same bits share them.
-  DenseMap<std::tuple<Value, unsigned, unsigned>, Value> argSlices;
-  SmallVector<std::pair<size_t, Operation *>> activeBranches;
-  /// A dynamic integer that an operation needs as a static width, which the
-  /// path is split on.
-  std::optional<std::pair<Value, Interval>> splitRequest;
-
-  bool fail(Location loc, const Twine &message);
-  bool specializeRoot(const Root &root);
-  bool finalize(Location loc);
-
-  // Paths.
-  Frame &top(Path &p);
-  PValue get(Path &p, Value v);
-  void set(Path &p, Value v, PValue value);
-  void enter(Path &p, Block *block, ArrayRef<PValue> args);
-  SmallVector<PValue> values(Path &p, ValueRange range);
-  SmallVector<Path> runPath(Path p, Operation *stop, size_t depth);
-  Step step(Path &p, Operation &op);
-  Step call(Path &p, Operation &op, StringRef callee, SmallVector<PValue> args);
-  Step unwind(Path &p, PValue exception, Location loc);
-  void exitWith(Path &p, std::string outcome);
-  Block *postDominator(func::FuncOp func, Block *block);
-  void refine(Path &p, Value condition, bool taken);
-  SmallVector<Path> mergePaths(SmallVector<Path> paths);
-  SmallVector<Path> continueMerged(SmallVector<Path> arrived, Operation *stop,
-                                   size_t depth);
-  bool isLive(Value v, Operation *at);
-  Operation *positionOf(Frame &frame);
-  bool compatible(const PValue &a, const PValue &b, Type type);
-  std::optional<Path> mergeCluster(ArrayRef<Path *> paths, Location loc);
-  std::optional<PValue> mergeValues(ArrayRef<Path *> paths,
-                                    ArrayRef<PValue> vals, Type type,
-                                    Block *join,
-                                    std::vector<SmallVector<Value>> &incoming,
-                                    Location loc);
-  std::optional<PValue> mergeValuesOf(ArrayRef<Path *> paths,
-                                      ArrayRef<PValue> vals, Type type,
-                                      Block *join,
-                                      std::vector<SmallVector<Value>> &incoming,
-                                      Location loc);
-
-  // State.
-  unsigned rootInput(StringAttr global);
-  unsigned childInput(unsigned id, unsigned index);
-  PValue initialGlobal(StringAttr name);
-  PValue readGlobal(Path &p, StringAttr name);
-  std::optional<SmallVector<PValue>> elementsOf(const PValue &v, Type type);
-  PValue withLeaf(const PValue &base, ArrayRef<unsigned> path, Type type,
-                  const PValue &leaf);
-  PValue leafValue(Path &p, const StatePath &where);
-  Value argument(unsigned input, Location loc);
-  Value wholeArgument(unsigned input, Location loc);
-  std::optional<unsigned> arrayInput(ArrayRef<PValue> elements);
-  Value arrayIndex(Path &p, const PValue &index, Interval range,
-                   uint64_t length, Location loc);
-  PValue elementValue(Path &p, Value residual, Type type);
-  Value addArgument(Type type, std::string name, std::optional<Interval> range,
-                    Location loc);
-
-  // Residual code.
-  OpBuilder at(Path &p) { return OpBuilder::atBlockEnd(p.insert); }
-  Value constant(Path &p, const APInt &v, Location loc);
-  Value slice(Path &p, Value residual, unsigned low, unsigned width,
-              Location loc);
-  Type typeOf(const PValue &v, Type type);
-  Value materialize(Path &p, const PValue &v, Type type, Type target,
-                    Location loc);
-  PValue scalar(Path &p, const PValue &v, Type type, Location loc);
-  std::optional<Interval> rangeOf(const PValue &v);
-  Value intAt(Path &p, const PValue &v, unsigned width, Location loc);
-  PValue intValue(Value residual, Interval range);
-  PValue bitsValue(SmallVector<Segment> segments);
-  PValue bitsOf(Path &p, Value residual);
-  std::optional<SmallVector<Segment>> segmentsOf(Path &p, const PValue &v,
-                                                 Location loc);
-  PValue select(Path &p, Value condition, const PValue &t, const PValue &f,
-                Type type, Location loc);
-  bool dynamicOp(Path &p, Operation &op, SmallVector<PValue> &operands);
-  bool needStatic(Path &p, Operation &op, unsigned operand, const PValue &v,
-                  StringRef what = "width");
-  SmallVector<Path> split(Path p, Operation &op, Operation *stop, size_t depth);
-  void substitute(Path &p, const DenseMap<Value, RuntimeValue> &assignment);
-  std::optional<RuntimeValue>
-  evaluateResidual(Value v, const DenseMap<Value, RuntimeValue> &assignment,
-                   DenseMap<Value, std::optional<RuntimeValue>> &memo);
-  void collectSources(Value v, llvm::SetVector<Value> &sources, bool &closed,
-                      DenseSet<Value> &seen);
-  bool infeasible(Path &p, Operation &op, ArrayRef<PValue> operands);
-  bool arbitrary(Path &p, ISA::ArbitraryOp op);
-  std::optional<PValue> arbitraryValue(Path &p, Type type,
-                                       ArrayRef<RuntimeValue> shape,
-                                       ArrayRef<int64_t> ranges,
-                                       size_t &operand, size_t &integer,
-                                       Location loc);
-  std::optional<RuntimeValue> lookahead(Path &p, Value v, Value forbidden,
-                                        unsigned depth);
-  Type cutResultType(Path &p, Value result, Type type, Location loc);
-  Type unionType(ArrayRef<PValue> vals, Type type);
-};
-
-} // namespace
 
 bool Specializer::fail(Location loc, const Twine &message) {
   if (!failed) {
@@ -514,7 +91,10 @@ void Specializer::exitWith(Path &p, std::string outcome) {
   exits.push_back(Exit{p, std::move(outcome), {}, std::nullopt});
 }
 
+/// Returns the immediate postdominator of a block, or null when it has none.
 Block *Specializer::postDominator(func::FuncOp func, Block *block) {
+  if (func.getBody().hasOneBlock())
+    return nullptr;
   std::unique_ptr<PostDominanceInfo> &info = postDominance[func];
   if (!info)
     info = std::make_unique<PostDominanceInfo>(func);
@@ -565,6 +145,19 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
         continue;
       }
       std::pair<size_t, Operation *> key{p.frames.size(), &op};
+      // A loop that keeps a dynamic condition is split on an integer of few
+      // values that the condition depends on, so that the copies can decide
+      // the condition.
+      if (llvm::count(activeBranches, key) == 8 &&
+          !llvm::is_contained(p.loopSplits, key))
+        if (std::optional<PValue> v =
+                loopKey(p, branch.getCondition(), op.getBlock())) {
+          p.loopSplits.push_back(key);
+          splitRequest = {*v, *rangeOf(*v)};
+          for (Path &q : split(std::move(p), op, stop, depth))
+            done.push_back(std::move(q));
+          return done;
+        }
       if (llvm::count(activeBranches, key) > 300) {
         fail(op.getLoc(), "loop with a dynamic condition");
         return {};
@@ -602,6 +195,11 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
       activeBranches.pop_back();
       if (failed)
         return {};
+      // A path that leaves the outermost nesting of a loop may split the
+      // next run of the loop again.
+      if (!llvm::is_contained(activeBranches, key))
+        for (Path &q : arrived)
+          llvm::erase(q.loopSplits, key);
       return continueMerged(std::move(arrived), stop, depth);
     }
     ++top(p).ip;
@@ -621,10 +219,63 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
   return {};
 }
 
+/// Returns whether a block lies in the innermost loop of another block of
+/// the same function.
+bool Specializer::inLoopOf(Block *block, Block *of) {
+  Region *region = of->getParent();
+  if (region->hasOneBlock())
+    return false;
+  Loops &l = loops[region];
+  if (!l.info) {
+    l.dominance = std::make_unique<DominanceInfo>(region->getParentOp());
+    l.info = std::make_unique<CFGLoopInfo>(l.dominance->getDomTree(region));
+  }
+  CFGLoop *loop = l.info->getLoopFor(of);
+  return loop && loop->contains(block);
+}
+
+/// Returns whether a block of the dynamic IR can reach itself.
+bool Specializer::onCycle(Block *block) {
+  auto [it, inserted] = cycles.try_emplace(block, false);
+  if (!inserted)
+    return it->second;
+  SmallVector<Block *> work(block->getSuccessors());
+  DenseSet<Block *> seen;
+  bool found = false;
+  while (!work.empty() && !found) {
+    Block *b = work.pop_back_val();
+    if (b == block)
+      found = true;
+    else if (seen.insert(b).second)
+      llvm::append_range(work, b->getSuccessors());
+  }
+  cycles[block] = found;
+  return found;
+}
+
 void Specializer::refine(Path &p, Value condition, bool taken) {
   Operation *def = condition.getDefiningOp();
-  if (!def)
+  if (!def) {
+    // A block argument holds a condition that an operation of the same
+    // function computed, which refines the operands of that operation while
+    // the frame holds the same residual value for it. The operation must lie
+    // on no cycle, since a loop may define its operands again after it.
+    auto &values = p.frames.back()->values;
+    auto it = values.find(condition);
+    if (it == values.end() || it->second.kind != PValue::Kind::Dynamic ||
+        !it->second.dyn->residual)
+      return;
+    auto origin = conditions.find(it->second.dyn->residual);
+    if (origin == conditions.end() || !origin->second.getDefiningOp() ||
+        onCycle(origin->second.getDefiningOp()->getBlock()))
+      return;
+    auto known = values.find(origin->second);
+    if (known == values.end() || known->second.kind != PValue::Kind::Dynamic ||
+        known->second.dyn->residual != it->second.dyn->residual)
+      return;
+    refine(p, origin->second, taken);
     return;
+  }
   // A merge drops the values that are dead after the condition. A dropped
   // constant is evaluated again, and another dropped value is not refined.
   auto lookup = [&](Value v) -> std::optional<PValue> {
@@ -648,10 +299,21 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
       refine(p, x.getLhs(), !taken);
     return;
   }
+  // A conjunction that is false, or a disjunction that is true, decides an
+  // operand whose other operand is static.
+  auto isStatic = [&](Value v, bool value) {
+    std::optional<PValue> found = lookup(v);
+    return found && found->isStatic() && !found->value.isUnspecified() &&
+           found->value.getBool() == value;
+  };
   if (auto a = dyn_cast<arith::AndIOp>(def)) {
     if (taken) {
       refine(p, a.getLhs(), true);
       refine(p, a.getRhs(), true);
+    } else if (isStatic(a.getLhs(), true)) {
+      refine(p, a.getRhs(), false);
+    } else if (isStatic(a.getRhs(), true)) {
+      refine(p, a.getLhs(), false);
     }
     return;
   }
@@ -659,7 +321,50 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
     if (!taken) {
       refine(p, o.getLhs(), false);
       refine(p, o.getRhs(), false);
+    } else if (isStatic(o.getLhs(), false)) {
+      refine(p, o.getRhs(), true);
+    } else if (isStatic(o.getRhs(), false)) {
+      refine(p, o.getLhs(), true);
     }
+    return;
+  }
+  if (auto cmp = dyn_cast<ap::RealCmpOp>(def)) {
+    // A real compared with zero has the sign the comparison decides. A real
+    // that is zero has the same value with either sign.
+    std::optional<PValue> la = lookup(cmp.getLhs()), lb = lookup(cmp.getRhs());
+    if (!la || !lb)
+      return;
+    auto zero = [](const PValue &v) {
+      return v.isStatic() && v.value.getKind() == RuntimeValue::Kind::Real &&
+             v.value.getReal().numerator.isZero();
+    };
+    Value x = cmp.getLhs();
+    PValue px = *la;
+    bool below;
+    switch (cmp.getPredicate()) {
+    case ap::Predicate::lt:
+    case ap::Predicate::le:
+      below = true;
+      break;
+    case ap::Predicate::gt:
+    case ap::Predicate::ge:
+      below = false;
+      break;
+    default:
+      return;
+    }
+    if (zero(*la)) {
+      x = cmp.getRhs();
+      px = *lb;
+      below = !below;
+    } else if (!zero(*lb)) {
+      return;
+    }
+    if (px.kind != PValue::Kind::Real || px.real->sign.isStatic())
+      return;
+    RealParts parts = *px.real;
+    parts.sign = PValue::of(RuntimeValue::boolean(below == taken));
+    set(p, x, realValue(parts));
     return;
   }
   if (auto cmp = dyn_cast<ap::IntCmpOp>(def)) {
@@ -742,7 +447,7 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
     }
     if (num::compare(r.lo, r.hi) > 0)
       return;
-    set(p, lhs, intValue(a.dyn->residual, r));
+    refineInt(p, lhs, r);
     return;
   }
   if (auto cmp = dyn_cast<ap::BitsCmpOp>(def)) {
@@ -786,6 +491,65 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
       set(p, lhs,
           PValue::of(b.value).from(
               a.kind == PValue::Kind::Dynamic ? a.dyn->residual : Value()));
+  }
+}
+
+/// Narrows the range of an integer, and of the operand it is computed from
+/// with a static value by an addition, a subtraction, a maximum, or a
+/// minimum.
+void Specializer::refineInt(Path &p, Value v, Interval r) {
+  auto &values = p.frames.back()->values;
+  auto it = values.find(v);
+  if (it == values.end() || it->second.kind != PValue::Kind::Dynamic ||
+      !it->second.dyn->range)
+    return;
+  Interval current = *it->second.dyn->range;
+  r = {maxOf(r.lo, current.lo), minOf(r.hi, current.hi)};
+  if (num::compare(r.lo, r.hi) > 0)
+    return;
+  set(p, v, intValue(it->second.dyn->residual, r));
+  Operation *def = v.getDefiningOp();
+  if (!def || def->getNumOperands() != 2)
+    return;
+  auto value = [&](Value x) -> std::optional<APInt> {
+    auto found = values.find(x);
+    if (found != values.end() && found->second.isStatic() &&
+        found->second.value.getKind() == RuntimeValue::Kind::Int)
+      return found->second.value.getInt();
+    return std::nullopt;
+  };
+  Value x = def->getOperand(0), y = def->getOperand(1);
+  std::optional<APInt> cx = value(x), cy = value(y);
+  if (cx && cy)
+    return;
+  Value other = cx ? y : x;
+  std::optional<APInt> c = cx ? cx : cy;
+  if (!c)
+    return;
+  auto unbounded = [&](Value u) -> std::optional<Interval> {
+    auto found = values.find(u);
+    if (found == values.end())
+      return std::nullopt;
+    return rangeOf(found->second);
+  };
+  std::optional<Interval> o = unbounded(other);
+  if (!o)
+    return;
+  if (isa<ap::IntAddOp>(def)) {
+    refineInt(p, other, {num::sub(r.lo, *c), num::sub(r.hi, *c)});
+  } else if (isa<ap::IntSubOp>(def)) {
+    if (cy)
+      refineInt(p, other, {num::add(r.lo, *c), num::add(r.hi, *c)});
+    else
+      refineInt(p, other, {num::sub(*c, r.hi), num::sub(*c, r.lo)});
+  } else if (isa<ap::IntMaxOp>(def)) {
+    // max(o, c) lies in r, so o is at most the top of r, and at least its
+    // bottom when that is above c.
+    APInt lo = num::compare(r.lo, *c) > 0 ? r.lo : o->lo;
+    refineInt(p, other, {lo, r.hi});
+  } else if (isa<ap::IntMinOp>(def)) {
+    APInt hi = num::compare(r.hi, *c) < 0 ? r.hi : o->hi;
+    refineInt(p, other, {r.lo, hi});
   }
 }
 
@@ -1137,23 +901,46 @@ Step Specializer::step(Path &p, Operation &op) {
   }
   if (dynamicOp(p, op, operands)) {
     markFixed();
+    // Only an operation that computes a new residual value records it, so a
+    // condition passed through a block argument is refined through that
+    // operation.
+    if (op.getNumResults() == 1 && op.getResult(0).getType().isInteger(1)) {
+      PValue c = get(p, op.getResult(0));
+      auto forwards = [&](Value operand) {
+        PValue o = get(p, operand);
+        return o.kind == PValue::Kind::Dynamic &&
+               o.dyn->residual == c.dyn->residual;
+      };
+      if (c.kind == PValue::Kind::Dynamic && c.dyn->residual &&
+          llvm::none_of(op.getOperands(), forwards))
+        conditions[c.dyn->residual] = op.getResult(0);
+    }
     return Step::Continue;
   }
   return splitRequest && !failed ? Step::Split : Step::Failed;
 }
 
-/// Requests a split on every value in the range of an integer, so that each
-/// copy runs the operation with its value, including values the operation
-/// rejects.
+/// Returns whether a dynamic integer takes few enough values in a range to
+/// split on.
+bool Specializer::fewValues(const PValue &v, const Interval &range) {
+  if (num::compare(num::sub(range.hi, range.lo), num::integer(128)) < 0)
+    return true;
+  if (v.kind != PValue::Kind::Dynamic || !v.dyn->residual)
+    return false;
+  std::optional<SmallVector<APInt>> values = imageOf(v.dyn->residual, range);
+  return values && values->size() <= 256;
+}
+
+/// Requests a split on every value an integer takes, so that each copy runs
+/// the operation with its value, including values the operation rejects.
 bool Specializer::needStatic(Path &p, Operation &op, unsigned operand,
                              const PValue &v, StringRef what) {
   std::optional<Interval> r = rangeOf(v);
   if (!r || v.kind != PValue::Kind::Dynamic)
     return fail(op.getLoc(), what + " without a bounded range");
-  APInt count = num::sub(r->hi, r->lo);
-  if (num::compare(count, num::integer(128)) >= 0)
+  if (!fewValues(v, *r))
     return fail(op.getLoc(), what + " with too many possible values to split");
-  splitRequest = {op.getOperand(operand), *r};
+  splitRequest = {v, *r};
   return false;
 }
 
@@ -1216,6 +1003,129 @@ void Specializer::collectSources(Value v, llvm::SetVector<Value> &sources,
     collectSources(operand, sources, closed, seen);
 }
 
+/// Returns the integers in a range that a residual value can take, when
+/// they are few.
+std::optional<SmallVector<APInt>> Specializer::imageOf(Value residual,
+                                                       const Interval &range) {
+  DenseSet<Value> visiting;
+  DenseMap<Value, std::optional<SmallVector<APInt>>> memo;
+  std::optional<SmallVector<APInt>> possible =
+      possibleValues(residual, visiting, memo);
+  if (!possible)
+    return std::nullopt;
+  bool isSigned = num::compare(range.lo, num::integer(0)) < 0;
+  SmallVector<APInt> values;
+  for (const APInt &bits : *possible) {
+    std::optional<APInt> k =
+        isSigned ? num::toSInt(bits) : std::optional(num::toUInt(bits));
+    if (!k)
+      return std::nullopt;
+    if (num::compare(*k, range.lo) >= 0 && num::compare(*k, range.hi) <= 0)
+      values.push_back(*k);
+  }
+  llvm::sort(values, [](const APInt &a, const APInt &b) {
+    return num::compare(a, b) < 0;
+  });
+  if (values.empty())
+    return std::nullopt;
+  return values;
+}
+
+/// Returns the distinct values a residual value can take, when its sources
+/// have few values together. An argument of the entry block, or a part of
+/// one, can take every value of its width, and an argument of another block
+/// can take the values its predecessors pass.
+std::optional<SmallVector<APInt>> Specializer::possibleValues(
+    Value v, DenseSet<Value> &visiting,
+    DenseMap<Value, std::optional<SmallVector<APInt>>> &memo) {
+  auto known = memo.find(v);
+  if (known != memo.end())
+    return known->second;
+  std::optional<SmallVector<APInt>> values =
+      possibleValuesOf(v, visiting, memo);
+  memo[v] = values;
+  return values;
+}
+
+std::optional<SmallVector<APInt>> Specializer::possibleValuesOf(
+    Value v, DenseSet<Value> &visiting,
+    DenseMap<Value, std::optional<SmallVector<APInt>>> &memo) {
+  constexpr uint64_t kMaxAssignments = 4096;
+  llvm::SetVector<Value> sources;
+  bool closed = true;
+  DenseSet<Value> seen;
+  collectSources(v, sources, closed, seen);
+  SmallVector<SmallVector<APInt>> domains;
+  uint64_t total = 1;
+  for (Value source : sources) {
+    if (!source.getType().isSignlessInteger())
+      return std::nullopt;
+    unsigned width = source.getType().getIntOrFloatBitWidth();
+    auto arg = dyn_cast<BlockArgument>(source);
+    SmallVector<APInt> domain;
+    if (!arg && !source.getDefiningOp<comb::ExtractOp>())
+      return std::nullopt;
+    if (!arg || arg.getOwner() == entry) {
+      if (width > 12)
+        return std::nullopt;
+      for (uint64_t a = 0; a < (uint64_t(1) << width); ++a)
+        domain.push_back(APInt(width, a));
+    } else {
+      if (!visiting.insert(arg).second)
+        return std::nullopt;
+      Block *block = arg.getOwner();
+      for (auto it = block->pred_begin(); it != block->pred_end(); ++it) {
+        auto branch = dyn_cast<BranchOpInterface>((*it)->getTerminator());
+        if (!branch)
+          return std::nullopt;
+        SuccessorOperands operands =
+            branch.getSuccessorOperands(it.getSuccessorIndex());
+        if (operands.isOperandProduced(arg.getArgNumber()))
+          return std::nullopt;
+        Value incoming = operands[arg.getArgNumber()];
+        std::optional<SmallVector<APInt>> values =
+            possibleValues(incoming, visiting, memo);
+        if (!values)
+          return std::nullopt;
+        for (const APInt &value : *values)
+          if (!llvm::is_contained(domain, value))
+            domain.push_back(value);
+        if (domain.size() > kMaxAssignments)
+          return std::nullopt;
+      }
+      visiting.erase(arg);
+      if (domain.empty())
+        return std::nullopt;
+    }
+    total *= domain.size();
+    if (total > kMaxAssignments)
+      return std::nullopt;
+    domains.push_back(std::move(domain));
+  }
+  SmallVector<APInt> values;
+  for (uint64_t a = 0; a < total; ++a) {
+    DenseMap<Value, RuntimeValue> assignment;
+    uint64_t rest = a;
+    for (auto [source, domain] : llvm::zip(sources, domains)) {
+      const APInt &bits = domain[rest % domain.size()];
+      rest /= domain.size();
+      assignment[source] = bits.getBitWidth() == 1
+                               ? RuntimeValue::boolean(bits[0])
+                               : RuntimeValue::bits(bits);
+    }
+    DenseMap<Value, std::optional<RuntimeValue>> memo;
+    std::optional<RuntimeValue> r = evaluateResidual(v, assignment, memo);
+    if (!r)
+      return std::nullopt;
+    APInt bits = r->getKind() == RuntimeValue::Kind::Bool
+                     ? APInt(1, r->getBool())
+                     : r->getBits();
+    if (!llvm::is_contained(values, bits))
+      values.push_back(bits);
+  }
+  return values;
+}
+
 /// Replaces every dynamic value of a path that the assignment determines
 /// with its static value, so that all values derived from a split stay
 /// consistent.
@@ -1228,12 +1138,26 @@ void Specializer::substitute(Path &p,
       [&](const PValue &v, Type type) -> PValue {
     PValue r = replaceOne(v, type);
     r.fixed |= v.fixed;
+    // A linear form with a term the assignment determines is dropped, since
+    // the term would bring back the value the split determined.
+    if (r.kind == PValue::Kind::Dynamic && r.linear &&
+        llvm::any_of(r.linear->terms, [&](const Linear::Term &t) {
+          return evaluateResidual(t.atom.dyn->residual, assignment, memo)
+              .has_value();
+        }))
+      r.linear.reset();
     return r;
+  };
+  // Whether a replacement changed a value, including the linear form or the
+  // parts of a real it holds.
+  auto changed = [](const PValue &before, const PValue &after) {
+    return before.kind != after.kind || before.linear != after.linear ||
+           before.real != after.real;
   };
   replaceOne = [&](const PValue &v, Type type) -> PValue {
     if (v.kind == PValue::Kind::Aggregate) {
       std::vector<PValue> elements;
-      bool changed = false;
+      bool any = false;
       for (auto [i, e] : llvm::enumerate(*v.elements)) {
         Type element;
         if (auto structType = llvm::dyn_cast<hw::StructType>(type))
@@ -1241,16 +1165,53 @@ void Specializer::substitute(Path &p,
         else if (auto array = llvm::dyn_cast<ISA::ArrayType>(type))
           element = array.getElementType();
         elements.push_back(replace(e, element));
-        changed |= elements.back().kind != e.kind;
+        any |= changed(e, elements.back());
       }
-      return changed ? PValue::aggregate(std::move(elements)) : v;
+      return any ? PValue::aggregate(std::move(elements)) : v;
     }
     if (v.kind == PValue::Kind::Exception) {
       auto decl = module.lookupSymbol<ISA::ExceptionTypeOp>(v.name);
       PValue payload = replace(*v.payload, decl.getPayload());
-      return payload.kind != v.payload->kind
-                 ? PValue::exception(v.name, payload)
-                 : v;
+      return changed(*v.payload, payload) ? PValue::exception(v.name, payload)
+                                          : v;
+    }
+    if (v.kind == PValue::Kind::Real) {
+      // A real whose parts the assignment determines becomes static, and the
+      // exponent of another real is replaced like an integer.
+      RealParts r = *v.real;
+      PValue exponent =
+          replace(r.exponent, ap::IntType::get(builder.getContext()));
+      bool exponentChanged = changed(r.exponent, exponent);
+      r.exponent = exponent;
+      PValue kept = exponentChanged ? realValue(r) : v;
+      if (r.precision)
+        return kept;
+      auto value = [&](Value residual) -> std::optional<APInt> {
+        if (auto c = residual.getDefiningOp<hw::ConstantOp>())
+          return c.getValue();
+        std::optional<RuntimeValue> e =
+            evaluateResidual(residual, assignment, memo);
+        if (!e)
+          return std::nullopt;
+        if (e->getKind() == RuntimeValue::Kind::Bool)
+          return APInt(1, e->getBool());
+        if (e->getKind() == RuntimeValue::Kind::Bits)
+          return e->getBits();
+        return std::nullopt;
+      };
+      std::optional<APInt> sign =
+          r.sign.isStatic() ? std::optional(APInt(1, r.sign.value.getBool()))
+                            : value(r.sign.dyn->residual);
+      std::optional<APInt> magnitude = value(r.magnitude);
+      std::optional<APInt> e;
+      if (r.exponent.isStatic())
+        e = r.exponent.value.getInt();
+      else if (std::optional<APInt> bits = value(r.exponent.dyn->residual))
+        e = num::normalize(*bits);
+      if (!sign || !magnitude || !e)
+        return kept;
+      return PValue::of(
+          RuntimeValue::real(dyadic(sign->getBoolValue(), *magnitude, *e)));
     }
     if (v.kind != PValue::Kind::Dynamic)
       return v;
@@ -1301,7 +1262,7 @@ void Specializer::substitute(Path &p,
     bool touched = false;
     for (auto &[key, v] : frame->values)
       if (v.kind != PValue::Kind::Static && v.kind != PValue::Kind::Unread &&
-          replace(v, key.getType()).kind != v.kind) {
+          changed(v, replace(v, key.getType()))) {
         touched = true;
         break;
       }
@@ -1364,17 +1325,58 @@ static Value extensionOperand(comb::ConcatOp concat) {
   return {};
 }
 
-/// Splits a path on every value of the integer a width needs, with a
+/// Returns the dynamic integer of fewest values, at most 1024, that a
+/// condition of the current frame is computed from outside the innermost
+/// loop of the branch on the condition.
+std::optional<PValue> Specializer::loopKey(Path &p, Value condition,
+                                           Block *branch) {
+  std::optional<PValue> best;
+  APInt fewest = num::integer(1024);
+  SmallVector<Value> work{condition};
+  DenseSet<Value> seen;
+  auto &values = p.frames.back()->values;
+  while (!work.empty()) {
+    Value v = work.pop_back_val();
+    if (!seen.insert(v).second)
+      continue;
+    auto it = values.find(v);
+    if (it == values.end() || it->second.isStatic())
+      continue;
+    const PValue &pv = it->second;
+    Block *block = isa<BlockArgument>(v) ? cast<BlockArgument>(v).getOwner()
+                                         : v.getDefiningOp()->getBlock();
+    if (pv.kind == PValue::Kind::Dynamic && pv.dyn->residual && pv.dyn->range &&
+        pv.dyn->segments.empty() && !inLoopOf(block, branch)) {
+      APInt count = num::sub(pv.dyn->range->hi, pv.dyn->range->lo);
+      if (num::compare(count, fewest) < 0) {
+        fewest = count;
+        best = pv;
+      }
+    }
+    if (Operation *def = v.getDefiningOp())
+      if (isMemoryEffectFree(def) || isa<var::LoadOp>(def))
+        for (Value operand : def->getOperands())
+          work.push_back(operand);
+  }
+  return best;
+}
+
+/// Splits a path on every value of the integer a split request names, with a
 /// dispatch in the residual code, and merges the copies where they leave the
 /// frame or reach the point this path stops at.
 SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
                                      size_t depth) {
-  auto [value, range] = *splitRequest;
+  auto [current, range] = *splitRequest;
   splitRequest.reset();
   Location loc = op.getLoc();
-  PValue current = get(p, value);
   if (current.kind != PValue::Kind::Dynamic || !current.dyn->residual) {
     fail(loc, "split on a value without a residual form");
+    return {};
+  }
+  // A copy that asks for the split it is a copy of did not determine the
+  // value it needs.
+  if (!splitting.insert(current.dyn->residual).second) {
+    fail(loc, "a split did not determine the value it splits on");
     return {};
   }
   // Split on the arguments the value comes from when they are few bits, and
@@ -1403,12 +1405,26 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
         it->second = {maxOf(it->second.lo, v.dyn->range->lo),
                       minOf(it->second.hi, v.dyn->range->hi)};
     }
+  auto sourceAssignment = [&](uint64_t a) {
+    DenseMap<Value, RuntimeValue> assignment;
+    unsigned shift = 0;
+    for (Value v : sources) {
+      unsigned width = v.getType().getIntOrFloatBitWidth();
+      APInt bits(width, (a >> shift) & ((uint64_t(1) << width) - 1));
+      assignment[v] = width == 1 ? RuntimeValue::boolean(bits[0])
+                                 : RuntimeValue::bits(bits);
+      shift += width;
+    }
+    return assignment;
+  };
   // A split on the source bits is taken only when the integer has at least
   // half as many values as there are assignments of the bits, since every
   // assignment of the bits is a copy.
   bool fromSources = closed && sourceBits <= 7;
   if (fromSources) {
     APInt count = num::add(num::sub(range.hi, range.lo), num::integer(1));
+    if (auto values = imageOf(current.dyn->residual, range))
+      count = num::integer(values->size());
     if (num::compare(num::mul(count, num::integer(2)),
                      num::integer(int64_t(1) << sourceBits)) < 0)
       fromSources = false;
@@ -1454,17 +1470,8 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
   }
   SmallVector<DenseMap<Value, RuntimeValue>> assignments;
   if (fromSources) {
-    for (uint64_t a = 0; a < (uint64_t(1) << sourceBits); ++a) {
-      DenseMap<Value, RuntimeValue> assignment;
-      unsigned shift = 0;
-      for (auto [v, width] : keys) {
-        APInt bits(width, (a >> shift) & ((uint64_t(1) << width) - 1));
-        assignment[v] = width == 1 ? RuntimeValue::boolean(bits[0])
-                                   : RuntimeValue::bits(bits);
-        shift += width;
-      }
-      assignments.push_back(std::move(assignment));
-    }
+    for (uint64_t a = 0; a < (uint64_t(1) << sourceBits); ++a)
+      assignments.push_back(sourceAssignment(a));
   } else {
     // The residual values that hold the same integer at another width,
     // through truncations of values known to fit and extensions, take the
@@ -1490,8 +1497,14 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
       chain.push_back(next);
       v = next;
     }
-    for (APInt k = range.lo; num::compare(k, range.hi) <= 0;
-         k = num::add(k, num::integer(1))) {
+    SmallVector<APInt> values;
+    if (auto taken = imageOf(keys.front().first, range))
+      values = std::move(*taken);
+    else
+      for (APInt k = range.lo; num::compare(k, range.hi) <= 0;
+           k = num::add(k, num::integer(1)))
+        values.push_back(k);
+    for (const APInt &k : values) {
       DenseMap<Value, RuntimeValue> assignment;
       for (Value v : chain) {
         unsigned width = v.getType().getIntOrFloatBitWidth();
@@ -1565,13 +1578,14 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
       continue;
     }
     substitute(q, assignments[a]);
-    if (!get(q, value).isStatic()) {
-      fail(loc, "a split did not determine the width");
+    if (!evaluateResidual(current.dyn->residual, assignments[a], memo)) {
+      fail(loc, "a split did not determine the value it splits on");
       return {};
     }
     for (Path &r : runPath(std::move(q), armStop, armDepth))
       arrived.push_back(std::move(r));
   }
+  splitting.erase(current.dyn->residual);
   if (failed)
     return {};
   return continueMerged(std::move(arrived), stop, depth);
@@ -1595,7 +1609,17 @@ SmallVector<Path> Specializer::continueMerged(SmallVector<Path> arrived,
     if (!next || at->hasTrait<OpTrait::IsTerminator>()) {
       if (d == depth && stop)
         break;
+      // Copies at a branch on an argument of its own block, which merging
+      // keeps apart, run to the postdominator of the block, where they may
+      // merge. Other copies run to the end of the frame, where fewer values
+      // are live.
       next = nullptr;
+      if (auto br = dyn_cast<cf::CondBranchOp>(at))
+        if (auto arg = dyn_cast<BlockArgument>(br.getCondition()))
+          if (arg.getOwner() == br->getBlock())
+            if (Block *after = postDominator(
+                    pending.front().frames.back()->func, at->getBlock()))
+              next = &after->front();
     }
     SmallVector<Path> moved;
     for (Path &q : pending)
@@ -1648,6 +1672,8 @@ bool Specializer::isLive(Value v, Operation *at) {
 bool Specializer::compatible(const PValue &a, const PValue &b, Type type) {
   if (same(a, b) || a.isUnspecified() || b.isUnspecified())
     return true;
+  if (llvm::isa<ap::RealType>(type))
+    return realsCompatible(a, b);
   if (isWhole(a) || isWhole(b)) {
     Type ta = typeOf(a, type), tb = typeOf(b, type);
     return ta && ta == tb;
@@ -1678,6 +1704,19 @@ bool Specializer::compatible(const PValue &a, const PValue &b, Type type) {
   return llvm::isa<ap::IntType, ISA::EnumType>(type) || type.isInteger(1);
 }
 
+unsigned Specializer::orderOf(Value v) {
+  if (positions.empty())
+    module.walk([&](Operation *op) {
+      for (Region &region : op->getRegions())
+        for (Block &block : region)
+          for (BlockArgument arg : block.getArguments())
+            positions.try_emplace(arg, positions.size());
+      for (Value result : op->getResults())
+        positions.try_emplace(result, positions.size());
+    });
+  return positions.lookup(v);
+}
+
 SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
   using Key = std::pair<size_t, Operation *>;
   llvm::MapVector<Key, SmallVector<size_t>> groups;
@@ -1685,6 +1724,15 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
     groups[{paths[i].frames.size(), &*paths[i].frames.back()->ip}].push_back(i);
   SmallVector<Path> result;
   for (auto &[key, members] : groups) {
+    // Copies that meet at a conditional branch on an argument of its own
+    // block stay apart when they hold different conditions, so that each
+    // branches on its own condition, which is static or one a refinement
+    // reaches, rather than on a merge of them.
+    Value threaded;
+    if (auto br = dyn_cast<cf::CondBranchOp>(key.second))
+      if (auto arg = dyn_cast<BlockArgument>(br.getCondition()))
+        if (arg.getOwner() == br->getBlock())
+          threaded = arg;
     SmallVector<SmallVector<Path *>> clusters;
     for (size_t i : members) {
       Path &q = paths[i];
@@ -1692,6 +1740,12 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
       for (SmallVector<Path *> &cluster : clusters) {
         Path &rep = *cluster.front();
         bool ok = true;
+        if (threaded) {
+          auto &ra = rep.frames.back()->values, &qa = q.frames.back()->values;
+          auto x = ra.find(threaded), y = qa.find(threaded);
+          if (x == ra.end() || y == qa.end() || !same(x->second, y->second))
+            ok = false;
+        }
         for (size_t level = 0; ok && level < rep.frames.size(); ++level) {
           Frame &a = *rep.frames[level], &b = *q.frames[level];
           if (&a == &b)
@@ -1773,6 +1827,7 @@ std::optional<Path> Specializer::mergeCluster(ArrayRef<Path *> paths,
     SmallVector<Value> keys;
     for (auto &[v, pv] : paths.front()->frames[level]->values)
       keys.push_back(v);
+    llvm::sort(keys, [&](Value a, Value b) { return orderOf(a) < orderOf(b); });
     Operation *position = positionOf(*paths.front()->frames[level]);
     for (Value key : keys) {
       if (!isLive(key, position)) {
@@ -1852,6 +1907,8 @@ std::optional<PValue> Specializer::mergeValuesOf(
       result.origin = nullptr;
     return result;
   }
+  if (llvm::isa<ap::RealType>(type))
+    return mergeReals(paths, vals, join, incoming, loc);
   SmallVector<SmallVector<PValue>> elements;
   bool structured = true;
   for (const PValue &v : vals) {
@@ -2283,6 +2340,32 @@ PValue Specializer::intValue(Value residual, Interval range) {
   return PValue::dynamic(Dyn{residual, range, {}});
 }
 
+/// Returns the integer of a linear form when it is a constant or one of its
+/// terms, and otherwise narrows a range to the interval of the form.
+std::optional<PValue> Specializer::collapse(const std::optional<Linear> &l,
+                                            Interval &range) {
+  if (!l)
+    return std::nullopt;
+  if (l->terms.empty())
+    return PValue::of(RuntimeValue::integer(l->constant));
+  if (l->terms.size() == 1 &&
+      num::compare(l->terms[0].coefficient, num::integer(1)) == 0 &&
+      l->constant.isZero())
+    return l->terms[0].atom;
+  Interval r = linearRange(*l);
+  range = {maxOf(range.lo, r.lo), minOf(range.hi, r.hi)};
+  if (isPoint(range))
+    return PValue::of(RuntimeValue::integer(range.lo));
+  return std::nullopt;
+}
+
+/// Records the linear form of a dynamic integer, when it is small.
+void Specializer::attach(PValue &v, const std::optional<Linear> &l) {
+  if (l && v.kind == PValue::Kind::Dynamic && !l->terms.empty() &&
+      l->terms.size() <= kMaxLinearTerms)
+    v.linear = std::make_shared<const Linear>(*l);
+}
+
 PValue Specializer::bitsValue(SmallVector<Segment> segments) {
   SmallVector<Segment> merged;
   for (Segment &s : segments) {
@@ -2447,6 +2530,10 @@ Value Specializer::materialize(Path &p, const PValue &input, Type type,
   PValue v = scalar(p, input, type, loc);
   if (failed)
     return nullptr;
+  if (v.kind == PValue::Kind::Real) {
+    fail(loc, "a dynamic real has no residual form of its own");
+    return nullptr;
+  }
   fixedUsed |= v.fixed;
   if (!target)
     target = typeOf(v, type);
@@ -2603,6 +2690,8 @@ PValue Specializer::select(Path &p, Value condition, const PValue &t,
     return t;
   if (t.isUnspecified())
     return f;
+  if (llvm::isa<ap::RealType>(type))
+    return selectReal(p, condition, t, f, loc);
   std::optional<SmallVector<PValue>> et = elementsOf(t, type);
   std::optional<SmallVector<PValue>> ef = elementsOf(f, type);
   if (et && ef && et->size() == ef->size()) {
@@ -2844,6 +2933,215 @@ Specializer::arbitraryValue(Path &p, Type type, ArrayRef<RuntimeValue> shape,
   return std::nullopt;
 }
 
+//===----------------------------------------------------------------------===//
+// Residual integers
+//===----------------------------------------------------------------------===//
+
+/// Returns the sum or difference of two integers.
+PValue Specializer::addInts(Path &p, const PValue &a, const PValue &b,
+                            bool subtract, Location loc) {
+  if (a.isStatic() && b.isStatic())
+    return PValue::of(RuntimeValue::integer(
+        subtract ? num::sub(a.value.getInt(), b.value.getInt())
+                 : num::add(a.value.getInt(), b.value.getInt())));
+  Interval ra = *rangeOf(a), rb = *rangeOf(b);
+  Interval r = subtract
+                   ? Interval{num::sub(ra.lo, rb.hi), num::sub(ra.hi, rb.lo)}
+                   : Interval{num::add(ra.lo, rb.lo), num::add(ra.hi, rb.hi)};
+  std::optional<Linear> la = linearOf(a), lb = linearOf(b), l;
+  if (la && lb)
+    l = combine(*la, *lb, num::integer(subtract ? -1 : 1));
+  if (std::optional<PValue> v = collapse(l, r))
+    return *v;
+  unsigned width = std::max({widthOf(r), widthOf(ra), widthOf(rb)});
+  Value x = intAt(p, a, width, loc), y = intAt(p, b, width, loc);
+  if (!x || !y)
+    return PValue::of(RuntimeValue());
+  OpBuilder b2 = at(p);
+  Value s = subtract ? comb::SubOp::create(b2, loc, x, y).getResult()
+                     : comb::AddOp::create(b2, loc, x, y).getResult();
+  PValue v = intValue(s, r);
+  attach(v, l);
+  return v;
+}
+
+/// Returns a boolean as an i1 of the residual code.
+Value Specializer::boolAt(Path &p, const PValue &v, Location loc) {
+  if (v.isStatic())
+    return constant(p, APInt(1, v.value.getBool()), loc);
+  return v.dyn->residual;
+}
+
+/// Returns the negation of a boolean.
+PValue Specializer::notBool(Path &p, const PValue &v, Location loc) {
+  if (v.isStatic())
+    return PValue::of(RuntimeValue::boolean(!v.value.getBool()));
+  OpBuilder b = at(p);
+  return PValue::dynamic(
+      Dyn{comb::createOrFoldNot(b, loc, v.dyn->residual), {}, {}});
+}
+
+/// Returns a magnitude zero-extended to a width.
+Value Specializer::zextTo(Path &p, Value v, unsigned width, Location loc) {
+  unsigned have = v.getType().getIntOrFloatBitWidth();
+  if (have == width)
+    return v;
+  OpBuilder b = at(p);
+  if (have > width)
+    return comb::ExtractOp::create(b, loc, b.getIntegerType(width), v, 0);
+  return comb::createZExt(b, loc, v, width);
+}
+
+/// Returns a non-negative integer as a shift amount of a width, clamped to
+/// the width so that a larger amount shifts every bit out.
+Value Specializer::shiftAmount(Path &p, const PValue &amount, unsigned width,
+                               Location loc) {
+  Interval r = *rangeOf(amount);
+  APInt limit = num::integer(width);
+  if (amount.isStatic()) {
+    APInt a = num::min(r.lo, limit);
+    return constant(p, a.zextOrTrunc(width), loc);
+  }
+  unsigned w = std::max(widthOf(r), widthOf({limit, limit}));
+  Value a = intAt(p, amount, w, loc);
+  OpBuilder b = at(p);
+  if (num::compare(r.hi, limit) > 0) {
+    Value l = constant(p, limit.sextOrTrunc(w), loc);
+    Value over = comb::ICmpOp::create(b, loc, comb::ICmpPredicate::ugt, a, l);
+    a = arith::SelectOp::create(b, loc, over, l, a);
+  }
+  return zextTo(p, a, width, loc);
+}
+
+/// Returns the position of the highest or lowest set bit, or the count of
+/// set bits, of a bitvector of runs.
+PValue Specializer::bitScan(Path &p, ArrayRef<Segment> segments, BitScan kind,
+                            Location loc) {
+  // The bits from the least significant, each static or an i1 of the
+  // residual code. The bits of a run come from one slice of it, which other
+  // uses of the run share, so that a split on the result is a split on
+  // that slice.
+  SmallVector<std::pair<std::optional<bool>, Value>> bits;
+  for (const Segment &s : segments) {
+    Value run =
+        s.constant ? Value() : this->slice(p, s.residual, s.low, s.width, loc);
+    for (unsigned i = 0; i < s.width; ++i) {
+      if (s.constant) {
+        bits.push_back({(*s.constant)[i], Value()});
+        continue;
+      }
+      OpBuilder b = at(p);
+      Value bit =
+          s.width == 1
+              ? run
+              : comb::ExtractOp::create(b, loc, b.getIntegerType(1), run, i)
+                    .getResult();
+      bits.push_back({std::nullopt, bit});
+    }
+  }
+  int64_t n = bits.size();
+  OpBuilder bld = at(p);
+  if (kind == BitScan::Count) {
+    // The count is the number of static ones plus the dynamic bits.
+    Interval range{num::integer(0), num::integer(n)};
+    unsigned width = widthOf(range);
+    int64_t ones = 0, dynamic = 0;
+    SmallVector<Value> terms;
+    for (auto &[constant, bit] : bits) {
+      if (constant) {
+        ones += *constant;
+        continue;
+      }
+      ++dynamic;
+      terms.push_back(comb::createZExt(bld, loc, bit, width));
+    }
+    terms.push_back(constant(p, APInt(width, ones), loc));
+    Value sum = comb::AddOp::create(bld, loc, ValueRange(terms), false);
+    return intValue(sum, {num::integer(ones), num::integer(ones + dynamic)});
+  }
+  // The position is a chain of selections over the dynamic bits, starting
+  // from the nearest static one, which decides every bit past it.
+  bool highest = kind == BitScan::Highest;
+  int64_t none = highest ? -1 : n;
+  unsigned width = widthOf({num::integer(-1), num::integer(n)});
+  int64_t start = none;
+  for (int64_t k = 0; k < n; ++k) {
+    int64_t i = highest ? k : n - 1 - k;
+    if (bits[i].first && *bits[i].first)
+      start = i;
+  }
+  int64_t bound = start;
+  Value acc = constant(p, APInt(width, start, /*isSigned=*/true), loc);
+  for (int64_t k = 0; k < n; ++k) {
+    int64_t i = highest ? k : n - 1 - k;
+    if ((highest && i <= start) || (!highest && start != none && i >= start))
+      continue;
+    if (bits[i].first)
+      continue;
+    bound = i;
+    Value position = constant(p, APInt(width, i, /*isSigned=*/true), loc);
+    acc = arith::SelectOp::create(bld, loc, bits[i].second, position, acc);
+  }
+  Interval range = highest ? Interval{num::integer(start), num::integer(bound)}
+                           : Interval{num::integer(bound), num::integer(start)};
+  return intValue(acc, range);
+}
+
+/// Returns the highest set bit of a magnitude, or -1 for zero. A wide
+/// magnitude counts its leading zeros by halves: at each step, a magnitude
+/// whose top `k` bits are zero moves up by `k` bits.
+PValue Specializer::highestBit(Path &p, Value magnitude, Location loc) {
+  Segment s;
+  s.width = magnitude.getType().getIntOrFloatBitWidth();
+  s.residual = magnitude;
+  if (auto c = magnitude.getDefiningOp<hw::ConstantOp>()) {
+    s.constant = c.getValue();
+    s.residual = nullptr;
+  }
+  if (s.constant || s.width <= 16)
+    return bitScan(p, {s}, BitScan::Highest, loc);
+  unsigned n = s.width;
+  unsigned width = widthOf({num::integer(-1), num::integer(n)});
+  OpBuilder b = at(p);
+  Value v = magnitude, zeros = constant(p, APInt(width, 0), loc);
+  for (unsigned k = llvm::bit_floor(n - 1); k >= 1; k /= 2) {
+    Value top = comb::ExtractOp::create(b, loc, b.getIntegerType(k), v, n - k);
+    Value none = comb::ICmpOp::create(b, loc, comb::ICmpPredicate::eq, top,
+                                      constant(p, APInt(k, 0), loc));
+    v = arith::SelectOp::create(
+        b, loc, none,
+        comb::ShlOp::create(b, loc, v, constant(p, APInt(n, k), loc)), v);
+    zeros = arith::SelectOp::create(
+        b, loc, none,
+        comb::AddOp::create(b, loc, zeros, constant(p, APInt(width, k), loc)),
+        zeros);
+  }
+  Value zero = comb::ICmpOp::create(b, loc, comb::ICmpPredicate::eq, magnitude,
+                                    constant(p, APInt(n, 0), loc));
+  Value position =
+      comb::SubOp::create(b, loc, constant(p, APInt(width, n - 1), loc), zeros);
+  Value result = arith::SelectOp::create(
+      b, loc, zero, constant(p, APInt::getAllOnes(width), loc), position);
+  return intValue(result, {num::integer(-1), num::integer(n - 1)});
+}
+
+/// Returns the larger or the smaller of two integers.
+PValue Specializer::maxInts(Path &p, const PValue &a, const PValue &b,
+                            bool maximum, Location loc) {
+  Interval ra = *rangeOf(a), rb = *rangeOf(b);
+  if (a.isStatic() && b.isStatic())
+    return num::compare(ra.lo, rb.lo) >= 0 == maximum ? a : b;
+  Interval r = maximum ? Interval{maxOf(ra.lo, rb.lo), maxOf(ra.hi, rb.hi)}
+                       : Interval{minOf(ra.lo, rb.lo), minOf(ra.hi, rb.hi)};
+  unsigned width = std::max(widthOf(ra), widthOf(rb));
+  Value x = intAt(p, a, width, loc), y = intAt(p, b, width, loc);
+  OpBuilder bld = at(p);
+  Value greater =
+      comb::ICmpOp::create(bld, loc, comb::ICmpPredicate::sgt, x, y);
+  Value v = maximum ? arith::SelectOp::create(bld, loc, greater, x, y)
+                    : arith::SelectOp::create(bld, loc, greater, y, x);
+  return intValue(v, r);
+}
 //===----------------------------------------------------------------------===//
 // Dynamic operations
 //===----------------------------------------------------------------------===//
@@ -3090,6 +3388,12 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
       return unspecified(poison);
   }
 
+  if (isa<ap::RealAddOp, ap::RealSubOp, ap::RealMulOp, ap::RealNegOp,
+          ap::RealDivOp, ap::RealPowOp, ap::RealCmpOp, ap::RealFromIntOp,
+          ap::RealFloorOp, ap::RealCeilOp, ap::RealTruncOp, ap::RealILog2Op>(
+          op))
+    return realOp(p, op, operands);
+
   // Integers.
   auto ranges =
       [&](ArrayRef<size_t> which) -> std::optional<SmallVector<Interval>> {
@@ -3104,7 +3408,10 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     }
     return result;
   };
-  auto ring = [&](Interval r, auto build) {
+  auto ring = [&](Interval r, auto build,
+                  std::optional<Linear> linear = std::nullopt) {
+    if (std::optional<PValue> v = collapse(linear, r))
+      return result(*v);
     if (isPoint(r))
       return result(PValue::of(RuntimeValue::integer(r.lo)));
     unsigned width = widthOf(r);
@@ -3113,7 +3420,9 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     if (!a || (operands.size() > 1 && !b))
       return false;
     OpBuilder bld = at(p);
-    return result(intValue(build(bld, a, b), r));
+    PValue v = intValue(build(bld, a, b), r);
+    attach(v, linear);
+    return result(v);
   };
   if (isa<ap::IntAddOp, ap::IntSubOp, ap::IntMulOp>(op)) {
     auto rs = ranges({0, 1});
@@ -3127,13 +3436,31 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     else
       r = span({num::mul(a.lo, b.lo), num::mul(a.lo, b.hi),
                 num::mul(a.hi, b.lo), num::mul(a.hi, b.hi)});
-    return ring(r, [&](OpBuilder &bld, Value x, Value y) -> Value {
+    std::optional<Linear> la = linearOf(operands[0]),
+                          lb = linearOf(operands[1]);
+    std::optional<Linear> linear;
+    if (la && lb) {
       if (isa<ap::IntAddOp>(op))
-        return comb::AddOp::create(bld, loc, x, y);
-      if (isa<ap::IntSubOp>(op))
-        return comb::SubOp::create(bld, loc, x, y);
-      return comb::MulOp::create(bld, loc, x, y);
-    });
+        linear = combine(*la, *lb, num::integer(1));
+      else if (isa<ap::IntSubOp>(op))
+        linear = combine(*la, *lb, num::integer(-1));
+      else if (operands[1].isStatic())
+        linear = combine(Linear{{}, num::integer(0)}, *la,
+                         operands[1].value.getInt());
+      else if (operands[0].isStatic())
+        linear = combine(Linear{{}, num::integer(0)}, *lb,
+                         operands[0].value.getInt());
+    }
+    return ring(
+        r,
+        [&](OpBuilder &bld, Value x, Value y) -> Value {
+          if (isa<ap::IntAddOp>(op))
+            return comb::AddOp::create(bld, loc, x, y);
+          if (isa<ap::IntSubOp>(op))
+            return comb::SubOp::create(bld, loc, x, y);
+          return comb::MulOp::create(bld, loc, x, y);
+        },
+        linear);
   }
   if (isa<ap::IntPowOp>(op)) {
     if (!operands[1].isStatic())
@@ -3168,11 +3495,17 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     if (!rs)
       return false;
     Interval r{num::neg((*rs)[0].hi), num::neg((*rs)[0].lo)};
-    return ring(r, [&](OpBuilder &bld, Value x, Value) -> Value {
-      Value zero = hw::ConstantOp::create(
-          bld, loc, APInt(x.getType().getIntOrFloatBitWidth(), 0));
-      return comb::SubOp::create(bld, loc, zero, x);
-    });
+    std::optional<Linear> linear;
+    if (std::optional<Linear> la = linearOf(operands[0]))
+      linear = combine(Linear{{}, num::integer(0)}, *la, num::integer(-1));
+    return ring(
+        r,
+        [&](OpBuilder &bld, Value x, Value) -> Value {
+          Value zero = hw::ConstantOp::create(
+              bld, loc, APInt(x.getType().getIntOrFloatBitWidth(), 0));
+          return comb::SubOp::create(bld, loc, zero, x);
+        },
+        linear);
   }
   if (isa<ap::IntDivOp, ap::IntFDivOp, ap::IntModOp>(op)) {
     auto rs = ranges({0, 1});
@@ -3394,7 +3727,10 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
       residual = comb::ExtractOp::create(bld, loc, bld.getIntegerType(width),
                                          residual, 0);
     }
-    return result(intValue(residual, r));
+    // The narrower integer is the same integer, with the same linear form.
+    PValue narrowed = intValue(residual, r);
+    attach(narrowed, linearOf(v));
+    return result(narrowed);
   }
 
   // Minimum, maximum, and absolute value.
@@ -3869,76 +4205,10 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
         segmentsOf(p, operands[0], loc);
     if (!segments)
       return false;
-    // The bits from the least significant, each static or an i1 of the
-    // residual code. The bits of a run come from one slice of it, which other
-    // uses of the run share, so that a split on the result is a split on
-    // that slice.
-    SmallVector<std::pair<std::optional<bool>, Value>> bits;
-    for (const Segment &s : *segments) {
-      Value run = s.constant ? Value()
-                             : this->slice(p, s.residual, s.low, s.width, loc);
-      for (unsigned i = 0; i < s.width; ++i) {
-        if (s.constant) {
-          bits.push_back({(*s.constant)[i], Value()});
-          continue;
-        }
-        OpBuilder b = at(p);
-        Value bit =
-            s.width == 1
-                ? run
-                : comb::ExtractOp::create(b, loc, b.getIntegerType(1), run, i)
-                      .getResult();
-        bits.push_back({std::nullopt, bit});
-      }
-    }
-    int64_t n = bits.size();
-    OpBuilder bld = at(p);
-    if (isa<ap::BitsCountOnesOp>(op)) {
-      // The count is the number of static ones plus the dynamic bits.
-      Interval range{num::integer(0), num::integer(n)};
-      unsigned width = widthOf(range);
-      int64_t ones = 0, dynamic = 0;
-      SmallVector<Value> terms;
-      for (auto &[constant, bit] : bits) {
-        if (constant) {
-          ones += *constant;
-          continue;
-        }
-        ++dynamic;
-        terms.push_back(comb::createZExt(bld, loc, bit, width));
-      }
-      terms.push_back(constant(p, APInt(width, ones), loc));
-      Value sum = comb::AddOp::create(bld, loc, ValueRange(terms), false);
-      return result(
-          intValue(sum, {num::integer(ones), num::integer(ones + dynamic)}));
-    }
-    // The position is a chain of selections over the dynamic bits, starting
-    // from the nearest static one, which decides every bit past it.
-    bool highest = isa<ap::BitsHighestSetBitOp>(op);
-    int64_t none = highest ? -1 : n;
-    unsigned width = widthOf({num::integer(-1), num::integer(n)});
-    int64_t start = none;
-    for (int64_t k = 0; k < n; ++k) {
-      int64_t i = highest ? k : n - 1 - k;
-      if (bits[i].first && *bits[i].first)
-        start = i;
-    }
-    int64_t bound = start;
-    Value acc = constant(p, APInt(width, start, /*isSigned=*/true), loc);
-    for (int64_t k = 0; k < n; ++k) {
-      int64_t i = highest ? k : n - 1 - k;
-      if ((highest && i <= start) || (!highest && start != none && i >= start))
-        continue;
-      if (bits[i].first)
-        continue;
-      bound = i;
-      Value position = constant(p, APInt(width, i, /*isSigned=*/true), loc);
-      acc = arith::SelectOp::create(bld, loc, bits[i].second, position, acc);
-    }
-    Interval range = highest
-                         ? Interval{num::integer(start), num::integer(bound)}
-                         : Interval{num::integer(bound), num::integer(start)};
-    return result(intValue(acc, range));
+    BitScan kind = isa<ap::BitsHighestSetBitOp>(op)  ? BitScan::Highest
+                   : isa<ap::BitsLowestSetBitOp>(op) ? BitScan::Lowest
+                                                     : BitScan::Count;
+    return result(bitScan(p, *segments, kind, loc));
   }
   if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(op))
     return result(operands[0]);
@@ -4014,6 +4284,8 @@ bool Specializer::specializeRoot(const Root &root) {
   initialGlobals.clear();
   exits.clear();
   argSlices.clear();
+  conditions.clear();
+  splitting.clear();
   encoding = root.encoding;
   fixedUsed = false;
   OpBuilder b = OpBuilder::atBlockEnd(residual.getBody());

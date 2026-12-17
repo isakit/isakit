@@ -862,6 +862,12 @@ bool Machine::Impl::execute(Operation &op) {
       .Case([&](ap::RealCeilOp o) {
         return integer(o, num::round(R(o.getOperand()), APInt::Rounding::UP));
       })
+      .Case([&](ap::RealILog2Op o) {
+        const num::Rational &a = R(o.getOperand());
+        if (a.numerator.isZero())
+          return internalError(o.getLoc(), "ilog2 of zero");
+        return integer(o, num::ilog2(a));
+      })
       .Case([&](ap::RealTruncOp o) {
         return integer(
             o, num::round(R(o.getOperand()), APInt::Rounding::TOWARD_ZERO));

@@ -253,10 +253,30 @@ private:
   std::map<std::string, size_t> methodsByKey;
   SmallVector<func::FuncOp> roots;
 
+  /// The tail of a block that a definition of its own computes.
+  struct Part {
+    std::string name;
+    Block *block;
+    Block::iterator start;
+    SmallVector<Value> parameters;
+    std::string type;
+    bool env;
+    func::FuncOp func;
+  };
+
   // The function being emitted.
   DenseMap<Value, std::string> names;
   unsigned counter = 0;
   std::string out;
+  func::FuncOp current;
+  std::string signature;
+  std::string arguments;
+  std::vector<Part> parts;
+  /// The names that `let`s of the function being emitted bind.
+  llvm::StringSet<> bound;
+  /// The number of operations emitted in the definition being emitted.
+  unsigned emitted = 0;
+  DenseMap<Operation *, unsigned> weights;
 
   bool fail(Location loc, const Twine &message);
   void registerType(Type type);
@@ -272,11 +292,19 @@ private:
   std::string rootName(func::FuncOp func);
 
   void line(unsigned indent, const Twine &text);
-  std::string fresh() { return "x" + std::to_string(counter++); }
+  std::string fresh() {
+    std::string name = "x" + std::to_string(counter++);
+    bound.insert(name);
+    return name;
+  }
   std::string operand(Value v);
   bool usesEnv(Operation *op);
   bool emitFunction(func::FuncOp func);
-  bool emitBlock(Block &block, unsigned indent, bool env, func::FuncOp func);
+  bool emitBlock(Block &block, unsigned indent, bool env, func::FuncOp func,
+                 std::optional<Block::iterator> from = std::nullopt);
+  unsigned weight(Operation &op);
+  bool outline(Block &block, Block::iterator start, unsigned indent, bool env,
+               func::FuncOp func);
   bool emitOp(Operation &op, unsigned indent);
   bool emitRegionOp(Operation &op, unsigned indent);
   bool emitReturn(func::ReturnOp op, unsigned indent, func::FuncOp func);
@@ -580,10 +608,10 @@ LogicalResult Emitter::collect() {
   if (failed(assignFields()))
     return failure();
   // A root may not take the name of a generated declaration.
-  llvm::StringSet<> reserved = {"step",    "State",  "Env",       "Result",
-                                "Outcome", "Isakit", "BitVec",    "Bool",
-                                "Nat",     "Int",    "List",      "Array",
-                                "String",  "Prod",   "Inhabited", "Decidable"};
+  llvm::StringSet<> reserved = {
+      "step",   "State", "Env",       "Result",    "Outcome", "Isakit",
+      "BitVec", "Bool",  "Nat",       "Int",       "List",    "Array",
+      "String", "Prod",  "Inhabited", "Decidable", "Checks"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -934,6 +962,11 @@ std::optional<std::string> Emitter::expression(Operation &op) {
   return std::nullopt;
 }
 
+/// Returns whether an operation is a constant that its uses inline.
+static bool isInlined(Operation &op) {
+  return isa<hw::ConstantOp, arith::ConstantOp, ISA::EnumConstantOp>(op);
+}
+
 bool Emitter::emitOp(Operation &op, unsigned indent) {
   // Constants are inlined where they are used.
   if (auto c = dyn_cast<hw::ConstantOp>(op)) {
@@ -1057,8 +1090,23 @@ bool Emitter::emitRegionOp(Operation &op, unsigned indent) {
 
 /// Emits the operations of a block and the value it yields or returns.
 bool Emitter::emitBlock(Block &block, unsigned indent, bool env,
-                        func::FuncOp func) {
-  for (Operation &op : block) {
+                        func::FuncOp func,
+                        std::optional<Block::iterator> from) {
+  // The tail of a long block is a definition of its own, which bounds the
+  // size and nesting of each definition.
+  constexpr unsigned kPartWeight = 200;
+  unsigned rest = 0;
+  for (Operation &op :
+       llvm::make_range(from.value_or(block.begin()), block.end()))
+    rest += weight(op);
+  for (Operation &op :
+       llvm::make_range(from.value_or(block.begin()), block.end())) {
+    if (emitted >= kPartWeight && rest >= kPartWeight / 4 &&
+        !op.hasTrait<OpTrait::IsTerminator>())
+      return outline(block, op.getIterator(), indent, env, func);
+    rest -= weight(op);
+    if (!op.getNumRegions() && !isInlined(op))
+      ++emitted;
     if (auto yield = dyn_cast<scf::YieldOp>(op)) {
       SmallVector<std::string> values;
       if (env)
@@ -1080,6 +1128,64 @@ bool Emitter::emitBlock(Block &block, unsigned indent, bool env,
       return false;
   }
   return fail(block.getParentOp()->getLoc(), "block without a terminator");
+}
+
+unsigned Emitter::weight(Operation &op) {
+  auto it = weights.find(&op);
+  if (it != weights.end())
+    return it->second;
+  unsigned w = isInlined(op) ? 0 : 1;
+  for (Region &region : op.getRegions())
+    for (Block &block : region)
+      for (Operation &inner : block)
+        w += weight(inner);
+  weights[&op] = w;
+  return w;
+}
+
+/// Emits a call of a definition that computes the tail of a block from the
+/// values the tail uses that are defined before it.
+bool Emitter::outline(Block &block, Block::iterator start, unsigned indent,
+                      bool env, func::FuncOp func) {
+  Part part{identifier(current.getSymName()) + ".part" +
+                std::to_string(parts.size() + 1),
+            &block,
+            start,
+            {},
+            "",
+            env,
+            func};
+  llvm::SetVector<Value> used;
+  DenseSet<Operation *> inside;
+  for (Operation &op : llvm::make_range(start, block.end()))
+    op.walk([&](Operation *inner) {
+      inside.insert(inner);
+      for (Value v : inner->getOperands())
+        used.insert(v);
+    });
+  for (Value v : used) {
+    Operation *def = v.getDefiningOp();
+    if (def && inside.contains(def))
+      continue;
+    if (bound.contains(names.lookup(v)))
+      part.parameters.push_back(v);
+  }
+  if (func) {
+    part.type = "Result E";
+  } else {
+    SmallVector<std::string> types;
+    if (env)
+      types.push_back("E");
+    for (Type t : block.getParentOp()->getResultTypes())
+      types.push_back(typeName(t));
+    part.type = types.size() == 1 ? types[0] : llvm::join(types, " × ");
+  }
+  std::string call = part.name + " " + arguments;
+  for (Value v : part.parameters)
+    call += " " + names.lookup(v);
+  line(indent, call);
+  parts.push_back(std::move(part));
+  return !hadError;
 }
 
 bool Emitter::emitReturn(func::ReturnOp op, unsigned indent,
@@ -1135,17 +1241,24 @@ bool Emitter::emitReturn(func::ReturnOp op, unsigned indent,
 
 bool Emitter::emitFunction(func::FuncOp func) {
   names.clear();
+  bound.clear();
   counter = 0;
+  current = func;
+  parts.clear();
+  weights.clear();
+  emitted = 0;
   if (!func.getBody().hasOneBlock())
     return fail(func.getLoc(),
                 "unstructured control flow in " + func.getSymName());
   bool encoded = takesInstruction(func);
+  signature = std::string(" {E : Type} [Env E] (s : State) (e : E)") +
+              (encoded ? " (enc : BitVec 32)" : "");
+  arguments = encoded ? "s e enc" : "s e";
   if (func->hasAttr("isa.fixed"))
     line(0, "/-- This model takes zero for an ARBITRARY integer without a "
             "range, so it\n  holds for that choice only. -/");
-  line(0, "def " + identifier(func.getSymName()) +
-              " {E : Type} [Env E] (s : State) (e : E)" +
-              (encoded ? " (enc : BitVec 32)" : "") + " : Result E :=");
+  line(0,
+       "def " + identifier(func.getSymName()) + signature + " : Result E :=");
   Block &entry = func.getBody().front();
   for (auto [i, arg] : llvm::enumerate(entry.getArguments())) {
     StringRef name =
@@ -1201,6 +1314,26 @@ bool Emitter::emitFunction(func::FuncOp func) {
   if (!emitBlock(entry, 2, false, func))
     return false;
   line(0, "");
+  // Each part follows the parts it calls and precedes its caller.
+  std::string main = std::move(out);
+  SmallVector<std::string> texts;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    Part part = parts[i];
+    out.clear();
+    emitted = 0;
+    std::string header = "def " + part.name + signature;
+    for (Value v : part.parameters)
+      header += " (" + names.lookup(v) + " : " + typeName(v.getType()) + ")";
+    line(0, header + " : " + part.type + " :=");
+    if (!emitBlock(*part.block, 2, part.env, part.func, part.start))
+      return false;
+    line(0, "");
+    texts.push_back(std::move(out));
+  }
+  out.clear();
+  for (std::string &text : llvm::reverse(texts))
+    out += text;
+  out += main;
   return true;
 }
 
@@ -1523,6 +1656,27 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
   }
   os << "\n";
 
+  // The roots and step for the tape, which the compiler specializes once for
+  // all checks. The specialization covers every part of a model, so it has
+  // no limit on heartbeats. The bodies name the model from the root, since
+  // the namespace of the model may itself be named Checks.
+  std::string ns = identifier(options.ns);
+  os << "namespace Checks\n\n";
+  os << "set_option maxHeartbeats 0 in\n";
+  os << "def step (s : State) (t : Isakit.Tape) (instr : BitVec 32) : "
+        "Result Isakit.Tape :=\n  "
+     << "_root_." << ns << ".step s t instr\n\n";
+  for (func::FuncOp func : roots) {
+    bool encoded = takesInstruction(func);
+    os << "set_option maxHeartbeats 0 in\n";
+    os << "def " << identifier(func.getSymName())
+       << " (s : State) (t : Isakit.Tape)"
+       << (encoded ? " (enc : BitVec 32)" : "")
+       << " : Result Isakit.Tape :=\n  _root_." << rootName(func) << " s t"
+       << (encoded ? " enc" : "") << "\n\n";
+  }
+  os << "end Checks\n\n";
+
   std::mt19937_64 random(options.seed);
   EvaluatorOptions evaluatorOptions;
   Machine machine(original, evaluatorOptions, llvm::nulls(), err);
@@ -1638,7 +1792,8 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
             .str();
 
     // The root runs through step when step decodes the instruction to it.
-    std::string call = rootName(func) + " s t";
+    std::string call = identifier(options.ns) + ".Checks." +
+                       identifier(func.getSymName()) + " s t";
     if (takesInstruction(func)) {
       call += " " + literal(instruction);
       for (func::FuncOp other : roots) {
@@ -1654,7 +1809,8 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
         if (!matches)
           continue;
         if (other.getSymName() == func.getSymName())
-          call = identifier(options.ns) + ".step s t " + literal(instruction);
+          call = identifier(options.ns) + ".Checks.step s t " +
+                 literal(instruction);
         break;
       }
     }

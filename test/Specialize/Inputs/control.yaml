@@ -1,0 +1,13 @@
+roots:
+  - name: ands
+    function: instr_ands
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: search
+    function: instr_search
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: twice
+    function: instr_twice
+    encoding: '0000 0000 0000 xxxx xxxx xxxx xxxx xxxx'
+  - name: nested
+    function: instr_nested
+    encoding: '0000 0000 0000 0000 0000 00xx xxxx xxxx'

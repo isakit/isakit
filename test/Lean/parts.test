@@ -1,0 +1,15 @@
+# A long function becomes parts that each take the values they use, a part
+# of a branch returns the environment and the values the branch yields, and
+# the model with its parts agrees with the interpreter.
+# REQUIRES: lean
+# RUN: %python %S/Inputs/long.py > %t.mlir
+# RUN: isakit-lean %t.mlir --namespace Parts --tests 20 -o %t.lean
+# RUN: FileCheck %s < %t.lean
+# RUN: cd %isakit_lean && %lean %t.lean
+
+# CHECK: def long.part{{[0-9]+}} {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) (x{{[0-9]+}} : BitVec 16) (x0 : BitVec 16) : E × BitVec 16 :=
+# CHECK: Env.Load_16 e
+# CHECK: def long.part1 {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) (x{{[0-9]+}} : BitVec 16) (x0 : BitVec 16) : Result E :=
+# CHECK: long.part{{[0-9]+}} s e enc x{{[0-9]+}} x0
+# CHECK: def long {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
+# CHECK: long.part1 s e enc x{{[0-9]+}} x0

@@ -1573,6 +1573,14 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
       return ap::IntMinOp::create(b, loc, args[0], args[1]).getResult();
     return ap::IntMaxOp::create(b, loc, args[0], args[1]).getResult();
   }
+  if (base == "ILog2" && args.size() == 1 &&
+      isa<ap::RealType>(args[0].getType())) {
+    Value zero = ap::RealConstantOp::create(
+        b, loc, ap::RealAttr::get(ctx, APInt(2, 0), APInt(2, 1)));
+    check(ap::RealCmpOp::create(b, loc, Predicate::ne, args[0], zero),
+          ISA::ErrorCode::DAF, "assertion failed");
+    return ap::RealILog2Op::create(b, loc, args[0]).getResult();
+  }
   if (base == "Abs" && args.size() == 1 && isInt(args[0]))
     return ap::IntAbsOp::create(b, loc, args[0]).getResult();
   if ((base == "LSL" || base == "LSR" || base == "ASR" || base == "ROR" ||

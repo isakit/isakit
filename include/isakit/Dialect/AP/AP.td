@@ -550,4 +550,9 @@ def AP_RealTruncOp : AP_UnaryOp<"real.trunc", AP_RealType, AP_IntType> {
   let summary = "a rational rounded towards zero";
 }
 
+def AP_RealILog2Op : AP_UnaryOp<"real.ilog2", AP_RealType, AP_IntType> {
+  let summary = "the floor of the base-2 logarithm of the absolute value";
+  let description = "The precondition is that the operand is not zero.";
+}
+
 #endif // ISAKIT_DIALECT_AP_AP_TD

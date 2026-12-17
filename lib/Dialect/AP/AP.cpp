@@ -959,6 +959,13 @@ OpFoldResult RealCeilOp::fold(FoldAdaptor adaptor) {
   return foldRound(getContext(), adaptor.getOperand(), APInt::Rounding::UP);
 }
 
+OpFoldResult RealILog2Op::fold(FoldAdaptor adaptor) {
+  std::optional<Rational> a = realValue(adaptor.getOperand());
+  if (!a || !foldable(*a) || a->numerator.isZero())
+    return {};
+  return getInt(getContext(), ilog2(*a));
+}
+
 OpFoldResult RealTruncOp::fold(FoldAdaptor adaptor) {
   return foldRound(getContext(), adaptor.getOperand(),
                    APInt::Rounding::TOWARD_ZERO);

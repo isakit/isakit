@@ -4,6 +4,7 @@ add_llvm_library(IsakitSpecialize
   Configured.cpp
   Evaluator.cpp
   PartialEvaluator.cpp
+  Reals.cpp
   Simplify.cpp
   Value.cpp
 

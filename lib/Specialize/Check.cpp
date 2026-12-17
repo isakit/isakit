@@ -170,20 +170,23 @@ private:
   unsigned differences = 0;
 
   bool checkRoot(const Root &root, unsigned trial);
-  RuntimeValue draw(Type type, ArrayAttr range);
+  RuntimeValue draw(Type type, ArrayAttr range, bool state);
+  APInt specialFloat(unsigned width);
   void report(const Root &root, unsigned trial, ArrayRef<RuntimeValue> args,
               func::FuncOp fn, const Twine &message);
 };
 
 } // namespace
 
-RuntimeValue Checker::draw(Type type, ArrayAttr range) {
+/// Draws a random input of a type within a range. An input of the state may
+/// hold floating-point values.
+RuntimeValue Checker::draw(Type type, ArrayAttr range, bool state) {
   if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type))
     return RuntimeValue::label(random() % enumType.getLabels().size());
   if (auto array = llvm::dyn_cast<hw::ArrayType>(type)) {
     Elements elements;
     for (size_t i = 0; i < array.getNumElements(); ++i)
-      elements.push_back(draw(array.getElementType(), ArrayAttr()));
+      elements.push_back(draw(array.getElementType(), ArrayAttr(), state));
     return RuntimeValue::aggregate(std::move(elements));
   }
   unsigned width = type.getIntOrFloatBitWidth();
@@ -196,6 +199,14 @@ RuntimeValue Checker::draw(Type type, ArrayAttr range) {
         span.getActiveBits() > 63 ? UINT64_MAX : span.getZExtValue();
     APInt offset(64, size == UINT64_MAX ? random() : random() % size);
     value = num::add(lo, num::normalize(offset.zext(65))).sextOrTrunc(width);
+  } else if (state && width % 16 == 0 && random() % 2) {
+    // Half the bitvectors that may hold floating-point values hold lanes of
+    // values that random bits rarely produce.
+    unsigned lane = 16u << (random() % 3);
+    if (width % lane)
+      lane = 16;
+    for (unsigned low = 0; low < width; low += lane)
+      value.insertBits(specialFloat(lane), low);
   } else {
     for (unsigned i = 0; i < width; ++i)
       if (random() & 1)
@@ -204,6 +215,66 @@ RuntimeValue Checker::draw(Type type, ArrayAttr range) {
   if (width == 1)
     return RuntimeValue::boolean(value.getBoolValue());
   return RuntimeValue::bits(value);
+}
+
+/// Returns a floating-point value of a width of 16, 32, or 64 bits: a zero,
+/// a denormal, the smallest or largest normal, one, an infinity, a NaN with
+/// a random payload, or a random value with a small exponent, with a random
+/// sign.
+APInt Checker::specialFloat(unsigned width) {
+  unsigned fraction = width == 16 ? 10 : width == 32 ? 23 : 52;
+  unsigned exponentBits = width - fraction - 1;
+  APInt bits(width, 0);
+  auto set = [&](uint64_t exponent, const APInt &f) {
+    bits = APInt(width, 0);
+    bits.insertBits(f.zextOrTrunc(fraction), 0);
+    bits.insertBits(APInt(exponentBits, exponent), fraction);
+  };
+  APInt randomFraction(fraction, 0);
+  for (unsigned i = 0; i < fraction; ++i)
+    if (random() & 1)
+      randomFraction.setBit(i);
+  uint64_t maxExponent = (uint64_t(1) << exponentBits) - 1;
+  uint64_t bias = maxExponent >> 1;
+  switch (random() % 10) {
+  case 0:
+    set(0, APInt(fraction, 0));
+    break;
+  case 1:
+    set(0, random() % 2 ? APInt(fraction, 1) : randomFraction);
+    break;
+  case 2:
+    set(0, APInt::getAllOnes(fraction));
+    break;
+  case 3:
+    set(1, random() % 2 ? APInt(fraction, 0) : randomFraction);
+    break;
+  case 4:
+    set(maxExponent - 1,
+        random() % 2 ? APInt::getAllOnes(fraction) : randomFraction);
+    break;
+  case 5:
+    set(bias, random() % 2 ? APInt(fraction, 0) : randomFraction);
+    break;
+  case 6:
+    set(maxExponent, APInt(fraction, 0));
+    break;
+  case 7: {
+    // A quiet or signaling NaN, whose payload is not zero.
+    APInt f = randomFraction;
+    f.setBitVal(fraction - 1, random() % 2);
+    if (f.extractBits(fraction - 1, 0).isZero())
+      f.setBit(0);
+    set(maxExponent, f);
+    break;
+  }
+  default:
+    set(bias - 3 + random() % 7, randomFraction);
+    break;
+  }
+  if (random() % 2)
+    bits.setBit(width - 1);
+  return bits;
 }
 
 void Checker::report(const Root &root, unsigned trial,
@@ -228,9 +299,12 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
 
   // Draw the inputs.
   SmallVector<RuntimeValue> args;
-  for (unsigned i = 0; i < fn.getNumArguments(); ++i)
+  for (unsigned i = 0; i < fn.getNumArguments(); ++i) {
+    auto input = fn.getArgAttrOfType<StringAttr>(i, "isa.input");
+    bool state = input && input.getValue().starts_with("global:");
     args.push_back(draw(fn.getArgumentTypes()[i],
-                        fn.getArgAttrOfType<ArrayAttr>(i, "isa.range")));
+                        fn.getArgAttrOfType<ArrayAttr>(i, "isa.range"), state));
+  }
 
   // Run the specialization, drawing the results of cuts.
   std::vector<CutRecord> cuts;

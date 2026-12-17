@@ -1,0 +1,16 @@
+roots:
+  - name: exact
+    function: instr_exact
+    encoding: '0000 0000 0000 0000 xxxx xxxx xxxx xxxx'
+  - name: quotient
+    function: instr_quotient
+    encoding: '0000 0000 0000 0000 0000 xxxx xxxx xxxx'
+  - name: fraction
+    function: instr_fraction
+    encoding: '0000 0000 0000 0000 xxxx xxxx xxxx xxxx'
+  - name: root
+    function: instr_root
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: again
+    function: instr_again
+    encoding: '0000 0000 0000 0000 0000 0000 0000 xxxx'

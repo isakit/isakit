@@ -77,6 +77,20 @@ APInt num::sub(const APInt &a, const APInt &b) {
 
 APInt num::mul(const APInt &a, const APInt &b) {
   unsigned width = a.getBitWidth() + b.getBitWidth();
+  // A product with a factor of at most 64 bits takes one pass over the other
+  // factor.
+  const APInt &small = a.getBitWidth() <= b.getBitWidth() ? a : b;
+  const APInt &large = &small == &a ? b : a;
+  if (small.getBitWidth() <= 64) {
+    APInt product = large.sext(width);
+    if (small.isNegative()) {
+      product.negate();
+      product *= small.sext(64).abs().getZExtValue();
+    } else {
+      product *= small.getZExtValue();
+    }
+    return normalize(product);
+  }
   return normalize(a.sext(width) * b.sext(width));
 }
 
@@ -127,6 +141,17 @@ std::optional<APInt> num::pow(const APInt &a, const APInt &b, unsigned limit) {
   std::optional<uint64_t> e = asSmall(b, limit);
   if (!e)
     return std::nullopt;
+  // A power of a power of two is a shift, which is exact at its width.
+  APInt magnitude = absolute(a);
+  if (magnitude.isPowerOf2()) {
+    uint64_t shift = uint64_t(magnitude.logBase2()) * *e;
+    if (shift + 2 > limit)
+      return std::nullopt;
+    APInt result = APInt::getOneBitSet(shift + 2, shift);
+    if (a.isNegative() && (*e & 1))
+      result = neg(result);
+    return normalize(result);
+  }
   // The magnitude of the result is below 2^(bits * e), where bits is the
   // number of bits of the magnitude of the base.
   uint64_t width = std::max<uint64_t>(
@@ -342,8 +367,39 @@ std::optional<Rational> num::pow(const Rational &a, const APInt &b,
 }
 
 int num::compare(const Rational &a, const Rational &b) {
+  if (compare(a.denominator, b.denominator) == 0)
+    return compare(a.numerator, b.numerator);
+  int sa = compare(a.numerator, integer(0));
+  int sb = compare(b.numerator, integer(0));
+  if (sa != sb || sa == 0)
+    return sa < sb ? -1 : sa > sb ? 1 : 0;
+  // A cross product whose factors have two or more bits more than the
+  // factors of the other is the larger.
+  int64_t left =
+      absolute(a.numerator).getActiveBits() + b.denominator.getActiveBits();
+  int64_t right =
+      absolute(b.numerator).getActiveBits() + a.denominator.getActiveBits();
+  if (left > right + 1)
+    return sa;
+  if (right > left + 1)
+    return -sa;
   return compare(mul(a.numerator, b.denominator),
                  mul(b.numerator, a.denominator));
+}
+
+APInt num::ilog2(const Rational &a) {
+  APInt n = absolute(a.numerator), d = a.denominator;
+  int64_t t = static_cast<int64_t>(n.getActiveBits()) -
+              static_cast<int64_t>(d.getActiveBits());
+  // 2^(t-1) < n/d < 2^(t+1), and the floor is t when n >= d * 2^t.
+  unsigned width = std::max(n.getBitWidth(), d.getBitWidth()) +
+                   static_cast<unsigned>(t < 0 ? -t : t) + 2;
+  APInt x = n.zext(width), y = d.zext(width);
+  if (t >= 0)
+    y <<= static_cast<unsigned>(t);
+  else
+    x <<= static_cast<unsigned>(-t);
+  return integer(x.uge(y) ? t : t - 1);
 }
 
 APInt num::round(const Rational &a, APInt::Rounding rounding) {

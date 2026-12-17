@@ -1,0 +1,6 @@
+; The configuration of the floating-point and Advanced SIMD instructions is
+; what spec/arm/generate.py writes from the Arm ISA XML.
+; REQUIRES: arm-asl
+; RUN: %python -I %isakit_src/spec/arm/generate.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.yaml --set fpsimd
+; RUN: diff %t.yaml %isakit_src/spec/arm/fpsimd.yaml
