@@ -78,7 +78,7 @@ func.func private @integer_label(!isa.enum<"Color", [1]>)
 
 func.func @bad_print_type(%a: !isa.array<!ap.int>) {
   // expected-error @+1 {{cannot print a value of type '!isa.array<!ap.int>'}}
-  isa.print %a : !isa.array<!ap.int>
+  isa.print (%a : !isa.array<!ap.int>)
   return
 }
 

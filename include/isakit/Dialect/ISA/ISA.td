@@ -124,8 +124,7 @@ def ISA_PrintOp : ISA_Op<"print", [MemoryEffects<[MemWrite]>]> {
   let hasVerifier = 1;
   let assemblyFormat = [{
     (`newline` $newline^)? (`debug` $debug^)?
-    ($args^ `:` qualified(type($args)))?
-    attr-dict
+    `(` ($args^ `:` qualified(type($args)))? `)` attr-dict
   }];
 }
 

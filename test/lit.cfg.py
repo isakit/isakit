@@ -17,7 +17,9 @@ llvm_config.use_default_substitutions()
 llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 
 tool_dirs = [os.path.join(config.isakit_obj_root, "bin"), config.llvm_tools_dir]
-llvm_config.add_tool_substitutions(["isakit-ast", "isakit-opt"], tool_dirs)
+llvm_config.add_tool_substitutions(
+    ["isakit-ast", "isakit-import", "isakit-opt"], tool_dirs
+)
 config.substitutions.append(("%python", sys.executable))
 
 # Tests that need aslref or the extracted Arm specification run only after

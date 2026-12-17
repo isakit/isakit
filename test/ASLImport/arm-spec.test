@@ -1,0 +1,8 @@
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin %t.msgpack features.asl all_system_registers.asl all_instructions.asl shared_pseudocode.asl type-checking-implementations.asl pmu_event_types.asl trbmpam_el1.asl
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: isakit-opt %t.mlir --mem2reg --canonicalize --cse -o %t.opt.mlir
+; RUN: FileCheck %s < %t.opt.mlir
+; REQUIRES: aslref, arm-asl
+
+; Every local is promoted.
+; CHECK-NOT: var.local

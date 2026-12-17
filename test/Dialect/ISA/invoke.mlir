@@ -9,13 +9,13 @@ func.func private @f() -> !ap.int
 func.func @merged(%c: i1, %k: !ap.int) {
   %r = isa.invoke @f() to ^n unwind ^h : () -> !ap.int
 ^n:
-  isa.print %k : !ap.int
+  isa.print (%k : !ap.int)
   cf.br ^s
 ^s:
-  isa.print %r : !ap.int
+  isa.print (%r : !ap.int)
   cf.cond_br %c, ^m, ^x
 ^m:
-  isa.print %k : !ap.int
+  isa.print (%k : !ap.int)
   cf.br ^s
 ^x:
   return

@@ -86,7 +86,7 @@ func.func @arbitrary() -> (!ap.int, !ap.int) {
 func.func @effects(%c: i1, %x: !ap.int) {
   isa.assert %c, "same"
   isa.assert %c, "same"
-  isa.print %x : !ap.int
-  isa.print %x : !ap.int
+  isa.print (%x : !ap.int)
+  isa.print (%x : !ap.int)
   return
 }

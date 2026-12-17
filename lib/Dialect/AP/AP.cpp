@@ -244,18 +244,54 @@ void RealAttr::print(AsmPrinter &printer) const {
   printer << ">";
 }
 
+/// Parses a bitvector written as an integer and the width, `10 : i4`. A
+/// negative integer gives its two's complement.
+static ParseResult parseBits(AsmParser &parser, APInt &bits) {
+  APInt value;
+  IntegerType type;
+  SMLoc loc = parser.getCurrentLocation();
+  if (parseInteger(parser, value) || parser.parseColonType(type))
+    return failure();
+  if (!type.isSignless())
+    return parser.emitError(loc, "expected a signless integer type");
+  unsigned width = type.getWidth();
+  bool fits = value.isNegative() ? value.getSignificantBits() <= width
+                                 : value.getActiveBits() <= width;
+  if (!fits)
+    return parser.emitError(loc, "value does not fit in ") << type;
+  bits =
+      value.isNegative() ? value.sextOrTrunc(width) : value.zextOrTrunc(width);
+  return success();
+}
+
+static void printBits(AsmPrinter &printer, const APInt &bits) {
+  bits.print(printer.getStream(), false);
+  printer << " : i" << bits.getBitWidth();
+}
+
+Attribute BitsAttr::parse(AsmParser &parser, Type) {
+  APInt bits;
+  if (parser.parseLess() || parseBits(parser, bits) || parser.parseGreater())
+    return {};
+  return BitsAttr::get(parser.getContext(), bits);
+}
+
+void BitsAttr::print(AsmPrinter &printer) const {
+  printer << "<";
+  printBits(printer, getValue());
+  printer << ">";
+}
+
 Operation *APDialect::materializeConstant(OpBuilder &builder, Attribute value,
                                           Type type, Location loc) {
   if (auto attr = dyn_cast<IntAttr>(value); attr && isa<IntType>(type))
     return IntConstantOp::create(builder, loc, attr);
   if (auto attr = dyn_cast<RealAttr>(value); attr && isa<RealType>(type))
     return RealConstantOp::create(builder, loc, attr);
-  if (auto attr = dyn_cast<IntegerAttr>(value)) {
-    if (isa<BitsType>(type) && attr.getType().isSignlessInteger())
-      return BitsConstantOp::create(builder, loc, attr);
-    if (type.isInteger(1))
-      return arith::ConstantOp::create(builder, loc, cast<TypedAttr>(attr));
-  }
+  if (auto attr = dyn_cast<BitsAttr>(value); attr && isa<BitsType>(type))
+    return BitsConstantOp::create(builder, loc, attr);
+  if (auto attr = dyn_cast<IntegerAttr>(value); attr && type.isInteger(1))
+    return arith::ConstantOp::create(builder, loc, cast<TypedAttr>(attr));
   return nullptr;
 }
 
@@ -273,7 +309,7 @@ static Attribute getBool(MLIRContext *context, bool value) {
 
 /// Returns the bitvector constant with the given bits.
 static Attribute getBits(MLIRContext *context, const APInt &bits) {
-  return IntegerAttr::get(IntegerType::get(context, bits.getBitWidth()), bits);
+  return BitsAttr::get(context, bits);
 }
 
 static std::optional<APInt> intValue(Attribute attr) {
@@ -283,7 +319,7 @@ static std::optional<APInt> intValue(Attribute attr) {
 }
 
 static std::optional<APInt> bitsValue(Attribute attr) {
-  if (auto value = dyn_cast_if_present<IntegerAttr>(attr))
+  if (auto value = dyn_cast_if_present<BitsAttr>(attr))
     return value.getValue();
   return std::nullopt;
 }
@@ -567,6 +603,9 @@ LogicalResult IntAssumeOp::verify() {
 OpFoldResult IntAssumeOp::fold(FoldAdaptor adaptor) {
   if (adaptor.getValue())
     return getValue();
+  if (auto inner = getValue().getDefiningOp<IntAssumeOp>())
+    if (inner.getBounds() == getBounds())
+      return getValue();
   return {};
 }
 
@@ -575,36 +614,19 @@ OpFoldResult IntAssumeOp::fold(FoldAdaptor adaptor) {
 //===----------------------------------------------------------------------===//
 
 ParseResult BitsConstantOp::parse(OpAsmParser &parser, OperationState &result) {
-  APInt value;
-  IntegerType type;
-  SMLoc loc = parser.getCurrentLocation();
-  if (parseInteger(parser, value) || parser.parseColonType(type) ||
+  APInt bits;
+  if (parseBits(parser, bits) ||
       parser.parseOptionalAttrDict(result.attributes))
     return failure();
-  unsigned width = type.getWidth();
-  bool fits = value.isNegative() ? value.getSignificantBits() <= width
-                                 : value.getActiveBits() <= width;
-  if (!fits)
-    return parser.emitError(loc, "value does not fit in ") << type;
-  APInt bits =
-      value.isNegative() ? value.sextOrTrunc(width) : value.zextOrTrunc(width);
-  result.addAttribute("value", IntegerAttr::get(type, bits));
+  result.addAttribute("value", BitsAttr::get(parser.getContext(), bits));
   result.addTypes(BitsType::get(parser.getContext()));
   return success();
 }
 
 void BitsConstantOp::print(OpAsmPrinter &printer) {
   printer << " ";
-  getValue().getValue().print(printer.getStream(), false);
-  printer << " : " << getValue().getType();
+  printBits(printer, getValue().getValue());
   printer.printOptionalAttrDict((*this)->getAttrs(), {"value"});
-}
-
-LogicalResult BitsConstantOp::verify() {
-  auto type = dyn_cast<IntegerType>(getValue().getType());
-  if (!type || !type.isSignless())
-    return emitOpError("expects a signless integer attribute");
-  return success();
 }
 
 OpFoldResult BitsConstantOp::fold(FoldAdaptor) { return getValueAttr(); }
@@ -858,6 +880,9 @@ OpFoldResult BitsToSIntOp::fold(FoldAdaptor adaptor) {
 OpFoldResult BitsAssumeWidthOp::fold(FoldAdaptor adaptor) {
   if (adaptor.getInput())
     return getInput();
+  if (auto inner = getInput().getDefiningOp<BitsAssumeWidthOp>())
+    if (inner.getWidth() == getWidth())
+      return getInput();
   return {};
 }
 

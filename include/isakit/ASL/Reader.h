@@ -14,7 +14,7 @@
 namespace isakit::asl {
 
 /// The version of the serialization format this reader accepts.
-constexpr int64_t serializationVersion = 4;
+constexpr int64_t serializationVersion = 5;
 
 /// Reads a program from serialized input.
 llvm::Expected<std::unique_ptr<Program>>

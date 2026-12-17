@@ -679,6 +679,9 @@ struct PragmaDecl : Decl {
 // Program
 //===----------------------------------------------------------------------===//
 
+/// The ASL1 language revision a program was type-checked for.
+enum class Revision : uint8_t { EAC1, EAC2, Dev };
+
 /// A typed ASL program. It owns the serialized input, which backs every
 /// string in the AST, and the arena holding every node.
 class Program {
@@ -710,12 +713,16 @@ public:
     return llvm::ArrayRef<T>(data, elements.size());
   }
 
+  Revision getRevision() const { return revision; }
+  void setRevision(Revision r) { revision = r; }
+
   void addFile(llvm::StringRef name) { files.push_back(name); }
   void addType(const Type *type) { types.push_back(type); }
   void addDecl(Decl *decl) { decls.push_back(decl); }
 
 private:
   std::unique_ptr<llvm::MemoryBuffer> input;
+  Revision revision = Revision::Dev;
   llvm::BumpPtrAllocator allocator;
   std::vector<llvm::StringRef> files;
   std::vector<const Type *> types;

@@ -1038,14 +1038,26 @@ Decl *Reader::readDeclDesc(const Tag &tag) {
 }
 
 llvm::Error Reader::run() {
-  expectArray(next(), 2, "header");
-  StringRef magic = readString();
-  int64_t version = readInt();
+  Object header = next();
+  size_t headerLength = asArray(header);
+  StringRef magic = headerLength >= 1 ? readString() : StringRef();
+  int64_t version = headerLength >= 2 ? readInt() : 0;
   if (!failed() && magic != "aslref-ast")
     fail("not a serialized aslref AST");
   if (!failed() && version != serializationVersion)
     fail("unsupported serialization version " + llvm::Twine(version) +
          ", expected " + llvm::Twine(serializationVersion));
+  if (!failed() && headerLength != 3)
+    fail("expected 3 elements in header, found " + llvm::Twine(headerLength));
+  StringRef revision = readString();
+  if (revision == "EAC1")
+    program.setRevision(Revision::EAC1);
+  else if (revision == "EAC2")
+    program.setRevision(Revision::EAC2);
+  else if (revision == "DEV")
+    program.setRevision(Revision::Dev);
+  else if (!failed())
+    fail("unknown language revision " + revision);
 
   while (!failed()) {
     ++entry;

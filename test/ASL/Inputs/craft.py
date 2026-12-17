@@ -1,5 +1,6 @@
 # Writes malformed serialized ASL ASTs that exercise the error handling of the
-# reader. The case name is the only argument and the output goes to stdout.
+# reader and the importer. The case name is the only argument and the output
+# goes to stdout.
 
 import struct
 import sys
@@ -32,7 +33,7 @@ def encode(value):
     raise TypeError(value)
 
 
-HEADER = ["aslref-ast", 4]
+HEADER = ["aslref-ast", 5, "DEV"]
 FILE = [0, "f.asl"]
 BOOL_TYPE = [1, 4]
 
@@ -70,6 +71,15 @@ def case_bytes(name):
     if name == "bad-literal":
         literal = [None, [0, [3, "'012'"]], None]
         return [HEADER, BOOL_TYPE, [2, [None, [1, 3, "g", 0, literal]]]]
+    if name == "unknown-identifier":
+        bad = [None, [1, "nope"], 0]
+        good = [None, [0, [1, True]], 0]
+        return [
+            HEADER,
+            BOOL_TYPE,
+            [2, [None, [1, 2, "bad", 0, bad]]],
+            [2, [None, [1, 2, "good", 0, good]]],
+        ]
     if name == "deep":
         prefix = encode(HEADER) + encode(BOOL_TYPE)
         decl = b"\x92\x02\x92\xc0\x95\x01\x03\xa1g\x00" + deep_expr(100000)

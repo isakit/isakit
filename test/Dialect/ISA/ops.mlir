@@ -11,10 +11,12 @@ func.func @errors(%c: i1, %x: !ap.int) {
   isa.assert %c, "message"
   // CHECK: isa.arbitrary : !ap.bits
   %a = isa.arbitrary : !ap.bits
-  // CHECK: isa.print newline %{{.*}}, %{{.*}} : !ap.int, !ap.bits
-  isa.print newline %x, %a : !ap.int, !ap.bits
-  // CHECK: isa.print debug
-  isa.print debug
+  // CHECK: isa.print newline(%{{.*}}, %{{.*}} : !ap.int, !ap.bits)
+  isa.print newline (%x, %a : !ap.int, !ap.bits)
+  // CHECK: isa.print debug()
+  isa.print debug ()
+  // CHECK: isa.print()
+  isa.print ()
   // CHECK: isa.unreachable "never"
   isa.unreachable "never"
 }

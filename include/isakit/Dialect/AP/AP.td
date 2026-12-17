@@ -85,6 +85,26 @@ def AP_RealAttr : AttrDef<AP_Dialect, "Real", [TypedAttrInterface]> {
   }];
 }
 
+def AP_BitsAttr : AttrDef<AP_Dialect, "Bits", [TypedAttrInterface]> {
+  let mnemonic = "bits";
+  let summary = "a bitvector";
+  let description = [{
+    A bitvector, whose width is the width of the APInt holding it. The
+    attribute has its own kind, rather than being an integer attribute, so
+    that patterns matching integer constants never take a bitvector of width
+    one for a boolean.
+
+    ```mlir
+    #ap.bits<10 : i4>
+    ```
+  }];
+  let parameters = (ins APIntParameter<"value">:$value);
+  let hasCustomAssemblyFormat = 1;
+  let extraClassDeclaration = [{
+    ::mlir::Type getType() { return BitsType::get(getContext()); }
+  }];
+}
+
 def AP_Predicate : I64EnumAttr<"Predicate", "comparison predicate", [
   I64EnumAttrCase<"eq", 0>,
   I64EnumAttrCase<"ne", 1>,
@@ -237,17 +257,15 @@ def AP_IntAssumeOp : AP_Op<"int.assume"> {
 def AP_BitsConstantOp : AP_Op<"bits.constant", [ConstantLike]> {
   let summary = "a bitvector constant";
   let description = [{
-    The constant has the width of the signless integer type of its attribute,
-    and its value prints as an unsigned integer.
+    The value prints as an unsigned integer followed by the width.
 
     ```mlir
     %c = ap.bits.constant 5 : i4
     ```
   }];
-  let arguments = (ins Builtin_IntegerAttr:$value);
+  let arguments = (ins AP_BitsAttr:$value);
   let results = (outs AP_BitsType:$result);
   let hasCustomAssemblyFormat = 1;
-  let hasVerifier = 1;
   let hasFolder = 1;
 }
 

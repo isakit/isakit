@@ -1,0 +1,3 @@
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %S/Inputs/corpus.py %aslref isakit-import isakit-opt %herdtools7/asllib/tests %t
+; REQUIRES: aslref

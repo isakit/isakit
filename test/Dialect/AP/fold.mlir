@@ -559,3 +559,31 @@ func.func @wide_bits() -> (!ap.bits, !ap.bits) {
   %n = ap.bits.not %b
   return %c, %n : !ap.bits, !ap.bits
 }
+
+// Control-flow simplification treats a one-bit bitvector constant as a
+// bitvector, never as a boolean.
+// CHECK-LABEL: func.func @one_bit_constants
+// CHECK: arith.select %{{.*}}, %{{.*}}, %{{.*}} : !ap.bits
+func.func @one_bit_constants(%c: i1) -> !ap.bits {
+  cf.cond_br %c, ^a, ^b
+^a:
+  %0 = ap.bits.constant 0 : i1
+  cf.br ^j(%0 : !ap.bits)
+^b:
+  %1 = ap.bits.constant 1 : i1
+  cf.br ^j(%1 : !ap.bits)
+^j(%r: !ap.bits):
+  return %r : !ap.bits
+}
+
+// Repeating a fact adds nothing.
+// CHECK-LABEL: func.func @repeated_facts
+// CHECK-COUNT-1: ap.bits.assume_width
+// CHECK-COUNT-1: ap.int.assume
+func.func @repeated_facts(%x: !ap.bits, %w: !ap.int, %n: !ap.int, %l: !ap.int, %h: !ap.int) -> (!ap.bits, !ap.int) {
+  %a = ap.bits.assume_width %x, %w
+  %b = ap.bits.assume_width %a, %w
+  %c = ap.int.assume %n in [%l to %h]
+  %d = ap.int.assume %c in [%l to %h]
+  return %b, %d : !ap.bits, !ap.int
+}

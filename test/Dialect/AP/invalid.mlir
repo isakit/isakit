@@ -45,11 +45,3 @@ func.func @too_wide() -> !ap.bits {
   %0 = ap.bits.constant 16 : i4
   return %0 : !ap.bits
 }
-
-// -----
-
-func.func @signed_constant() -> !ap.bits {
-  // expected-error @+1 {{expects a signless integer attribute}}
-  %0 = "ap.bits.constant"() <{value = 5 : si4}> : () -> !ap.bits
-  return %0 : !ap.bits
-}
