@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
   case isakit::spec::Outcome::DynamicError:
     return 1;
   case isakit::spec::Outcome::InternalError:
+  case isakit::spec::Outcome::Stopped:
     return 3;
   case isakit::spec::Outcome::ResourceError:
     return 4;

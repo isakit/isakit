@@ -1,0 +1,9 @@
+cuts:
+  - Note
+roots:
+  - name: si
+    function: instr_si
+    encoding: '0000 0000 0000 0000 0000 0000 0000 000x'
+  - name: sj
+    function: instr_sj
+    encoding: '0000 0000 0000 0000 0000 0000 0001 xxxx'

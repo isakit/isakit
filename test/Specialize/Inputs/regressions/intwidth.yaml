@@ -1,0 +1,7 @@
+roots:
+  - name: a
+    function: instr_a
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: b
+    function: instr_b
+    encoding: '0000 0000 0000 0000 0000 0001 xxxx xxxx'

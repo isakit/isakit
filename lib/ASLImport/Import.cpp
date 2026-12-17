@@ -437,6 +437,8 @@ void ModuleImporter::declareFunction(const asl::FuncDecl *d) {
                                              : "implementation"));
   if (d->builtin)
     op->setAttr("isa.builtin", UnitAttr::get(context));
+  if (d->subprogramType == asl::SubprogramType::Setter)
+    op->setAttr("isa.setter", UnitAttr::get(context));
   if (auto *limit = dyn_cast_or_null<asl::LiteralExpr>(d->recurseLimit)) {
     APInt value(limit->value.text.size() * 4 + 2, limit->value.text, 10);
     op->setAttr("isa.recurse_limit", ap::IntAttr::get(context, value));

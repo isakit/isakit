@@ -1,8 +1,10 @@
 # A64 integer instructions at EL0 in AArch64, with the 64-bit forms and every
-# operand field free. Memory accesses and the generation of MPAM partition
-# identifiers are left abstract.
+# operand field free. Memory accesses, the generation of MPAM partition
+# identifiers, and exception entry are left abstract.
 features:
   default: false
+  FEAT_AA64EL0: true
+  FEAT_AA64EL1: true
 pinned:
   PSTATE.nRW: '0'
   PSTATE.EL: '00'
@@ -10,6 +12,7 @@ pinned:
 cuts:
   - Mem
   - GenPARTID
+  - AArch64_TakeException
 roots:
   - name: add_imm
     function: instr_add_addsub_imm

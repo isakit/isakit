@@ -158,17 +158,24 @@ def ISA_CutOp : ISA_Op<"cut", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "an abstract operation";
   let description = [{
     A call to a function that a specialization leaves abstract. The callee
-    names the function of the dynamic IR, which the static IR does not
-    contain, and the backends model the operation without its body.
+    names the function of the dynamic IR without the suffix that tells
+    overloads apart, and the static IR does not contain it. The backends
+    model the operation without its body. `setter` marks the setter of an
+    accessor, and `parameters` holds the static values of the parameters of
+    the callee, which are not operands.
 
     ```mlir
-    %r = isa.cut @PhysMemRead(%address) : (i64) -> i32
+    %r = isa.cut @Mem(%address, %desc) parameters [64]
+        : (i64, !hw.struct<...>) -> i64
     ```
   }];
-  let arguments = (ins FlatSymbolRefAttr:$callee, Variadic<AnyType>:$args);
+  let arguments = (ins FlatSymbolRefAttr:$callee, Variadic<AnyType>:$args,
+                       UnitAttr:$setter,
+                       OptionalAttr<DenseI64ArrayAttr>:$parameters);
   let results = (outs Variadic<AnyType>:$results);
   let assemblyFormat = [{
-    $callee `(` $args `)` attr-dict `:` functional-type($args, $results)
+    $callee `(` $args `)` (`setter` $setter^)? (`parameters` $parameters^)?
+    attr-dict `:` functional-type($args, $results)
   }];
 }
 

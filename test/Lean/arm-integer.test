@@ -1,0 +1,30 @@
+; The Lean model of the A64 integer configuration elaborates, agrees with the
+; static IR on random inputs, and supports a proof about ADD (immediate) with
+; simp and bv_decide.
+; REQUIRES: aslref, arm-asl, lean
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/arm/integer.yaml \
+; RUN:   -o %t.static.mlir
+; RUN: isakit-lean %t.static.mlir --namespace A64 --tests 40 -o %t.lean
+; RUN: FileCheck %s < %t.lean
+; RUN: cat %t.lean %S/Inputs/add_imm.lean > %t.full.lean
+; RUN: cd %isakit_lean && %lean %t.full.lean
+
+; CHECK-LABEL: inductive BranchType where
+; CHECK-LABEL: structure State where
+; CHECK: R : (BitVec 5 → BitVec 64)
+; CHECK: Branchtypetaken : BranchType
+; CHECK-LABEL: class Env (E : Type) where
+; CHECK-DAG: AArch64_TakeException : E →
+; CHECK-DAG: Mem_64 : E → BitVec 64 → S{{[0-9]+}} → E × BitVec 64
+; CHECK-DAG: Mem_set_64 : E → BitVec 64 → BitVec 64 → S{{[0-9]+}} → E
+; CHECK-LABEL: def madd {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
+; CHECK: s.R
+; CHECK: Isakit.update s.R
+; CHECK: { outcome := Outcome.Retired, state := { s with R := x{{[0-9]+}} }, env := e }
+; CHECK-LABEL: def step
+; CHECK: then A64.madd s e instr else
+; CHECK: { outcome := .Undecoded, state := s, env := e }
+; CHECK: #guard

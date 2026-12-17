@@ -54,6 +54,8 @@ enum class Outcome {
   InternalError,
   /// A resource limit of the evaluator was reached.
   ResourceError,
+  /// A call hook stopped the run.
+  Stopped,
 };
 
 struct EvaluationResult {
@@ -86,6 +88,9 @@ public:
   ~Machine();
 
   void setCallHook(CallHook hook);
+  /// Makes the run stop with the outcome Stopped when the current call hook
+  /// returns.
+  void stop();
   /// Runs the global initializers in module order.
   bool initialize();
   /// Returns the cell of a global, or null when there is none.

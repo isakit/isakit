@@ -42,6 +42,14 @@ static APInt residualBits(const RuntimeValue &v) {
 
 /// Converts a residual value to the value of the dynamic IR it stands for.
 static RuntimeValue toDynamic(const RuntimeValue &residual, Type type) {
+  if (auto array = llvm::dyn_cast<ISA::ArrayType>(type)) {
+    if (residual.getKind() != RuntimeValue::Kind::Aggregate)
+      return RuntimeValue();
+    Elements elements;
+    for (const RuntimeValue &v : residual.getElements())
+      elements.push_back(toDynamic(v, array.getElementType()));
+    return RuntimeValue::aggregate(std::move(elements));
+  }
   if (auto structType = llvm::dyn_cast<hw::StructType>(type)) {
     if (residual.getKind() != RuntimeValue::Kind::Aggregate)
       return RuntimeValue();
@@ -51,7 +59,8 @@ static RuntimeValue toDynamic(const RuntimeValue &residual, Type type) {
       fields.push_back(toDynamic(v, field.type));
     return RuntimeValue::aggregate(std::move(fields));
   }
-  if (residual.isUnspecified())
+  if (residual.isUnspecified() ||
+      residual.getKind() == RuntimeValue::Kind::Label)
     return residual;
   APInt bits = residualBits(residual);
   if (llvm::isa<ap::BitsType>(type))
@@ -133,6 +142,8 @@ namespace {
 
 struct CutRecord {
   std::string callee;
+  bool setter = false;
+  SmallVector<int64_t> parameters;
   SmallVector<RuntimeValue> args;
   SmallVector<RuntimeValue> results;
 };
@@ -167,6 +178,14 @@ private:
 } // namespace
 
 RuntimeValue Checker::draw(Type type, ArrayAttr range) {
+  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type))
+    return RuntimeValue::label(random() % enumType.getLabels().size());
+  if (auto array = llvm::dyn_cast<hw::ArrayType>(type)) {
+    Elements elements;
+    for (size_t i = 0; i < array.getNumElements(); ++i)
+      elements.push_back(draw(array.getElementType(), ArrayAttr()));
+    return RuntimeValue::aggregate(std::move(elements));
+  }
   unsigned width = type.getIntOrFloatBitWidth();
   APInt value(width, 0);
   if (range) {
@@ -218,7 +237,13 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   specialized.setCallHook([&](StringRef callee, ArrayRef<RuntimeValue> values,
                               Operation *op)
                               -> std::optional<SmallVector<RuntimeValue>> {
-    CutRecord record{callee.str(), SmallVector<RuntimeValue>(values), {}};
+    CutRecord record{
+        callee.str(), false, {}, SmallVector<RuntimeValue>(values), {}};
+    if (auto cut = dyn_cast<ISA::CutOp>(op)) {
+      record.setter = cut.getSetter();
+      if (std::optional<ArrayRef<int64_t>> parameters = cut.getParameters())
+        record.parameters.append(parameters->begin(), parameters->end());
+    }
     llvm::hash_code hash = llvm::hash_value(callee);
     for (const RuntimeValue &v : values)
       if (!v.isUnspecified() && v.getKind() != RuntimeValue::Kind::Aggregate)
@@ -231,6 +256,8 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
           fields.push_back(generate(field.type));
         return RuntimeValue::aggregate(std::move(fields));
       }
+      if (auto enumType = llvm::dyn_cast<ISA::EnumType>(t))
+        return RuntimeValue::label(generator() % enumType.getLabels().size());
       unsigned width = t.getIntOrFloatBitWidth();
       APInt v(width, 0);
       for (unsigned b = 0; b < width; ++b)
@@ -257,10 +284,6 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   // Prepare the dynamic run.
   for (auto &[name, value] : initial)
     reference.getGlobal(name)->value = value;
-  for (auto &[where, value] : pinned) {
-    Cell *cell = reference.getGlobal(where.global);
-    cell->value = withLeaf(cell->value, where.path, value);
-  }
   APInt instruction(32, 0);
   llvm::StringMap<RuntimeValue> choices;
   for (auto [i, arg] : llvm::enumerate(args)) {
@@ -283,6 +306,12 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
           withLeaf(cell->value, where->path, toDynamic(arg, where->type));
     }
   }
+  // An input of a whole array holds its pinned elements too, so the pinned
+  // values are stored after the inputs.
+  for (auto &[where, value] : pinned) {
+    Cell *cell = reference.getGlobal(where.global);
+    cell->value = withLeaf(cell->value, where.path, value);
+  }
   if (!root.encoding.empty())
     for (unsigned bit = 0; bit < 32; ++bit)
       if (root.encoding[31 - bit] == '1')
@@ -292,6 +321,10 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
     before[name] = reference.getGlobal(name)->value;
 
   size_t replayed = 0;
+  std::string stoppedAt;
+  // The first call to a cut that does not match the next cut of the
+  // specialization.
+  std::string unmatched;
   reference.setCallHook(
       [&](StringRef callee, ArrayRef<RuntimeValue> values,
           Operation *op) -> std::optional<SmallVector<RuntimeValue>> {
@@ -314,26 +347,52 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
           return SmallVector<RuntimeValue>{
               toDynamic(it->second, function.getResultTypes().front())};
         }
-        case ConfiguredCall::Kind::Cut:
-          for (size_t k = replayed; k < cuts.size(); ++k) {
-            CutRecord &record = cuts[k];
-            if (baseName(callee) != record.callee ||
-                record.args.size() != values.size())
-              continue;
-            bool same = true;
-            for (auto [r, v, operand] :
-                 llvm::zip(record.args, values, op->getOperands()))
-              same &= matches(r, v, operand.getType());
-            if (!same)
-              continue;
-            replayed = k + 1;
-            SmallVector<RuntimeValue> results;
-            for (auto [r, type] :
-                 llvm::zip(record.results, op->getResultTypes()))
-              results.push_back(toDynamic(r, type));
-            return results;
+        case ConfiguredCall::Kind::Cut: {
+          // A cut that does not return ends the run with its outcome.
+          auto qualifier = function->getAttrOfType<StringAttr>("isa.qualifier");
+          if (qualifier && qualifier.getValue() == "noreturn") {
+            stoppedAt = baseName(callee).str();
+            reference.stop();
           }
-          return std::nullopt;
+          // The parameters of the callee are not operands of the cut, and
+          // the cuts of both runs happen in the same order.
+          SmallVector<std::pair<RuntimeValue, Type>> operands;
+          SmallVector<int64_t> parameters;
+          for (auto [i, v] : llvm::enumerate(values)) {
+            if (!function.getArgAttr(i, "isa.parameter")) {
+              operands.push_back({v, function.getArgumentTypes()[i]});
+              continue;
+            }
+            parameters.push_back(v.getKind() == RuntimeValue::Kind::Int &&
+                                         v.getInt().getSignificantBits() <= 64
+                                     ? v.getInt().getSExtValue()
+                                     : INT64_MIN);
+          }
+          bool same = replayed < cuts.size();
+          if (same) {
+            CutRecord &record = cuts[replayed];
+            same = baseName(callee) == record.callee &&
+                   record.setter == function->hasAttr("isa.setter") &&
+                   record.parameters == parameters &&
+                   record.args.size() == operands.size();
+            for (size_t i = 0; same && i < operands.size(); ++i)
+              same = matches(record.args[i], operands[i].first,
+                             operands[i].second);
+          }
+          if (!same) {
+            if (unmatched.empty())
+              unmatched = baseName(callee).str();
+            if (!stoppedAt.empty())
+              return SmallVector<RuntimeValue>();
+            return std::nullopt;
+          }
+          SmallVector<RuntimeValue> results;
+          for (auto [r, type] :
+               llvm::zip(cuts[replayed].results, op->getResultTypes()))
+            results.push_back(toDynamic(r, type));
+          ++replayed;
+          return results;
+        }
         }
         return std::nullopt;
       });
@@ -344,6 +403,8 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   std::string expectedOutcome;
   if (expected.outcome == Outcome::DynamicError)
     expectedOutcome = "Error_" + expected.errorCode;
+  else if (expected.outcome == Outcome::Stopped)
+    expectedOutcome = "Cut_" + stoppedAt;
   else if (expected.outcome != Outcome::Exit) {
     report(root, trial, args, fn, "the dynamic IR did not run to an outcome");
     return false;
@@ -358,6 +419,17 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
       expectedOutcome = "Unpinned";
 
   bool ok = true;
+  if (!unmatched.empty()) {
+    report(root, trial, args, fn,
+           "the dynamic IR calls the cut " + unmatched +
+               " where the specialization does not, or with other operands");
+    ok = false;
+  } else if (replayed != cuts.size()) {
+    report(root, trial, args, fn,
+           "the specialization calls the cut " + cuts[replayed].callee +
+               ", which the dynamic IR does not");
+    ok = false;
+  }
   if (actualOutcome != expectedOutcome) {
     report(root, trial, args, fn,
            "outcome " + actualOutcome + ", expected " + expectedOutcome);

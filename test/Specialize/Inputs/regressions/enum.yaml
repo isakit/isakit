@@ -1,0 +1,4 @@
+roots:
+  - name: mode
+    function: instr_mode
+    encoding: '0000 0000 0000 0000 0000 00xx xxxx xxxx'

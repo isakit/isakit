@@ -18,11 +18,28 @@ llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 
 tool_dirs = [os.path.join(config.isakit_obj_root, "bin"), config.llvm_tools_dir]
 llvm_config.add_tool_substitutions(
-    ["isakit-ast", "isakit-import", "isakit-opt", "isakit-run", "isakit-spec"],
+    [
+        "isakit-ast",
+        "isakit-import",
+        "isakit-lean",
+        "isakit-opt",
+        "isakit-run",
+        "isakit-spec",
+    ],
     tool_dirs,
 )
 config.substitutions.append(("%python", sys.executable))
 config.substitutions.append(("%isakit_src", config.isakit_src_root))
+
+# Generated Lean models elaborate against the support library in lean/.
+if config.lake and not config.lake.endswith("NOTFOUND"):
+    config.available_features.add("lean")
+    config.substitutions.append(
+        ("%lean", "%s env lean" % config.lake)
+    )
+    config.substitutions.append(
+        ("%isakit_lean", os.path.join(config.isakit_src_root, "lean"))
+    )
 
 # Tests that need aslref or the extracted Arm specification run only after
 # setup.sh has prepared them.

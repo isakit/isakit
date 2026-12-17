@@ -77,9 +77,10 @@ Interval span(ArrayRef<APInt> values) {
   return r;
 }
 
-/// Returns the width of the smallest signed integer type covering a range.
+/// Returns the width of the smallest signed integer type covering a range,
+/// with at least two bits so that integers stay apart from booleans.
 unsigned widthOf(const Interval &r) {
-  return std::max({1u, r.lo.getSignificantBits(), r.hi.getSignificantBits()});
+  return std::max({2u, r.lo.getSignificantBits(), r.hi.getSignificantBits()});
 }
 
 bool isPoint(const Interval &r) { return num::compare(r.lo, r.hi) == 0; }
@@ -218,6 +219,15 @@ bool same(const PValue &a, const PValue &b) {
   return false;
 }
 
+/// Returns whether a value is a whole array in the residual code.
+bool isWhole(const PValue &v) {
+  return v.kind == PValue::Kind::Dynamic && v.dyn->residual &&
+         llvm::isa<hw::ArrayType>(v.dyn->residual.getType());
+}
+
+/// Returns the width of the index of an array of a length.
+unsigned indexWidth(uint64_t length) { return llvm::Log2_64_Ceil(length); }
+
 unsigned bitsWidth(const Dyn &d) {
   unsigned width = 0;
   for (const Segment &s : d.segments)
@@ -242,6 +252,8 @@ struct Path {
   /// The values of the globals the path touched.
   llvm::MapVector<StringAttr, PValue> globals;
   Block *insert = nullptr;
+  /// The residual conditions the path assumes, with their values.
+  std::vector<std::pair<Value, bool>> facts;
 };
 
 /// A path that ended the root.
@@ -261,6 +273,8 @@ struct InputInfo {
   std::optional<Interval> range;
   Value argument;
   DenseMap<unsigned, unsigned> children;
+  /// The input this input is an element of.
+  std::optional<unsigned> parent;
 };
 
 struct Pinned {
@@ -295,6 +309,8 @@ private:
   ModuleOp residual;
   bool failed = false;
   uint64_t steps = 0;
+  /// The path whose operation is being evaluated, for error messages.
+  const Path *active = nullptr;
   std::vector<Pinned> pinned;
   DenseMap<Operation *, std::unique_ptr<PostDominanceInfo>> postDominance;
   DenseMap<Operation *, std::unique_ptr<Liveness>> liveness;
@@ -309,6 +325,8 @@ private:
   llvm::StringMap<Value> choices;
   DenseMap<StringAttr, PValue> initialGlobals;
   std::vector<Exit> exits;
+  /// The encoding pattern of the root, with x for free bits.
+  std::string encoding;
   /// The slices of function arguments, created once at the start of the
   /// function so that values depending on the same bits share them.
   DenseMap<std::tuple<Value, unsigned, unsigned>, Value> argSlices;
@@ -357,6 +375,11 @@ private:
                   const PValue &leaf);
   PValue leafValue(Path &p, const StatePath &where);
   Value argument(unsigned input, Location loc);
+  Value wholeArgument(unsigned input, Location loc);
+  std::optional<unsigned> arrayInput(ArrayRef<PValue> elements);
+  Value arrayIndex(Path &p, const PValue &index, Interval range,
+                   uint64_t length, Location loc);
+  PValue elementValue(Path &p, Value residual, Type type);
   Value addArgument(Type type, std::string name, std::optional<Interval> range,
                     Location loc);
 
@@ -413,6 +436,9 @@ bool Specializer::fail(Location loc, const Twine &message) {
       return WalkResult::advance();
     });
     err << "specialization error: " << message << "\n";
+    if (active)
+      for (auto &frame : llvm::reverse(active->frames))
+        err << "  in " << frame->func.getSymName() << "\n";
   }
   failed = true;
   return false;
@@ -530,9 +556,11 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
                                falseBlock);
       Path pt = p, pf = p;
       pt.insert = trueBlock;
+      pt.facts.push_back({condition, true});
       refine(pt, branch.getCondition(), true);
       enter(pt, branch.getTrueDest(), values(pt, branch.getTrueDestOperands()));
       pf.insert = falseBlock;
+      pf.facts.push_back({condition, false});
       refine(pf, branch.getCondition(), false);
       enter(pf, branch.getFalseDest(),
             values(pf, branch.getFalseDestOperands()));
@@ -546,7 +574,10 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
       return continueMerged(std::move(arrived), stop, depth);
     }
     ++top(p).ip;
+    const Path *outer = active;
+    active = &p;
     Step result = step(p, op);
+    active = outer;
     if (result == Step::Split) {
       top(p).ip = Block::iterator(&op);
       for (Path &q : split(std::move(p), op, stop, depth))
@@ -786,8 +817,23 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
   }
   case ConfiguredCall::Kind::Cut: {
     SmallVector<Value> operands;
-    for (auto [a, operand] : llvm::zip(args, op.getOperands())) {
-      Value v = materialize(p, a, operand.getType(), {}, op.getLoc());
+    SmallVector<int64_t> parameters;
+    for (auto [i, a] : llvm::enumerate(args)) {
+      Type type = callee.getArgumentTypes()[i];
+      if (callee.getArgAttr(i, "isa.parameter")) {
+        std::optional<int64_t> value;
+        if (a.isStatic() && a.value.getKind() == RuntimeValue::Kind::Int &&
+            a.value.getInt().getSignificantBits() <= 64)
+          value = a.value.getInt().getSExtValue();
+        if (!value) {
+          fail(op.getLoc(), "a parameter of the cut @" + baseName(calleeName) +
+                                " is not static");
+          return Step::Failed;
+        }
+        parameters.push_back(*value);
+        continue;
+      }
+      Value v = materialize(p, a, type, {}, op.getLoc());
       if (!v)
         return Step::Failed;
       operands.push_back(v);
@@ -800,8 +846,11 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
       resultTypes.push_back(t);
     }
     OpBuilder b = at(p);
-    auto cut = ISA::CutOp::create(b, op.getLoc(), resultTypes,
-                                  baseName(calleeName), operands);
+    auto cut = ISA::CutOp::create(
+        b, op.getLoc(), resultTypes, baseName(calleeName), operands,
+        callee->hasAttr("isa.setter"),
+        parameters.empty() ? DenseI64ArrayAttr()
+                           : b.getDenseI64ArrayAttr(parameters));
     if (callee->hasAttr("isa.qualifier") &&
         callee->getAttrOfType<StringAttr>("isa.qualifier").getValue() ==
             "noreturn") {
@@ -919,6 +968,7 @@ Step Specializer::step(Path &p, Operation &op) {
     failing.insert = bad;
     exitWith(failing, outcome);
     p.insert = ok;
+    p.facts.push_back({condition, true});
     refine(p, a.getCondition(), true);
     return Step::Continue;
   }
@@ -1122,14 +1172,13 @@ void Specializer::substitute(Path &p,
       if (d.range)
         return PValue::of(RuntimeValue::integer(APInt(1, r->getBool()).sext(2)))
             .from(d.residual);
-      if (llvm::isa_and_nonnull<ISA::EnumType>(type))
-        return PValue::of(RuntimeValue::label(r->getBool())).from(d.residual);
       return PValue::of(*r).from(d.residual);
     }
-    if (d.range)
+    if (r->getKind() == RuntimeValue::Kind::Label)
+      return PValue::of(*r).from(d.residual);
+    if (r->getKind() == RuntimeValue::Kind::Bits && d.range)
       return PValue::of(RuntimeValue::integer(r->getBits())).from(d.residual);
-    return PValue::of(RuntimeValue::label(r->getBits().getZExtValue()))
-        .from(d.residual);
+    return v;
   };
   for (auto &frame : p.frames) {
     bool touched = false;
@@ -1225,12 +1274,18 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
     }
     sourceBits += v.getType().getIntOrFloatBitWidth();
   }
-  // The ranges the path knows for residual integers.
+  // The ranges the path knows for residual integers. Values that share a
+  // residual value hold all of their ranges.
   DenseMap<Value, Interval> known;
   for (auto &frame : p.frames)
-    for (auto &[key, v] : frame->values)
-      if (v.kind == PValue::Kind::Dynamic && v.dyn->residual && v.dyn->range)
-        known.try_emplace(v.dyn->residual, *v.dyn->range);
+    for (auto &[key, v] : frame->values) {
+      if (v.kind != PValue::Kind::Dynamic || !v.dyn->residual || !v.dyn->range)
+        continue;
+      auto [it, inserted] = known.try_emplace(v.dyn->residual, *v.dyn->range);
+      if (!inserted)
+        it->second = {maxOf(it->second.lo, v.dyn->range->lo),
+                      minOf(it->second.hi, v.dyn->range->hi)};
+    }
   bool fromSources = closed && sourceBits <= 7;
   SmallVector<std::pair<Value, unsigned>> keys;
   if (fromSources) {
@@ -1349,6 +1404,20 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
     }
     Path q = p;
     q.insert = arm;
+    // An assignment that contradicts a condition the path assumes never runs.
+    DenseMap<Value, std::optional<RuntimeValue>> memo;
+    bool contradicts = llvm::any_of(q.facts, [&](auto &fact) {
+      std::optional<RuntimeValue> r =
+          evaluateResidual(fact.first, assignments[a], memo);
+      return r && r->getKind() == RuntimeValue::Kind::Bool &&
+             r->getBool() != fact.second;
+    });
+    if (contradicts) {
+      OpBuilder b = OpBuilder::atBlockEnd(arm);
+      ISA::UnreachableOp::create(b, loc, "infeasible path",
+                                 ISA::ErrorCode::UNR);
+      continue;
+    }
     substitute(q, assignments[a]);
     if (!get(q, value).isStatic()) {
       fail(loc, "a split did not determine the width");
@@ -1433,6 +1502,10 @@ bool Specializer::isLive(Value v, Operation *at) {
 bool Specializer::compatible(const PValue &a, const PValue &b, Type type) {
   if (same(a, b) || a.isUnspecified() || b.isUnspecified())
     return true;
+  if (isWhole(a) || isWhole(b)) {
+    Type ta = typeOf(a, type), tb = typeOf(b, type);
+    return ta && ta == tb;
+  }
   std::optional<SmallVector<PValue>> ea = elementsOf(a, type);
   std::optional<SmallVector<PValue>> eb = elementsOf(b, type);
   if (ea || eb) {
@@ -1532,6 +1605,16 @@ std::optional<Path> Specializer::mergeCluster(ArrayRef<Path *> paths,
   function.getBody().push_back(join);
   std::vector<SmallVector<Value>> incoming(paths.size());
   Path result = *paths.front();
+  // The merged path keeps the conditions that every copy assumed before the
+  // copies diverged.
+  size_t common = result.facts.size();
+  for (Path *q : paths.drop_front()) {
+    size_t k = 0;
+    while (k < common && k < q->facts.size() && q->facts[k] == result.facts[k])
+      ++k;
+    common = k;
+  }
+  result.facts.resize(common);
   // Splits substitute values in every frame, so any frame may differ.
   for (size_t level = 0; level < result.frames.size(); ++level) {
     if (llvm::all_of(paths, [&](Path *q) {
@@ -1784,6 +1867,7 @@ unsigned Specializer::childInput(unsigned id, unsigned index) {
   child.global = inputs[id].global;
   child.path = inputs[id].path;
   child.path.push_back(index);
+  child.parent = id;
   if (auto structType = llvm::dyn_cast<hw::StructType>(inputs[id].type))
     child.type = structType.getElements()[index].type;
   else if (auto array = llvm::dyn_cast<ISA::ArrayType>(inputs[id].type))
@@ -1872,6 +1956,19 @@ PValue Specializer::leafValue(Path &p, const StatePath &where) {
   PValue v = readGlobal(p, where.global);
   Type type = module.lookupSymbol<var::GlobalOp>(where.global).getType();
   for (unsigned index : where.path) {
+    if (isWhole(v)) {
+      auto array = llvm::cast<hw::ArrayType>(v.dyn->residual.getType());
+      if (index >= array.getNumElements())
+        return PValue::of(RuntimeValue());
+      Location loc = p.insert->getParentOp()->getLoc();
+      Value i =
+          constant(p, APInt(indexWidth(array.getNumElements()), index), loc);
+      OpBuilder b = at(p);
+      type = llvm::cast<ISA::ArrayType>(type).getElementType();
+      v = elementValue(p, hw::ArrayGetOp::create(b, loc, v.dyn->residual, i),
+                       type);
+      continue;
+    }
     std::optional<SmallVector<PValue>> elements = elementsOf(v, type);
     if (!elements || index >= elements->size())
       return PValue::of(RuntimeValue());
@@ -1906,13 +2003,9 @@ Value Specializer::argument(unsigned id, Location loc) {
   case RuntimeValue::Kind::Bool:
     target = builder.getI1Type();
     break;
-  case RuntimeValue::Kind::Label: {
-    auto enumType = llvm::cast<ISA::EnumType>(info.type);
-    unsigned count = enumType.getLabels().size();
-    target = builder.getIntegerType(std::max(1u, llvm::Log2_32_Ceil(count)));
-    range = Interval{num::integer(0), num::integer(count - 1)};
+  case RuntimeValue::Kind::Label:
+    target = info.type;
     break;
-  }
   case RuntimeValue::Kind::Int:
     if (!info.range) {
       fail(loc, "the global " +
@@ -1934,6 +2027,66 @@ Value Specializer::argument(unsigned id, Location loc) {
       "global:" + formatPath(module, {info.global, info.path, info.type}),
       range, loc);
   return info.argument;
+}
+
+/// Returns the argument holding a whole array input, or null when the array
+/// has fewer than two elements or its elements are not bitvectors of one
+/// width or booleans.
+Value Specializer::wholeArgument(unsigned id, Location loc) {
+  if (inputs[id].argument)
+    return inputs[id].argument;
+  auto array = llvm::dyn_cast<ISA::ArrayType>(inputs[id].type);
+  if (!array || inputs[id].initial.getKind() != RuntimeValue::Kind::Aggregate ||
+      !(llvm::isa<ap::BitsType>(array.getElementType()) ||
+        array.getElementType().isInteger(1)))
+    return nullptr;
+  size_t length = inputs[id].initial.getElements().size();
+  if (length < 2)
+    return nullptr;
+  Type element;
+  for (size_t i = 0; i < length; ++i) {
+    Type t = typeOf(PValue::unread(childInput(id, i)), array.getElementType());
+    if (!llvm::isa_and_nonnull<IntegerType>(t) || (element && t != element))
+      return nullptr;
+    element = t;
+  }
+  InputInfo &info = inputs[id];
+  info.argument = addArgument(
+      hw::ArrayType::get(element, length),
+      "global:" + formatPath(module, {info.global, info.path, info.type}),
+      std::nullopt, loc);
+  return info.argument;
+}
+
+/// Returns the array input that some of the elements of an array value are
+/// unread elements of.
+std::optional<unsigned> Specializer::arrayInput(ArrayRef<PValue> elements) {
+  for (auto [i, e] : llvm::enumerate(elements))
+    if (e.kind == PValue::Kind::Unread && inputs[e.input].parent &&
+        inputs[e.input].path.back() == i &&
+        llvm::isa<ISA::ArrayType>(inputs[*inputs[e.input].parent].type))
+      return inputs[e.input].parent;
+  return std::nullopt;
+}
+
+/// Returns the residual index of an array of a length from an integer whose
+/// range lies within the array.
+Value Specializer::arrayIndex(Path &p, const PValue &index, Interval range,
+                              uint64_t length, Location loc) {
+  unsigned width = widthOf(range), k = indexWidth(length);
+  Value i = intAt(p, index, width, loc);
+  if (!i || width == k)
+    return i;
+  OpBuilder b = at(p);
+  if (width > k)
+    return comb::ExtractOp::create(b, loc, b.getIntegerType(k), i, 0);
+  return comb::createZExt(b, loc, i, k);
+}
+
+PValue Specializer::elementValue(Path &p, Value residual, Type type) {
+  if (llvm::isa<ap::BitsType>(type))
+    return bitsOf(p, residual);
+  return PValue::dynamic(Dyn{residual, {}, {}});
 }
 
 //===----------------------------------------------------------------------===//
@@ -2032,13 +2185,6 @@ std::optional<Interval> Specializer::rangeOf(const PValue &v) {
 }
 
 Type Specializer::typeOf(const PValue &v, Type type) {
-  auto labelType = [&]() -> Type {
-    auto enumType = llvm::dyn_cast<ISA::EnumType>(type);
-    if (!enumType)
-      return {};
-    return builder.getIntegerType(
-        std::max(1u, llvm::Log2_32_Ceil(enumType.getLabels().size())));
-  };
   switch (v.kind) {
   case PValue::Kind::Static:
     switch (v.value.getKind()) {
@@ -2051,7 +2197,7 @@ Type Specializer::typeOf(const PValue &v, Type type) {
     case RuntimeValue::Kind::Bool:
       return builder.getI1Type();
     case RuntimeValue::Kind::Label:
-      return labelType();
+      return llvm::dyn_cast<ISA::EnumType>(type);
     default:
       break;
     }
@@ -2059,6 +2205,10 @@ Type Specializer::typeOf(const PValue &v, Type type) {
   case PValue::Kind::Dynamic:
     if (!v.dyn->segments.empty())
       return builder.getIntegerType(bitsWidth(*v.dyn));
+    // An integer has the width of its range, which its residual value may
+    // be narrower than.
+    if (v.dyn->range)
+      return builder.getIntegerType(widthOf(*v.dyn->range));
     return v.dyn->residual.getType();
   case PValue::Kind::Unread: {
     const RuntimeValue &initial = inputs[v.input].initial;
@@ -2068,7 +2218,7 @@ Type Specializer::typeOf(const PValue &v, Type type) {
     if (initial.getKind() == RuntimeValue::Kind::Bool)
       return builder.getI1Type();
     if (initial.getKind() == RuntimeValue::Kind::Label)
-      return labelType();
+      return inputs[v.input].type;
     if (initial.getKind() == RuntimeValue::Kind::Int && inputs[v.input].range)
       return builder.getIntegerType(widthOf(*inputs[v.input].range));
     break;
@@ -2077,6 +2227,21 @@ Type Specializer::typeOf(const PValue &v, Type type) {
     break;
   }
   if (std::optional<SmallVector<PValue>> elements = elementsOf(v, type)) {
+    if (auto array = llvm::dyn_cast<ISA::ArrayType>(type)) {
+      if (!llvm::isa<ap::BitsType>(array.getElementType()) &&
+          !array.getElementType().isInteger(1))
+        return {};
+      Type element;
+      for (const PValue &e : *elements) {
+        Type t = typeOf(e, array.getElementType());
+        if (!llvm::isa_and_nonnull<IntegerType>(t) || (element && t != element))
+          return {};
+        element = t;
+      }
+      if (elements->size() < 2)
+        return {};
+      return hw::ArrayType::get(element, elements->size());
+    }
     auto structType = llvm::dyn_cast<hw::StructType>(type);
     if (!structType)
       return {};
@@ -2140,6 +2305,11 @@ Value Specializer::materialize(Path &p, const PValue &input, Type type,
             materialize(p, PValue::of(RuntimeValue()), {}, field.type, loc));
       return hw::StructCreateOp::create(b, loc, structType, fields);
     }
+    if (auto enumType = llvm::dyn_cast<ISA::EnumType>(target))
+      return ISA::EnumConstantOp::create(
+          b, loc, enumType, llvm::cast<StringAttr>(enumType.getLabels()[0]));
+    if (llvm::isa<hw::ArrayType>(target))
+      return ub::PoisonOp::create(b, loc, target);
     return constant(p, APInt(target.getIntOrFloatBitWidth(), 0), loc);
   }
   if (!target) {
@@ -2164,6 +2334,62 @@ Value Specializer::materialize(Path &p, const PValue &input, Type type,
     OpBuilder b = at(p);
     return hw::StructCreateOp::create(b, loc, structType, fields);
   }
+  if (auto arrayTarget = llvm::dyn_cast<hw::ArrayType>(target)) {
+    if (isWhole(v)) {
+      if (v.dyn->residual.getType() == target)
+        return v.dyn->residual;
+      fail(loc, "array of a different residual type");
+      return nullptr;
+    }
+    std::optional<SmallVector<PValue>> elements = elementsOf(v, type);
+    auto array = llvm::dyn_cast<ISA::ArrayType>(type);
+    if (!elements || !array ||
+        elements->size() != arrayTarget.getNumElements()) {
+      fail(loc, "array of unknown shape");
+      return nullptr;
+    }
+    Type element = arrayTarget.getElementType();
+    unsigned k = indexWidth(elements->size());
+    // An array whose elements are partly unread elements of an input array
+    // updates that input.
+    std::optional<unsigned> input = arrayInput(*elements);
+    Value base = input ? wholeArgument(*input, loc) : Value();
+    if (base && base.getType() == target) {
+      for (auto [i, e] : llvm::enumerate(*elements)) {
+        if (e.kind == PValue::Kind::Unread && e.input == childInput(*input, i))
+          continue;
+        Value value = materialize(p, e, array.getElementType(), element, loc);
+        if (!value)
+          return nullptr;
+        OpBuilder b = at(p);
+        base = hw::ArrayInjectOp::create(b, loc, base,
+                                         constant(p, APInt(k, i), loc), value);
+      }
+      return base;
+    }
+    SmallVector<Value> values;
+    for (const PValue &e : llvm::reverse(*elements)) {
+      Value value = materialize(p, e, array.getElementType(), element, loc);
+      if (!value)
+        return nullptr;
+      values.push_back(value);
+    }
+    OpBuilder b = at(p);
+    return hw::ArrayCreateOp::create(b, loc, values);
+  }
+  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(target)) {
+    if (v.isStatic() && v.value.getKind() == RuntimeValue::Kind::Label) {
+      OpBuilder b = at(p);
+      return ISA::EnumConstantOp::create(
+          b, loc, enumType,
+          llvm::cast<StringAttr>(enumType.getLabels()[v.value.getLabel()]));
+    }
+    if (v.kind == PValue::Kind::Dynamic && v.dyn->residual &&
+        v.dyn->residual.getType() == target)
+      return v.dyn->residual;
+    fail(loc, "enumeration value without a residual form");
+    return nullptr;
+  }
   unsigned width = target.getIntOrFloatBitWidth();
   if (v.isStatic()) {
     switch (v.value.getKind()) {
@@ -2173,8 +2399,6 @@ Value Specializer::materialize(Path &p, const PValue &input, Type type,
       return constant(p, v.value.getBits().zextOrTrunc(width), loc);
     case RuntimeValue::Kind::Bool:
       return constant(p, APInt(width, v.value.getBool()), loc);
-    case RuntimeValue::Kind::Label:
-      return constant(p, APInt(width, v.value.getLabel()), loc);
     default:
       fail(loc, "static value without a residual form");
       return nullptr;
@@ -2315,9 +2539,8 @@ Type Specializer::cutResultType(Path &p, Value result, Type type,
     }
     return hw::StructType::get(builder.getContext(), fields);
   }
-  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type))
-    return builder.getIntegerType(
-        std::max(1u, llvm::Log2_32_Ceil(enumType.getLabels().size())));
+  if (llvm::isa<ISA::EnumType>(type))
+    return type;
   for (Operation *user : result.getUsers()) {
     if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user)) {
       std::optional<RuntimeValue> width =
@@ -2380,15 +2603,11 @@ Specializer::arbitraryValue(Path &p, Type type, ArrayRef<RuntimeValue> shape,
   }
   if (type.isInteger(1))
     return PValue::dynamic(Dyn{choice(1), {}, {}});
-  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type)) {
-    unsigned count = enumType.getLabels().size();
-    if (!llvm::isPowerOf2_32(count)) {
-      fail(loc, "ARBITRARY of an enumeration whose labels are not a power of "
-                "two");
-      return std::nullopt;
-    }
-    return PValue::dynamic(
-        Dyn{choice(std::max(1u, llvm::Log2_32(count))), {}, {}});
+  if (llvm::isa<ISA::EnumType>(type)) {
+    OpBuilder b = at(p);
+    Value r = ISA::ArbitraryOp::create(b, loc, type, ValueRange{},
+                                       DenseI64ArrayAttr());
+    return PValue::dynamic(Dyn{r, {}, {}});
   }
   if (llvm::isa<ap::IntType>(type)) {
     int64_t count = ranges[integer++];
@@ -2550,6 +2769,10 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     return result(PValue::aggregate(std::vector<PValue>(*n, operands[1])));
   }
   if (auto length = dyn_cast<ISA::ArrayLengthOp>(op)) {
+    if (isWhole(operands[0]))
+      return result(PValue::of(RuntimeValue::integer(APInt(
+          64, llvm::cast<hw::ArrayType>(operands[0].dyn->residual.getType())
+                  .getNumElements()))));
     std::optional<SmallVector<PValue>> elements =
         elementsOf(operands[0], length.getArray().getType());
     if (!elements)
@@ -2560,13 +2783,58 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
   if (isa<ISA::ArrayGetOp, ISA::ArraySetOp>(op)) {
     Type arrayType = op.getOperand(0).getType();
     Type elementType = llvm::cast<ISA::ArrayType>(arrayType).getElementType();
+    PValue index = operands[1];
+    auto set = dyn_cast<ISA::ArraySetOp>(op);
+    // A whole array is read and written in the residual code. An array of
+    // the state becomes whole at its first access at a dynamic index.
+    auto wholeAccess = [&](Value array, Value i) {
+      OpBuilder b = at(p);
+      if (!set)
+        return result(elementValue(p, hw::ArrayGetOp::create(b, loc, array, i),
+                                   elementType));
+      Type element =
+          llvm::cast<hw::ArrayType>(array.getType()).getElementType();
+      Value value = materialize(p, operands[2], elementType, element, loc);
+      if (!value)
+        return false;
+      return result(PValue::dynamic(
+          Dyn{hw::ArrayInjectOp::create(b, loc, array, i, value), {}, {}}));
+    };
+    if (isWhole(operands[0])) {
+      Value array = operands[0].dyn->residual;
+      uint64_t length =
+          llvm::cast<hw::ArrayType>(array.getType()).getNumElements();
+      Interval bounds{num::integer(0), num::integer(length - 1)};
+      std::optional<Interval> r = rangeOf(index);
+      if (index.isStatic() && index.value.isUnspecified())
+        return unspecified();
+      if (!r)
+        return fail(loc, "array index without a bounded range");
+      if (num::compare(r->lo, bounds.lo) < 0 ||
+          num::compare(r->hi, bounds.hi) > 0)
+        return fail(loc, "array index that may lie outside the array");
+      Value i = arrayIndex(p, index, *r, length, loc);
+      if (!i)
+        return false;
+      return wholeAccess(array, i);
+    }
     std::optional<SmallVector<PValue>> elements =
         elementsOf(operands[0], arrayType);
     if (!elements)
       return operands[0].isUnspecified() ? unspecified()
                                          : fail(loc, "array of unknown length");
-    PValue index = operands[1];
-    auto set = dyn_cast<ISA::ArraySetOp>(op);
+    if (!index.isStatic() && arrayInput(*elements)) {
+      std::optional<Interval> r = rangeOf(index);
+      Type target = typeOf(operands[0], arrayType);
+      if (r && target && num::compare(r->lo, num::integer(0)) >= 0 &&
+          num::compare(r->hi, num::integer(elements->size() - 1)) <= 0) {
+        Value array = materialize(p, operands[0], arrayType, target, loc);
+        Value i = arrayIndex(p, index, *r, elements->size(), loc);
+        if (!array || !i)
+          return false;
+        return wholeAccess(array, i);
+      }
+    }
     if (index.isStatic()) {
       if (index.value.isUnspecified())
         return unspecified();
@@ -3438,29 +3706,34 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
   }
   if (auto eq = dyn_cast<ISA::EnumEqOp>(op)) {
     Type type = eq.getLhs().getType();
-    Type target =
-        typeOf(operands[0].isStatic() ? operands[1] : operands[0], type);
-    Value a = materialize(p, operands[0], type, target, loc);
-    Value b = materialize(p, operands[1], type, target, loc);
+    Value a = materialize(p, operands[0], type, type, loc);
+    Value b = materialize(p, operands[1], type, type, loc);
     if (!a || !b)
       return false;
     OpBuilder bld = at(p);
-    return result(PValue::dynamic(
-        Dyn{comb::ICmpOp::create(bld, loc, comb::ICmpPredicate::eq, a, b),
-            {},
-            {}}));
+    return result(
+        PValue::dynamic(Dyn{ISA::EnumEqOp::create(bld, loc, a, b), {}, {}}));
   }
   if (auto index = dyn_cast<ISA::EnumIndexOp>(op)) {
+    // The position of a dynamic label selects among the positions of the
+    // labels.
     auto enumType = llvm::cast<ISA::EnumType>(index.getValue().getType());
-    Value a = materialize(p, operands[0], enumType, {}, loc);
+    Value a = materialize(p, operands[0], enumType, enumType, loc);
     if (!a)
       return false;
+    unsigned count = enumType.getLabels().size();
+    Interval range{num::integer(0), num::integer(count - 1)};
+    unsigned width = widthOf(range);
     OpBuilder bld = at(p);
-    unsigned width = a.getType().getIntOrFloatBitWidth();
-    Value wide = comb::createZExt(bld, loc, a, width + 1);
-    return result(
-        intValue(wide, {num::integer(0),
-                        num::integer(enumType.getLabels().size() - 1)}));
+    Value acc = constant(p, APInt(width, 0), loc);
+    for (unsigned i = 1; i < count; ++i) {
+      Value label = ISA::EnumConstantOp::create(
+          bld, loc, enumType, llvm::cast<StringAttr>(enumType.getLabels()[i]));
+      Value is = ISA::EnumEqOp::create(bld, loc, a, label);
+      acc = arith::SelectOp::create(bld, loc, is,
+                                    constant(p, APInt(width, i), loc), acc);
+    }
+    return result(intValue(acc, range));
   }
   return fail(loc, "unsupported operation on dynamic values: " +
                        op.getName().getStringRef());
@@ -3488,6 +3761,7 @@ bool Specializer::specializeRoot(const Root &root) {
   initialGlobals.clear();
   exits.clear();
   argSlices.clear();
+  encoding = root.encoding;
   OpBuilder b = OpBuilder::atBlockEnd(residual.getBody());
   function = func::FuncOp::create(b, loc, root.name, b.getFunctionType({}, {}));
   entry = function.addEntryBlock();
@@ -3690,7 +3964,11 @@ bool Specializer::finalize(Location loc) {
         return false;
       OpBuilder b = at(exits[i].path);
       Value same =
-          comb::ICmpOp::create(b, loc, comb::ICmpPredicate::eq, actual, wanted);
+          llvm::isa<ISA::EnumType>(target)
+              ? ISA::EnumEqOp::create(b, loc, actual, wanted).getResult()
+              : comb::ICmpOp::create(b, loc, comb::ICmpPredicate::eq, actual,
+                                     wanted)
+                    .getResult();
       Block *ok = new Block(), *bad = new Block();
       function.getBody().push_back(ok);
       function.getBody().push_back(bad);
@@ -3741,6 +4019,15 @@ bool Specializer::finalize(Location loc) {
       auto global = module.lookupSymbol<var::GlobalOp>(name);
       collect(value, initialGlobal(name), {name, {}, global.getType()});
     }
+  // An element of an output that is a whole array is not an output itself.
+  llvm::erase_if(leaves, [&](const StatePath &leaf) {
+    return llvm::any_of(leaves, [&](const StatePath &other) {
+      return other.global == leaf.global &&
+             other.path.size() < leaf.path.size() &&
+             ArrayRef(leaf.path).take_front(other.path.size()) ==
+                 ArrayRef(other.path);
+    });
+  });
   llvm::sort(leaves, [&](const StatePath &a, const StatePath &b) {
     return formatPath(module, a) < formatPath(module, b);
   });
@@ -3824,6 +4111,30 @@ bool Specializer::finalize(Location loc) {
   OpBuilder eb = OpBuilder::atBlockEnd(exitBlock);
   func::ReturnOp::create(eb, loc, exitBlock->getArguments());
 
+  // An element of an input that is a whole array reads that array.
+  SmallVector<unsigned> erased;
+  for (InputInfo &child : inputs) {
+    if (!child.argument || !child.parent)
+      continue;
+    Value whole = inputs[*child.parent].argument;
+    auto array = whole ? llvm::dyn_cast<hw::ArrayType>(whole.getType())
+                       : hw::ArrayType();
+    if (!array)
+      continue;
+    OpBuilder b = OpBuilder::atBlockBegin(entry);
+    Value i = hw::ConstantOp::create(
+        b, loc, APInt(indexWidth(array.getNumElements()), child.path.back()));
+    Value element = hw::ArrayGetOp::create(b, loc, whole, i);
+    child.argument.replaceAllUsesWith(element);
+    erased.push_back(llvm::cast<BlockArgument>(child.argument).getArgNumber());
+  }
+  llvm::sort(erased, std::greater<unsigned>());
+  for (unsigned i : erased) {
+    entry->eraseArgument(i);
+    argNames.erase(argNames.begin() + i);
+    argRanges.erase(argRanges.begin() + i);
+  }
+
   SmallVector<Type> argTypes(entry->getArgumentTypes());
   function.setFunctionType(builder.getFunctionType(argTypes, resultTypes));
   for (unsigned i = 0; i < argTypes.size(); ++i) {
@@ -3838,6 +4149,8 @@ bool Specializer::finalize(Location loc) {
   for (unsigned i = 0; i < resultTypes.size(); ++i)
     function.setResultAttr(i, "isa.output",
                            builder.getStringAttr(resultNames[i]));
+  if (!encoding.empty())
+    function->setAttr("isa.encoding", builder.getStringAttr(encoding));
   return true;
 }
 

@@ -11,9 +11,13 @@
 // CHECK-SAME: {isa.output = "global:Mode.Z"}, i8 {isa.output = "global:R[2]"})
 // CHECK: comb.add %arg0, %c5_i8 : i8
 
-// Register numbers left free select among the registers.
+// Register numbers left free read and write the register array as a whole.
 // CHECK-LABEL: func.func @add_regs(%arg0: i2 {isa.input = "encoding[1:0]"}
-// CHECK: arith.select
+// CHECK-SAME: !hw.array<4xi8> {isa.input = "global:R"}
+// CHECK-SAME: !hw.array<4xi8> {isa.output = "global:R"}
+// CHECK-SAME: isa.encoding =
+// CHECK: hw.array_get
+// CHECK: hw.array_inject
 
 // A split on bit 31 makes the width static in each copy, and an exception
 // that leaves the root is an outcome with its payload.

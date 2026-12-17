@@ -3,7 +3,13 @@
 ; origin kept across a merge, a two-label enumeration made static by a
 ; split, a split whose sources include a structure, and static IR that
 ; canonicalization rewrites with integer extensions, a pinned integer
-; written with a narrower range, and ARBITRARY in static IR.
+; written with a narrower range, and ARBITRARY in static IR. Enumerations
+; stay enumerations, accessors and parameters of cuts are kept, a noreturn
+; cut ends the reference run too, an array read at a static index before a
+; dynamic one is one input, a split skips the values that contradict an
+; assertion the path passed, a pinned element of an array read whole keeps
+; its value in the reference run, and an integer written as zero or made
+; from one bit is not a one-bit value.
 ;
 ; RUN: %aslref --no-exec --serialize-bin %t.loop.msgpack %S/Inputs/regressions/loop.asl
 ; RUN: isakit-import %t.loop.msgpack -o %t.loop.mlir
@@ -37,4 +43,58 @@
 ; RUN: isakit-import %t.arb.msgpack -o %t.arb.mlir
 ; RUN: isakit-spec %t.arb.mlir --config %S/Inputs/regressions/arb.yaml --check 100 \
 ; RUN:   -o %t.arb.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.enum.msgpack %S/Inputs/regressions/enum.asl
+; RUN: isakit-import %t.enum.msgpack -o %t.enum.mlir
+; RUN: isakit-spec %t.enum.mlir --config %S/Inputs/regressions/enum.yaml --check 200 \
+; RUN:   -o %t.enum.out.mlir
+; RUN: FileCheck %s --check-prefix=ENUM < %t.enum.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.cutnames.msgpack %S/Inputs/regressions/cutnames.asl
+; RUN: isakit-import %t.cutnames.msgpack -o %t.cutnames.mlir
+; RUN: isakit-spec %t.cutnames.mlir --config %S/Inputs/regressions/cutnames.yaml --check 200 \
+; RUN:   -o %t.cutnames.out.mlir
+; RUN: FileCheck %s --check-prefix=CUTS < %t.cutnames.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.whole.msgpack %S/Inputs/regressions/whole.asl
+; RUN: isakit-import %t.whole.msgpack -o %t.whole.mlir
+; RUN: isakit-spec %t.whole.mlir --config %S/Inputs/regressions/whole.yaml --check 200 \
+; RUN:   -o %t.whole.out.mlir
+; RUN: FileCheck %s --check-prefix=WHOLE < %t.whole.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.facts.msgpack %S/Inputs/regressions/facts.asl
+; RUN: isakit-import %t.facts.msgpack -o %t.facts.mlir
+; RUN: isakit-spec %t.facts.mlir --config %S/Inputs/regressions/facts.yaml --check 200 \
+; RUN:   -o %t.facts.out.mlir
+; RUN: FileCheck %s --check-prefix=FACTS < %t.facts.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.pinarr.msgpack %S/Inputs/regressions/pinarr.asl
+; RUN: isakit-import %t.pinarr.msgpack -o %t.pinarr.mlir
+; RUN: isakit-spec %t.pinarr.mlir --config %S/Inputs/regressions/pinarr.yaml --check 100 \
+; RUN:   -o %t.pinarr.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.intwidth.msgpack %S/Inputs/regressions/intwidth.asl
+; RUN: isakit-import %t.intwidth.msgpack -o %t.intwidth.mlir
+; RUN: isakit-spec %t.intwidth.mlir --config %S/Inputs/regressions/intwidth.yaml --check 100 \
+; RUN:   -o %t.intwidth.out.mlir
+; RUN: FileCheck %s --check-prefix=INTWIDTH < %t.intwidth.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.sint.msgpack %S/Inputs/regressions/sint.asl
+; RUN: isakit-import %t.sint.msgpack -o %t.sint.mlir
+; RUN: isakit-spec %t.sint.mlir --config %S/Inputs/regressions/sint.yaml --check 100 \
+; RUN:   -o %t.sint.out.mlir
+; RUN: FileCheck %s --check-prefix=SINT < %t.sint.out.mlir
 ; REQUIRES: aslref
+
+; ENUM: !isa.enum<"Mode", ["Off", "On", "Auto"]> {isa.input = "global:M"}
+; ENUM-NOT: isa.range
+; ENUM: isa.arbitrary : !isa.enum<"Mode"
+; ENUM: isa.enum.eq
+
+; CUTS-DAG: isa.cut @Halt(
+; CUTS-DAG: isa.cut @Mem(%{{[0-9]+}}) parameters [8] : (i4) -> i8
+; CUTS-DAG: isa.cut @Mem(%{{[0-9]+}}, %{{[0-9]+}}) setter parameters [8] : (i8, i4) -> ()
+
+; WHOLE: func.func @wh(%arg0: i4 {isa.input = "encoding[3:0]"}, %arg1: !hw.array<4xi8> {isa.input = "global:R"})
+; WHOLE-SAME: -> (!isa.enum<"Outcome", ["Retired"]> {isa.output = "outcome"}, !hw.array<4xi8> {isa.output = "global:R"})
+; WHOLE-NOT: global:R[
+
+; FACTS: isa.unreachable "infeasible path"
+
+; INTWIDTH-LABEL: func.func @b(
+; INTWIDTH-SAME: i2 {isa.output = "global:N"}
+
+; SINT: isa.cut @Note(%{{[0-9]+}}) : (i2) -> ()

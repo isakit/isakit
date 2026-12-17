@@ -78,6 +78,7 @@ public:
   uint64_t steps = 0;
   EvaluationResult result{Outcome::Exit};
   CallHook hook;
+  bool stopped = false;
   /// Whether an exception leaving the outermost frame is captured as the
   /// result of a call rather than reported as an error.
   bool capture = false;
@@ -254,6 +255,10 @@ bool Machine::Impl::call(Operation *op, StringRef callee,
   if (hook)
     if (std::optional<SmallVector<RuntimeValue>> results =
             hook(callee, args, op)) {
+      if (stopped) {
+        result = {Outcome::Stopped};
+        return false;
+      }
       for (auto [r, v] : llvm::zip(op->getResults(), *results))
         if (!set(r, v))
           return false;
@@ -521,6 +526,8 @@ std::optional<RuntimeValue> Machine::Impl::constant(Attribute attr, Type type,
         types.push_back(field.type);
     else if (auto array = dyn_cast<ISA::ArrayType>(type))
       types.append(fields.size(), array.getElementType());
+    else if (auto array = dyn_cast<circt::hw::ArrayType>(type))
+      types.append(fields.size(), array.getElementType());
     if (types.size() == fields.size()) {
       Elements elements;
       for (auto [field, fieldType] : llvm::zip(fields, types)) {
@@ -529,6 +536,10 @@ std::optional<RuntimeValue> Machine::Impl::constant(Attribute attr, Type type,
           return std::nullopt;
         elements.push_back(std::move(*value));
       }
+      // The constant of an hw array lists its elements from the highest
+      // index down.
+      if (llvm::isa<circt::hw::ArrayType>(type))
+        std::reverse(elements.begin(), elements.end());
       return RuntimeValue::aggregate(std::move(elements));
     }
   }
@@ -871,8 +882,9 @@ bool Machine::Impl::execute(Operation &op) {
         return boolean(o, B(o.getLhs()) != B(o.getRhs()));
       })
       .Case([&](arith::CmpIOp o) {
-        APInt a(1, B(o.getLhs())), b(1, B(o.getRhs()));
-        return boolean(o, arith::applyCmpPredicate(o.getPredicate(), a, b));
+        return boolean(o, arith::applyCmpPredicate(o.getPredicate(),
+                                                   builtin(o.getLhs()),
+                                                   builtin(o.getRhs())));
       })
       .Case([&](arith::SelectOp o) {
         const RuntimeValue &c = get(o.getCondition());
@@ -898,6 +910,26 @@ bool Machine::Impl::execute(Operation &op) {
       .Case([&](circt::hw::StructInjectOp o) {
         RuntimeValue value = get(o.getInput());
         value.getMutableElements()[o.getFieldIndex()] = get(o.getNewValue());
+        return set(o, std::move(value));
+      })
+      .Case([&](circt::hw::ArrayCreateOp o) {
+        SmallVector<RuntimeValue> inputs = values(o.getInputs());
+        return set(o, RuntimeValue::aggregate(
+                          Elements(inputs.rbegin(), inputs.rend())));
+      })
+      .Case([&](circt::hw::ArrayGetOp o) {
+        ArrayRef<RuntimeValue> elements = get(o.getInput()).getElements();
+        uint64_t i = builtin(o.getIndex()).getZExtValue();
+        if (i >= elements.size())
+          return setUnspecified(o, /*poison=*/true);
+        return set(o, elements[i]);
+      })
+      .Case([&](circt::hw::ArrayInjectOp o) {
+        RuntimeValue value = get(o.getInput());
+        uint64_t i = builtin(o.getIndex()).getZExtValue();
+        if (i >= value.getElements().size())
+          return setUnspecified(o, /*poison=*/true);
+        value.getMutableElements()[i] = get(o.getElement());
         return set(o, std::move(value));
       })
       .Case([&](circt::hw::StructExplodeOp o) {
@@ -1303,6 +1335,7 @@ CallResult Machine::Impl::callFunction(func::FuncOp func,
   returned.clear();
   errorCode.clear();
   result = {Outcome::Exit};
+  stopped = false;
   capture = true;
   stack.push_back(Frame{func, {}, {}, nullptr});
   active[func] = 1;
@@ -1338,6 +1371,8 @@ Machine::Machine(ModuleOp module, const EvaluatorOptions &options,
 Machine::~Machine() = default;
 
 void Machine::setCallHook(CallHook hook) { impl->hook = std::move(hook); }
+
+void Machine::stop() { impl->stopped = true; }
 
 bool Machine::initialize() { return impl->initialize(); }
 

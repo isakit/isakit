@@ -1,0 +1,4 @@
+roots:
+  - name: fa
+    function: instr_fa
+    encoding: '0000 0000 0000 0000 0000 0000 00xx xxxx'
