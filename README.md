@@ -34,9 +34,25 @@ heavily-optimized industrial-grade tools.
 ISAKit is currently heavily in development. Please use it and report your
 feedback.
 
+# Specifications
+
+## Arm
+
+Download `arm-2026-06.msgpack` and `arm-2026-06-encodings.json` from the GitHub
+releases for the serialized Arm ASL specification that can be consumed by
+ISAKit. The first file provides the full semantics for the Arm ISA, and the
+second file provides an encoding tree for instruction encodings.
+
+Both files are generated from Arm's XML release of the ISA specification. You
+can regenerate them like so:
+
+```
+TODO
+```
+
 # Examples
 
-## Proof about ADD
+## Proof about Arm ADD
 
 Here is how you would prove that `ADD X3, X2, #n` results in a machine state of
 `X3 = X2 + n`.
@@ -107,12 +123,18 @@ theorem add_x3_x2_spec {E : Type} [Env E] (s : State) (e : E) (n : BitVec 12) :
 
 # Setup
 
+## Prebuilt release
+
+A prebuilt release of the ISAKit tool and Arm specification is available for download.
+
+## Building from source
+
 ```
 git submodule update --init --recursive
 ./setup.sh
 ```
 
-## Build LLVM/MLIR
+### Build LLVM/MLIR
 
 ```
 cmake -G Ninja -S circt/llvm/llvm -B build/llvm \
@@ -132,7 +154,7 @@ cmake -G Ninja -S circt/llvm/llvm -B build/llvm \
 cmake --build build/llvm
 ```
 
-## Build CIRCT
+### Build CIRCT
 
 ```
 cmake -G Ninja -S circt -B build/circt \
@@ -148,7 +170,7 @@ cmake -G Ninja -S circt -B build/circt \
 cmake --build build/circt
 ```
 
-## Build isakit
+### Build ISAKit
 
 ```
 cmake -G Ninja -S . -B build/isakit \
