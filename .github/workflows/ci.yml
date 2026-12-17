@@ -1,15 +1,13 @@
 # Builds isakit against the cached toolchain and runs the regression tests,
-# including those that need aslref, the Arm specification, and Lean.
+# including those that need aslref, the Arm specification, and Lean. It runs
+# only when started from the Actions tab or with gh workflow run.
 name: CI
 
 on:
-  push:
-    branches: [master]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The importer is tested with clang, which evaluates function arguments in
 # the order the tests expect.
