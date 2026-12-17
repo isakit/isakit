@@ -9,7 +9,7 @@ func.func private @throws() -> !ap.int {
 }
 
 func.func private @fails() {
-  isa.unreachable "failed"
+  isa.unreachable "failed" UNR
 }
 
 // Callees ending in isa.throw or isa.unreachable are not inlined into

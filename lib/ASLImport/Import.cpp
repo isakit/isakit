@@ -58,12 +58,14 @@ public:
 
   Value expr(const asl::Expr *e);
   void stmt(const asl::Stmt *s);
-  Value refine(Value value, const asl::Type *type, bool here = false);
+  Value refine(Value value, const asl::Type *type);
   SmallVector<Value> intBounds(const asl::IntType *type);
   Value guarded(Value value, ArrayRef<Value> conditions, Value fallback);
   Value unchecked(SmallVector<Value> &conditions, function_ref<Value()> eval);
   Value arbitrary(const asl::Type *type);
-  Value inhabited(const asl::Type *type);
+  Value shapeOf(const asl::Type *type, SmallVectorImpl<Value> &shape,
+                SmallVectorImpl<int64_t> &ranges);
+  bool needsShape(const asl::Type *type);
   void prepare(const asl::LExpr *le);
   Value fail(const Twine &message, Type type = {});
   bool terminated();
@@ -119,7 +121,7 @@ private:
   Value noti(Value value);
   Value all(ArrayRef<Value> conditions);
   Value add(Value lhs, Value rhs);
-  void check(Value condition, StringRef message);
+  void check(Value condition, ISA::ErrorCode code, StringRef message);
 
   Block *newBlock();
   void ensureOpen();
@@ -200,7 +202,10 @@ public:
 private:
   llvm::StringSet<> symbols;
 
+  const asl::FuncDecl *entryPoint = nullptr;
+
   StringAttr uniqueSymbol(StringRef name);
+  bool isEntryPoint(const asl::FuncDecl *d);
   void declareTypes();
   void declareGlobal(const asl::GlobalStorageDecl *d);
   void declareFunction(const asl::FuncDecl *d);
@@ -226,6 +231,21 @@ StringAttr ModuleImporter::uniqueSymbol(StringRef name) {
   for (unsigned i = 1; !symbols.insert(candidate).second; ++i)
     candidate = (name + "_" + Twine(i)).str();
   return StringAttr::get(context, candidate);
+}
+
+/// Returns whether a subprogram is the entry point of the reference
+/// interpreter: an overload of main without arguments whose return type is
+/// written as an unconstrained integer. The type checker names overloads by
+/// appending a suffix that starts with a character identifiers cannot
+/// contain.
+bool ModuleImporter::isEntryPoint(const asl::FuncDecl *d) {
+  if (d->name.split('-').first != "main" || !d->args.empty() ||
+      !d->parameters.empty() ||
+      d->subprogramType != asl::SubprogramType::Function || !d->body)
+    return false;
+  auto *result = dyn_cast_or_null<asl::IntType>(d->returnType);
+  return result &&
+         result->constraintKind == asl::IntType::ConstraintKind::Unconstrained;
 }
 
 std::pair<const asl::Type *, StringRef>
@@ -396,7 +416,9 @@ void ModuleImporter::declareFunction(const asl::FuncDecl *d) {
     ++failures;
     return;
   }
-  auto op = func::FuncOp::create(builder, loc, uniqueSymbol(d->name).getValue(),
+  StringAttr symbol = d == entryPoint ? StringAttr::get(context, "main")
+                                      : uniqueSymbol(d->name);
+  auto op = func::FuncOp::create(builder, loc, symbol.getValue(),
                                  FunctionType::get(context, inputs, results));
   for (unsigned i = 0; i < d->parameters.size(); ++i)
     op.setArgAttr(i, "isa.parameter", UnitAttr::get(context));
@@ -480,7 +502,8 @@ void ModuleImporter::importFunction(const asl::FuncDecl *d, func::FuncOp op) {
       func::ReturnOp::create(body.b, body.loc);
     else
       ISA::UnreachableOp::create(body.b, body.loc,
-                                 "end of function without return");
+                                 "end of function without return",
+                                 ISA::ErrorCode::UNR);
   }
   if (!body.failed)
     return;
@@ -494,6 +517,12 @@ asl::ImportResult ModuleImporter::run() {
   module = ModuleOp::create(UnknownLoc::get(context));
   builder.setInsertionPointToEnd(module.getBody());
   declareTypes();
+  // Only the overload of main that the reference interpreter runs is named
+  // main, although the type checker may have given it another name.
+  symbols.insert("main");
+  for (const asl::Decl *d : program.getDecls())
+    if (auto *f = dyn_cast<asl::FuncDecl>(d); f && isEntryPoint(f))
+      entryPoint = f;
   for (const asl::Decl *d : program.getDecls())
     if (auto *g = dyn_cast<asl::GlobalStorageDecl>(d))
       declareGlobal(g);
@@ -604,11 +633,12 @@ Value BodyImporter::add(Value lhs, Value rhs) {
   return ap::IntAddOp::create(b, loc, lhs, rhs);
 }
 
-void BodyImporter::check(Value condition, StringRef message) {
+void BodyImporter::check(Value condition, ISA::ErrorCode code,
+                         StringRef message) {
   if (factConditions)
     factConditions->push_back(condition);
   else
-    ISA::AssertOp::create(b, loc, condition, message);
+    ISA::AssertOp::create(b, loc, condition, message, code);
 }
 
 Block *BodyImporter::newBlock() {
@@ -750,11 +780,11 @@ Value BodyImporter::unchecked(SmallVector<Value> &conditions,
   return result;
 }
 
-Value BodyImporter::refine(Value value, const asl::Type *type, bool here) {
+Value BodyImporter::refine(Value value, const asl::Type *type) {
   auto [t, name] = m.resolve(type);
   if (!t || failed)
     return value;
-  auto ok = [&](const asl::Expr *e) { return resolvable(e, here); };
+  auto ok = [&](const asl::Expr *e) { return resolvable(e); };
   // A fact is evaluated without dynamic errors. When an operation in it has
   // its precondition violated, the fact falls back to one that always holds.
   SmallVector<Value> conditions;
@@ -1083,27 +1113,32 @@ Value BodyImporter::binop(asl::Binop op, Value lhs, Value rhs) {
     case Binop::Mul:
       return ap::IntMulOp::create(b, loc, lhs, rhs);
     case Binop::Div: {
-      check(icmp(Predicate::gt, rhs, zero()),
+      check(icmp(Predicate::gt, rhs, zero()), ISA::ErrorCode::BO,
             "division by a non-positive value");
       Value remainder = ap::IntModOp::create(b, loc, lhs, rhs);
-      check(icmp(Predicate::eq, remainder, zero()), "inexact division");
+      check(icmp(Predicate::eq, remainder, zero()), ISA::ErrorCode::BO,
+            "inexact division");
       return ap::IntDivOp::create(b, loc, lhs, rhs);
     }
     case Binop::DivRM:
-      check(icmp(Predicate::gt, rhs, zero()),
+      check(icmp(Predicate::gt, rhs, zero()), ISA::ErrorCode::BO,
             "division by a non-positive value");
       return ap::IntFDivOp::create(b, loc, lhs, rhs);
     case Binop::Mod:
-      check(icmp(Predicate::gt, rhs, zero()), "modulo by a non-positive value");
+      check(icmp(Predicate::gt, rhs, zero()), ISA::ErrorCode::BO,
+            "modulo by a non-positive value");
       return ap::IntModOp::create(b, loc, lhs, rhs);
     case Binop::Pow:
-      check(icmp(Predicate::ge, rhs, zero()), "negative exponent");
+      check(icmp(Predicate::ge, rhs, zero()), ISA::ErrorCode::BO,
+            "negative exponent");
       return ap::IntPowOp::create(b, loc, lhs, rhs);
     case Binop::Shl:
-      check(icmp(Predicate::ge, rhs, zero()), "negative shift");
+      check(icmp(Predicate::ge, rhs, zero()), ISA::ErrorCode::BO,
+            "negative shift");
       return ap::IntShlOp::create(b, loc, lhs, rhs);
     case Binop::Shr:
-      check(icmp(Predicate::ge, rhs, zero()), "negative shift");
+      check(icmp(Predicate::ge, rhs, zero()), ISA::ErrorCode::BO,
+            "negative shift");
       return ap::IntShrOp::create(b, loc, lhs, rhs);
     default:
       if (predicate)
@@ -1126,7 +1161,7 @@ Value BodyImporter::binop(asl::Binop op, Value lhs, Value rhs) {
       Value zero = ap::RealConstantOp::create(
           b, loc, ap::RealAttr::get(ctx, APInt(2, 0), APInt(2, 1)));
       check(ap::RealCmpOp::create(b, loc, Predicate::ne, rhs, zero),
-            "division by zero");
+            ISA::ErrorCode::BO, "division by zero");
       return ap::RealDivOp::create(b, loc, lhs, rhs);
     }
     default:
@@ -1141,7 +1176,7 @@ Value BodyImporter::binop(asl::Binop op, Value lhs, Value rhs) {
         b, loc, ap::RealAttr::get(ctx, APInt(2, 0), APInt(2, 1)));
     check(ori(ap::RealCmpOp::create(b, loc, Predicate::ne, lhs, zero),
               icmp(Predicate::ge, rhs, intConst(0))),
-          "zero raised to a negative power");
+          ISA::ErrorCode::BO, "zero raised to a negative power");
     return ap::RealPowOp::create(b, loc, lhs, rhs);
   }
 
@@ -1246,7 +1281,8 @@ Value BodyImporter::atc(Value value, const asl::Type *type) {
     if (i->constraintKind != asl::IntType::ConstraintKind::WellConstrained)
       return value;
     SmallVector<Value> bounds = intBounds(i);
-    check(membership(value, bounds), "type assertion failed");
+    check(membership(value, bounds), ISA::ErrorCode::TAF,
+          "type assertion failed");
     if (factConditions)
       return value;
     return ap::IntAssumeOp::create(b, loc, value, bounds);
@@ -1254,7 +1290,7 @@ Value BodyImporter::atc(Value value, const asl::Type *type) {
   if (auto *bits = dyn_cast<asl::BitsType>(t)) {
     Value width = expr(bits->width);
     check(icmp(Predicate::eq, ap::BitsWidthOp::create(b, loc, value), width),
-          "type assertion failed");
+          ISA::ErrorCode::TAF, "type assertion failed");
     if (factConditions)
       return value;
     return ap::BitsAssumeWidthOp::create(b, loc, value, width);
@@ -1271,75 +1307,175 @@ Value BodyImporter::arbitrary(const asl::Type *type) {
   Type converted = m.convert(type);
   if (!converted)
     return fail("cannot convert the type of ARBITRARY");
-  Value value = ISA::ArbitraryOp::create(b, loc, converted);
-  Value nonEmpty = inhabited(type);
+  SmallVector<Value> shape;
+  SmallVector<int64_t> ranges;
+  Value nonEmpty = shapeOf(type, shape, ranges);
   if (!matchPattern(nonEmpty, m_One()))
-    check(nonEmpty, "ARBITRARY of an empty type");
-  return refine(value, type, /*here=*/true);
+    check(nonEmpty, ISA::ErrorCode::AET, "ARBITRARY of an empty type");
+  return ISA::ArbitraryOp::create(
+      b, loc, converted, shape,
+      ranges.empty() ? DenseI64ArrayAttr() : b.getDenseI64ArrayAttr(ranges));
 }
 
-/// Returns whether a type has a value, evaluating it in the order of the
-/// reference interpreter. The constraints of an integer are evaluated until
-/// one has a value, and the element type of an array only when the array is
-/// not empty.
-Value BodyImporter::inhabited(const asl::Type *type) {
+/// Returns whether evaluating the shape of a type emits any operation.
+bool BodyImporter::needsShape(const asl::Type *type) {
+  auto [t, name] = m.resolve(type);
+  if (!t)
+    return false;
+  if (auto *i = dyn_cast<asl::IntType>(t))
+    return i->constraintKind == asl::IntType::ConstraintKind::WellConstrained;
+  if (isa<asl::BitsType, asl::ArrayType>(t))
+    return true;
+  if (auto *tuple = dyn_cast<asl::TupleType>(t))
+    return llvm::any_of(tuple->elements,
+                        [&](const asl::Type *e) { return needsShape(e); });
+  if (auto *record = dyn_cast<asl::StructuredType>(t))
+    return llvm::any_of(record->fields, [&](const asl::Field &f) {
+      return needsShape(f.type);
+    });
+  return false;
+}
+
+/// Evaluates the shape of a type for ARBITRARY, in the operand order of
+/// isa.arbitrary, and returns whether the type has a value, which the
+/// components of an aggregate check themselves. The type is evaluated in the
+/// order of the reference interpreter. The constraints of an
+/// integer are evaluated until one has a value, and the element type of an
+/// array only when the array is not empty. The ranges of the later
+/// constraints of an integer are evaluated again without dynamic errors when
+/// they have no calls, so that the shape covers the whole type, and are
+/// otherwise empty when the interpreter does not reach them.
+Value BodyImporter::shapeOf(const asl::Type *type,
+                            SmallVectorImpl<Value> &shape,
+                            SmallVectorImpl<int64_t> &ranges) {
   auto [t, name] = m.resolve(type);
   if (!t)
     return boolConst(true);
   if (auto *i = dyn_cast<asl::IntType>(t)) {
-    if (i->constraintKind != asl::IntType::ConstraintKind::WellConstrained)
+    if (i->constraintKind != asl::IntType::ConstraintKind::WellConstrained) {
+      ranges.push_back(0);
       return boolConst(true);
+    }
+    ranges.push_back(i->constraints.size());
     Value found;
+    SmallVector<std::pair<Value, Value>> reached;
     for (const asl::IntConstraint &c : i->constraints) {
-      if (found && matchPattern(found, m_One()))
-        break;
+      if (found && matchPattern(found, m_One())) {
+        reached.push_back({intConst(1), intConst(0)});
+        continue;
+      }
       Block *join = nullptr;
       if (found) {
         Block *next = newBlock();
         join = newBlock();
+        for (int k = 0; k < 2; ++k)
+          join->addArgument(intType(), loc);
         join->addArgument(b.getI1Type(), loc);
-        cf::CondBranchOp::create(b, loc, found, join,
-                                 ValueRange{boolConst(true)}, next,
-                                 ValueRange{});
+        cf::CondBranchOp::create(
+            b, loc, found, join,
+            ValueRange{intConst(1), intConst(0), boolConst(true)}, next,
+            ValueRange{});
         b.setInsertionPointToEnd(next);
       }
       Value low = expr(c.low);
+      Value high = c.isRange ? expr(c.high) : low;
       Value nonEmpty =
-          c.isRange ? icmp(Predicate::le, low, expr(c.high)) : boolConst(true);
+          c.isRange ? icmp(Predicate::le, low, high) : boolConst(true);
       if (join) {
-        branch(join, nonEmpty);
+        branch(join, {low, high, nonEmpty});
         continueAt(join);
-        nonEmpty = join->getArgument(0);
+        low = join->getArgument(0);
+        high = join->getArgument(1);
+        nonEmpty = join->getArgument(2);
       }
+      reached.push_back({low, high});
       found = nonEmpty;
     }
-    return found ? found : boolConst(false);
+    for (size_t k = 0; k < i->constraints.size(); ++k) {
+      const asl::IntConstraint &c = i->constraints[k];
+      auto [low, high] = reached[k];
+      if (k > 0 && resolvable(c.low, /*here=*/true) &&
+          (!c.isRange || resolvable(c.high, /*here=*/true))) {
+        SmallVector<Value> conditions;
+        low = unchecked(conditions, [&] { return expr(c.low); });
+        high = c.isRange ? unchecked(conditions, [&] { return expr(c.high); })
+                         : low;
+        low = guarded(low, conditions, intConst(1));
+        high = guarded(high, conditions, intConst(0));
+      }
+      shape.push_back(low);
+      shape.push_back(high);
+    }
+    return found;
   }
-  if (auto *bits = dyn_cast<asl::BitsType>(t))
-    return icmp(Predicate::ge, expr(bits->width), intConst(0));
+  if (auto *bits = dyn_cast<asl::BitsType>(t)) {
+    Value width = expr(bits->width);
+    shape.push_back(width);
+    return icmp(Predicate::ge, width, intConst(0));
+  }
   if (auto *array = dyn_cast<asl::ArrayType>(t)) {
     Value length = arrayLength(array->length);
+    shape.push_back(length);
     Value nonNegative = icmp(Predicate::ge, length, intConst(0));
+    if (!needsShape(array->element)) {
+      shapeOf(array->element, shape, ranges);
+      return nonNegative;
+    }
+    Block *before = b.getInsertionBlock();
     Block *elements = newBlock();
     Block *join = newBlock();
-    join->addArgument(b.getI1Type(), loc);
-    cf::CondBranchOp::create(b, loc, icmp(Predicate::gt, length, intConst(0)),
-                             elements, ValueRange{}, join,
-                             ValueRange{nonNegative});
     b.setInsertionPointToEnd(elements);
-    Value element = inhabited(array->element);
-    branch(join, element);
+    SmallVector<Value> elementShape;
+    Value element = shapeOf(array->element, elementShape, ranges);
+    join->addArgument(b.getI1Type(), loc);
+    for (size_t k = 0; k < elementShape.size(); ++k)
+      join->addArgument(intType(), loc);
+    SmallVector<Value> args{element};
+    args.append(elementShape);
+    branch(join, args);
+    // An empty array has no elements, so any shape describes them.
+    b.setInsertionPointToEnd(before);
+    SmallVector<Value> skipped{nonNegative};
+    skipped.append(elementShape.size(), intConst(0));
+    cf::CondBranchOp::create(b, loc, icmp(Predicate::gt, length, intConst(0)),
+                             elements, ValueRange{}, join, skipped);
     continueAt(join);
+    for (BlockArgument arg : join->getArguments().drop_front())
+      shape.push_back(arg);
     return join->getArgument(0);
   }
-  Value result = boolConst(true);
+  // The components of an aggregate are evaluated in order, and an empty one
+  // is an error before the next is evaluated. The shape follows the
+  // structure, which sorts the fields of a record by name.
+  SmallVector<std::pair<StringRef, const asl::Type *>> components;
   if (auto *tuple = dyn_cast<asl::TupleType>(t))
     for (const asl::Type *element : tuple->elements)
-      result = andi(result, inhabited(element));
+      components.push_back({"", element});
   else if (auto *record = dyn_cast<asl::StructuredType>(t))
     for (const asl::Field &f : record->fields)
-      result = andi(result, inhabited(f.type));
-  return result;
+      components.push_back({f.name, f.type});
+  struct Component {
+    StringRef name;
+    SmallVector<Value> shape;
+    SmallVector<int64_t> ranges;
+  };
+  SmallVector<Component> evaluated;
+  for (auto [name, componentType] : components) {
+    Component &c = evaluated.emplace_back();
+    c.name = name;
+    Value nonEmpty = shapeOf(componentType, c.shape, c.ranges);
+    if (!matchPattern(nonEmpty, m_One()))
+      check(nonEmpty, ISA::ErrorCode::AET, "ARBITRARY of an empty type");
+  }
+  if (isa<asl::StructuredType>(t))
+    llvm::stable_sort(evaluated, [](const Component &a, const Component &b) {
+      return a.name < b.name;
+    });
+  for (const Component &c : evaluated) {
+    shape.append(c.shape);
+    ranges.append(c.ranges);
+  }
+  return boolConst(true);
 }
 
 std::optional<Value> BodyImporter::call(const asl::Call &call,
@@ -1389,11 +1525,11 @@ Value BodyImporter::primitive(StringRef name, ArrayRef<Value> args) {
     return ap::BitsToUIntOp::create(b, loc, x);
   if (name == "SInt" && isa<ap::BitsType>(x.getType())) {
     check(icmp(Predicate::gt, ap::BitsWidthOp::create(b, loc, x), intConst(0)),
-          "SInt of an empty bitvector");
+          ISA::ErrorCode::DAF, "SInt of an empty bitvector");
     return ap::BitsToSIntOp::create(b, loc, x);
   }
   if (name == "FloorLog2" && isa<ap::IntType>(x.getType())) {
-    check(icmp(Predicate::gt, x, intConst(0)),
+    check(icmp(Predicate::gt, x, intConst(0)), ISA::ErrorCode::DAF,
           "FloorLog2 of a non-positive value");
     return ap::IntFloorLog2Op::create(b, loc, x);
   }
@@ -1455,7 +1591,7 @@ void BodyImporter::checkSlice(Value bits, Value lo, Value width) {
   check(andi(andi(icmp(Predicate::ge, lo, zero),
                   icmp(Predicate::ge, width, zero)),
              inside),
-        "slice out of range");
+        ISA::ErrorCode::BI, "slice out of range");
 }
 
 Value BodyImporter::extractBits(Value bits, Value lo, Value width) {
@@ -1473,14 +1609,17 @@ Value BodyImporter::sliceValue(Value base, ArrayRef<asl::Slice> slices) {
   if (!isInt && !isa<ap::BitsType>(base.getType()))
     return fail("slice of a value that is not a bitvector or an integer",
                 ap::BitsType::get(ctx));
+  // Every bound is evaluated before any slice is checked.
+  SmallVector<std::pair<Value, Value>> ranges;
+  for (const asl::Slice &s : slices)
+    ranges.push_back(slice(s));
   SmallVector<Value> parts;
-  for (const asl::Slice &s : slices) {
-    auto [lo, width] = slice(s);
+  for (auto [lo, width] : ranges) {
     if (isInt) {
       Value zero = intConst(0);
       check(
           andi(icmp(Predicate::ge, lo, zero), icmp(Predicate::ge, width, zero)),
-          "slice out of range");
+          ISA::ErrorCode::BI, "slice out of range");
       parts.push_back(ap::IntExtractOp::create(b, loc, base, lo, width));
     } else {
       parts.push_back(extractBits(base, lo, width));
@@ -1500,7 +1639,7 @@ Value BodyImporter::arrayGet(Value array, Value i) {
   Value length = ISA::ArrayLengthOp::create(b, loc, array);
   check(
       andi(icmp(Predicate::ge, i, intConst(0)), icmp(Predicate::lt, i, length)),
-      "array index out of range");
+      ISA::ErrorCode::BI, "array index out of range");
   return ISA::ArrayGetOp::create(b, loc, array, i);
 }
 
@@ -1583,7 +1722,8 @@ Value BodyImporter::record(const asl::RecordExpr *e) {
 }
 
 Value BodyImporter::fill(Value length, Value value) {
-  check(icmp(Predicate::ge, length, intConst(0)), "negative array length");
+  check(icmp(Predicate::ge, length, intConst(0)), ISA::ErrorCode::NAL,
+        "negative array length");
   return ISA::ArrayFillOp::create(
       b, loc, ISA::ArrayType::get(ctx, value.getType()), length, value);
 }
@@ -1655,7 +1795,8 @@ void BodyImporter::stmt(const asl::Stmt *s) {
     condStmt(cast<asl::CondStmt>(s));
     return;
   case asl::Stmt::Kind::Assert:
-    check(expr(cast<asl::AssertStmt>(s)->cond), "assertion failed");
+    check(expr(cast<asl::AssertStmt>(s)->cond), ISA::ErrorCode::DAF,
+          "assertion failed");
     return;
   case asl::Stmt::Kind::For:
     forStmt(cast<asl::ForStmt>(s));
@@ -1681,7 +1822,7 @@ void BodyImporter::stmt(const asl::Stmt *s) {
     return;
   }
   case asl::Stmt::Kind::Unreachable:
-    ISA::UnreachableOp::create(b, loc, "unreachable");
+    ISA::UnreachableOp::create(b, loc, "unreachable", ISA::ErrorCode::UNR);
     return;
   }
   fail("unknown statement");
@@ -1751,7 +1892,8 @@ void BodyImporter::countIteration(const LoopLimit &limit) {
     return;
   Value next = add(var::LoadOp::create(b, loc, limit.counter), intConst(1));
   var::StoreOp::create(b, loc, next, limit.counter);
-  check(icmp(Predicate::le, next, limit.bound), "loop limit exceeded");
+  check(icmp(Predicate::le, next, limit.bound), ISA::ErrorCode::LE,
+        "loop limit exceeded");
 }
 
 void BodyImporter::forStmt(const asl::ForStmt *s) {
@@ -1979,7 +2121,7 @@ void BodyImporter::assign(const asl::LExpr *le, Value value) {
     Value length = ISA::ArrayLengthOp::create(b, loc, old);
     check(andi(icmp(Predicate::ge, i, intConst(0)),
                icmp(Predicate::lt, i, length)),
-          "array index out of range");
+          ISA::ErrorCode::BI, "array index out of range");
     assign(s->base, ISA::ArraySetOp::create(b, loc, old, i, value));
     return;
   }
@@ -2000,12 +2142,14 @@ void BodyImporter::assign(const asl::LExpr *le, Value value) {
         auto [lo2, w2] = ranges[j];
         check(ori(icmp(Predicate::le, add(lo1, w1), lo2),
                   icmp(Predicate::le, add(lo2, w2), lo1)),
-              "overlapping slices");
+              ISA::ErrorCode::OSA, "overlapping slices");
       }
-    // The last slice receives the least significant bits of the value.
+    // The last slice receives the least significant bits of the value. The
+    // type checker makes the width of the value the sum of the slice widths,
+    // so only the target slices are checked.
     Value offset = intConst(0);
     for (auto [lo, width] : llvm::reverse(ranges)) {
-      Value piece = extractBits(value, offset, width);
+      Value piece = ap::BitsExtractOp::create(b, loc, value, offset, width);
       old = insertBits(old, lo, piece);
       offset = add(offset, width);
     }

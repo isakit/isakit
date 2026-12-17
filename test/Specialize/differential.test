@@ -1,0 +1,4 @@
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %S/Inputs/differential.py %aslref isakit-import isakit-opt \
+; RUN:   isakit-run %herdtools7/asllib/tests %t %S/Inputs/differences.txt
+; REQUIRES: aslref

@@ -9,7 +9,7 @@ func.func private @throws() -> !ap.int {
 }
 
 func.func private @fails() -> !ap.int {
-  isa.unreachable "failed"
+  isa.unreachable "failed" UNR
 }
 
 func.func private @adds(%a: !ap.int, %b: !ap.int) -> !ap.int {
@@ -60,7 +60,7 @@ func.func @invoke_throws() -> !ap.int {
 func.func private @maybe_throws(%c: i1) -> !ap.int {
   cf.cond_br %c, ^ok, ^bad
 ^ok:
-  %z = isa.arbitrary : !ap.int
+  %z = isa.arbitrary ranges [0] : !ap.int
   return %z : !ap.int
 ^bad:
   %p = hw.struct_create () : !hw.struct<>

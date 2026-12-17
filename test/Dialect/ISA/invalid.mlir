@@ -145,3 +145,27 @@ func.func @shared_normal(%c: i1, %x: !ap.int) -> !ap.int {
 ^handler(%e: !isa.exception):
   isa.throw %e
 }
+
+// -----
+
+func.func @arbitrary_missing_width() -> !ap.bits {
+  // expected-error @+1 {{expects 1 shape operands, found 0}}
+  %a = isa.arbitrary : !ap.bits
+  return %a : !ap.bits
+}
+
+// -----
+
+func.func @arbitrary_missing_ranges(%x: !ap.int) -> !ap.int {
+  // expected-error @+1 {{expects a range count for each integer in the type, at most the number of shape operands}}
+  %a = isa.arbitrary(%x, %x) : !ap.int
+  return %a : !ap.int
+}
+
+// -----
+
+func.func @arbitrary_huge_ranges() -> !ap.int {
+  // expected-error @+1 {{expects a range count for each integer in the type, at most the number of shape operands}}
+  %a = isa.arbitrary ranges [2147483648] : !ap.int
+  return %a : !ap.int
+}

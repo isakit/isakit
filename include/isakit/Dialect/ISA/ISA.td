@@ -28,6 +28,7 @@ def ISA_Dialect : Dialect {
                            "::circt::hw::HWDialect"];
   let useDefaultTypePrinterParser = 1;
   let hasConstantMaterializer = 1;
+  let hasCanonicalizer = 1;
 }
 
 def ISA_APIntType : Type<CPred<"::llvm::isa<::isakit::ap::IntType>($_self)">,
@@ -40,6 +41,20 @@ def ISA_StructType : Type<CPred<"::llvm::isa<::circt::hw::StructType>($_self)">,
 
 def ISA_NondeterminismResource
     : Resource<"::isakit::isa::NondeterminismResource">;
+
+def ISA_ErrorCode : I64EnumAttr<"ErrorCode", "dynamic error code", [
+  I64EnumAttrCase<"DAF", 0>,
+  I64EnumAttrCase<"TAF", 1>,
+  I64EnumAttrCase<"AET", 2>,
+  I64EnumAttrCase<"BO", 3>,
+  I64EnumAttrCase<"OSA", 4>,
+  I64EnumAttrCase<"NAL", 5>,
+  I64EnumAttrCase<"BI", 6>,
+  I64EnumAttrCase<"LE", 7>,
+  I64EnumAttrCase<"UNR", 8>
+]> {
+  let cppNamespace = "::isakit::isa";
+}
 
 //===----------------------------------------------------------------------===//
 // Types
@@ -94,15 +109,18 @@ class ISA_Op<string mnemonic, list<Trait> traits = []>
 
 def ISA_AssertOp : ISA_Op<"assert", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "a dynamic error when a condition is false";
-  let arguments = (ins I1:$condition, StrAttr:$message);
-  let assemblyFormat = "$condition `,` $message attr-dict";
+  let description = [{
+    The code classifies the error as the reference interpreter does.
+  }];
+  let arguments = (ins I1:$condition, StrAttr:$message, ISA_ErrorCode:$code);
+  let assemblyFormat = "$condition `,` $message $code attr-dict";
   let hasCanonicalizeMethod = 1;
 }
 
 def ISA_UnreachableOp : ISA_Op<"unreachable", [Terminator]> {
   let summary = "a dynamic error";
-  let arguments = (ins StrAttr:$message);
-  let assemblyFormat = "$message attr-dict";
+  let arguments = (ins StrAttr:$message, ISA_ErrorCode:$code);
+  let assemblyFormat = "$message $code attr-dict";
 }
 
 def ISA_ArbitraryOp : ISA_Op<"arbitrary"> {
@@ -111,10 +129,29 @@ def ISA_ArbitraryOp : ISA_Op<"arbitrary"> {
     An unspecified value of the result type, which may differ each time the
     operation runs. The operation is removed when unused but never merged with
     another.
+
+    The shape operands describe the value in a pre-order traversal of the
+    result type: the width of each bitvector, the length of each array
+    followed by the shape of its elements, and the inclusive ranges of each
+    integer as pairs of bounds. `ranges` gives the number of ranges of each
+    integer in the same order, where zero means unconstrained. The shape must
+    describe a type with a value, which the importer checks before the
+    operation.
+
+    ```mlir
+    %0 = isa.arbitrary(%w) : !ap.bits
+    %1 = isa.arbitrary(%lo, %hi) ranges [1] : !ap.int
+    ```
   }];
+  let arguments = (ins Variadic<ISA_APIntType>:$shape,
+                       OptionalAttr<DenseI64ArrayAttr>:$ranges);
   let results = (outs Res<AnyType, "",
                           [MemAlloc<ISA_NondeterminismResource>]>:$result);
-  let assemblyFormat = "attr-dict `:` qualified(type($result))";
+  let assemblyFormat = [{
+    (`(` $shape^ `)`)? (`ranges` $ranges^)? attr-dict `:`
+    qualified(type($result))
+  }];
+  let hasVerifier = 1;
 }
 
 def ISA_PrintOp : ISA_Op<"print", [MemoryEffects<[MemWrite]>]> {

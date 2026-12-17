@@ -18,7 +18,7 @@ llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 
 tool_dirs = [os.path.join(config.isakit_obj_root, "bin"), config.llvm_tools_dir]
 llvm_config.add_tool_substitutions(
-    ["isakit-ast", "isakit-import", "isakit-opt"], tool_dirs
+    ["isakit-ast", "isakit-import", "isakit-opt", "isakit-run"], tool_dirs
 )
 config.substitutions.append(("%python", sys.executable))
 
@@ -31,6 +31,16 @@ if os.path.exists(aslref):
     config.available_features.add("aslref")
     config.substitutions.append(("%aslref", aslref))
     config.substitutions.append(("%herdtools7", herdtools7))
+arm_files = [
+    "features.asl",
+    "all_system_registers.asl",
+    "all_instructions.asl",
+    "shared_pseudocode.asl",
+    "type-checking-implementations.asl",
+    "pmu_event_types.asl",
+    "trbmpam_el1.asl",
+]
 if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
     config.available_features.add("arm-asl")
     config.substitutions.append(("%arm_asl", arm_asl))
+    config.substitutions.append(("%arm_files", " ".join(arm_files)))

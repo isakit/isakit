@@ -1,0 +1,92 @@
+//===- Arith.h - Exact arithmetic of the ap dialect -------------*- C++ -*-===//
+//
+// The semantics of the ap operations on concrete values, shared by the
+// folders and the evaluator. Integers are APInts of any width kept in their
+// shortest two's complement form, bitvectors are APInts whose bit width is
+// the width of the value, and rationals are pairs of integers in lowest terms
+// with a positive denominator. A function returns nullopt when the
+// precondition of its operation does not hold, or when its result would have
+// more bits than the limit it is given.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef ISAKIT_DIALECT_AP_ARITH_H
+#define ISAKIT_DIALECT_AP_ARITH_H
+
+#include "isakit/Dialect/AP/AP.h"
+
+#include "llvm/ADT/APInt.h"
+
+#include <optional>
+
+namespace isakit::ap::num {
+
+using llvm::APInt;
+
+/// Returns the value with the fewest bits that represent it in two's
+/// complement.
+APInt normalize(const APInt &value);
+
+/// Returns the integer with the given value.
+APInt integer(int64_t value);
+
+/// Returns the value as an unsigned 64-bit integer if it is not negative and
+/// at most the limit.
+std::optional<uint64_t> asSmall(const APInt &value, uint64_t limit);
+
+/// Returns a negative, zero, or positive number as `a` is less than, equal
+/// to, or greater than `b`.
+int compare(const APInt &a, const APInt &b);
+
+/// Returns whether a predicate holds for the result of a comparison.
+bool evaluate(Predicate predicate, int order);
+
+APInt add(const APInt &a, const APInt &b);
+APInt sub(const APInt &a, const APInt &b);
+APInt mul(const APInt &a, const APInt &b);
+APInt neg(const APInt &a);
+APInt absolute(const APInt &a);
+APInt gcd(const APInt &a, const APInt &b);
+
+std::optional<APInt> div(const APInt &a, const APInt &b);
+std::optional<APInt> fdiv(const APInt &a, const APInt &b);
+std::optional<APInt> mod(const APInt &a, const APInt &b);
+std::optional<APInt> pow(const APInt &a, const APInt &b, unsigned limit);
+std::optional<APInt> shl(const APInt &a, const APInt &b, unsigned limit);
+std::optional<APInt> shr(const APInt &a, const APInt &b);
+std::optional<APInt> floorLog2(const APInt &a);
+
+/// Returns bits `[lo, lo + width)` of the two's complement of an integer.
+std::optional<APInt> intExtract(const APInt &a, const APInt &lo,
+                                const APInt &width, unsigned limit);
+
+std::optional<APInt> extract(const APInt &bits, const APInt &lo,
+                             const APInt &width);
+std::optional<APInt> insert(const APInt &bits, const APInt &lo,
+                            const APInt &value);
+APInt toUInt(const APInt &bits);
+std::optional<APInt> toSInt(const APInt &bits);
+
+struct Rational {
+  APInt numerator;
+  APInt denominator;
+};
+
+/// Returns the rational in lowest terms. The denominator must not be zero.
+Rational rational(const APInt &numerator, const APInt &denominator);
+
+Rational add(const Rational &a, const Rational &b);
+Rational sub(const Rational &a, const Rational &b);
+Rational mul(const Rational &a, const Rational &b);
+Rational neg(const Rational &a);
+std::optional<Rational> div(const Rational &a, const Rational &b);
+std::optional<Rational> pow(const Rational &a, const APInt &b, unsigned limit);
+int compare(const Rational &a, const Rational &b);
+APInt round(const Rational &a, APInt::Rounding rounding);
+
+/// Returns the number of bits of the larger part of a rational.
+unsigned bitWidth(const Rational &a);
+
+} // namespace isakit::ap::num
+
+#endif // ISAKIT_DIALECT_AP_ARITH_H

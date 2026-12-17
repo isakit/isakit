@@ -7,18 +7,20 @@ isa.exception_type private @Empty : !hw.struct<>
 
 // CHECK-LABEL: func.func @errors
 func.func @errors(%c: i1, %x: !ap.int) {
-  // CHECK: isa.assert %{{.*}}, "message"
-  isa.assert %c, "message"
-  // CHECK: isa.arbitrary : !ap.bits
-  %a = isa.arbitrary : !ap.bits
+  // CHECK: isa.assert %{{.*}}, "message" DAF
+  isa.assert %c, "message" DAF
+  // CHECK: isa.arbitrary(%{{.*}}) : !ap.bits
+  %a = isa.arbitrary(%x) : !ap.bits
+  // CHECK: isa.arbitrary(%{{.*}}, %{{.*}}, %{{.*}}) ranges [1, 0] : !isa.array<!hw.struct<a: !ap.int, b: !ap.int>>
+  %b = isa.arbitrary(%x, %x, %x) ranges [1, 0] : !isa.array<!hw.struct<a: !ap.int, b: !ap.int>>
   // CHECK: isa.print newline(%{{.*}}, %{{.*}} : !ap.int, !ap.bits)
   isa.print newline (%x, %a : !ap.int, !ap.bits)
   // CHECK: isa.print debug()
   isa.print debug ()
   // CHECK: isa.print()
   isa.print ()
-  // CHECK: isa.unreachable "never"
-  isa.unreachable "never"
+  // CHECK: isa.unreachable "never" UNR
+  isa.unreachable "never" UNR
 }
 
 // CHECK-LABEL: func.func @strings_and_enums

@@ -183,10 +183,13 @@ begin
   return 0;
 end;
 
-// ARBITRARY of a tuple requires each element type to have a value.
+// ARBITRARY of a tuple requires each element type to have a value, and its
+// shape lists the ranges of each element.
 // CHECK-LABEL: func.func @ArbitraryTuple
+// CHECK: %[[ZERO:.*]] = ap.int.constant 0
 // CHECK: %[[OK:.*]] = ap.int.cmp le
-// CHECK: isa.assert %[[OK]], "ARBITRARY of an empty type"
+// CHECK: isa.assert %[[OK]], "ARBITRARY of an empty type" AET
+// CHECK: isa.arbitrary(%{{.*}}, %[[ZERO]]) ranges [1, 0]
 func ArbitraryTuple(n: integer{-1..3}) => integer
 begin
   let x = ARBITRARY : (integer{n..0}, integer);
@@ -194,33 +197,36 @@ begin
 end;
 
 // The element type of an array is evaluated only when the array is not
-// empty, and the fact follows the check.
+// empty, and the shape follows the check.
 // CHECK-LABEL: func.func @ArbitraryArray
-// CHECK: %[[VALUE:.*]] = isa.arbitrary
-// CHECK: %[[NONNEGATIVE:.*]] = ap.int.cmp ge
+// CHECK: %[[NONNEGATIVE:.*]] = ap.int.cmp ge, %[[LENGTH:[^,]*]],
 // CHECK: %[[NONEMPTY:.*]] = ap.int.cmp gt
-// CHECK: cf.cond_br %[[NONEMPTY]], ^[[ELEMENTS:.*]], ^[[JOIN:.*]](%[[NONNEGATIVE]] : i1)
+// CHECK: cf.cond_br %[[NONEMPTY]], ^[[ELEMENTS:.*]], ^[[JOIN:[^(]*]](%[[NONNEGATIVE]],
 // CHECK: ^[[ELEMENTS]]:
 // CHECK: %[[ELEMENT:.*]] = ap.int.cmp le
-// CHECK: cf.br ^[[JOIN]](%[[ELEMENT]] : i1)
-// CHECK: ^[[JOIN]](%[[OK:.*]]: i1):
-// CHECK-NEXT: isa.assert %[[OK]], "ARBITRARY of an empty type"
-// CHECK-NEXT: isa.array.assume_length %[[VALUE]]
+// CHECK: cf.br ^[[JOIN]](%[[ELEMENT]],
+// CHECK: ^[[JOIN]](%[[OK:[^:]*]]: i1, %[[LOW:[^:]*]]: !ap.int, %[[HIGH:[^:]*]]: !ap.int):
+// CHECK-NEXT: isa.assert %[[OK]], "ARBITRARY of an empty type" AET
+// CHECK-NEXT: isa.arbitrary(%[[LENGTH]], %[[LOW]], %[[HIGH]]) ranges [1]
 func ArbitraryArray(n: integer{0..3}, k: integer{0..3}) => integer
 begin
   let y = ARBITRARY : array[[k]] of integer{n..0};
   return 0;
 end;
 
-// A constraint is evaluated only when the earlier ones are empty.
+// A constraint is evaluated with dynamic errors only when the earlier ones are
+// empty, while the shape covers every constraint without them.
 // CHECK-LABEL: func.func @ArbitraryLazy
-// CHECK: %[[LOW:.*]] = ap.int.cmp le
-// CHECK: cf.cond_br %[[LOW]], ^[[JOIN:.*]](%true{{.*}} : i1), ^[[NEXT:.*]]
+// CHECK: %[[FIRST:.*]] = ap.int.cmp le
+// CHECK: cf.cond_br %[[FIRST]], ^[[JOIN:[^(]*]]({{.*}}), ^[[NEXT:.*]]
 // CHECK: ^[[NEXT]]:
-// CHECK: isa.assert %{{.*}}, "division by a non-positive value"
-// CHECK: ^[[JOIN]](%[[OK:.*]]: i1):
-// CHECK-NEXT: isa.assert %[[OK]], "ARBITRARY of an empty type"
-// CHECK: ap.int.assume %{{.*}} in [%{{.*}} to %{{.*}}, %{{.*}} to %{{.*}}]
+// CHECK: isa.assert %{{.*}}, "division by a non-positive value" BO
+// CHECK: ^[[JOIN]]({{.*}}, %[[OK:[^:]*]]: i1):
+// CHECK-NOT: isa.assert %{{.*}} BO
+// CHECK: %[[LOW:.*]] = arith.select
+// CHECK: %[[HIGH:.*]] = arith.select
+// CHECK: isa.assert %[[OK]], "ARBITRARY of an empty type" AET
+// CHECK-NEXT: isa.arbitrary(%{{.*}}, %{{.*}}, %[[LOW]], %[[HIGH]]) ranges [2]
 // CHECK-NEXT: return
 func ArbitraryLazy(n: integer{0..3}) => integer
 begin

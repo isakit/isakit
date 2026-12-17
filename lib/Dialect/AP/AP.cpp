@@ -1,12 +1,12 @@
 //===- AP.cpp - Arbitrary-precision values --------------------------------===//
 //
-// Integers are APInts of any width, kept in their shortest two's complement
-// form. Arithmetic widens its operands enough that the exact result fits.
-// Folding gives up when an operand or a result exceeds maxFoldBits.
+// Folding computes with the arithmetic in Arith.h and gives up when an operand
+// or a result exceeds maxFoldBits.
 //
 //===----------------------------------------------------------------------===//
 
 #include "isakit/Dialect/AP/AP.h"
+#include "isakit/Dialect/AP/Arith.h"
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/DialectImplementation.h"
@@ -17,6 +17,7 @@
 
 using namespace mlir;
 using namespace isakit::ap;
+using namespace isakit::ap::num;
 using llvm::APInt;
 
 #include "isakit/Dialect/AP/APDialect.cpp.inc"
@@ -56,109 +57,8 @@ void APDialect::initialize() {
   addInterfaces<APInlinerInterface>();
 }
 
-//===----------------------------------------------------------------------===//
-// Arithmetic on unbounded integers
-//===----------------------------------------------------------------------===//
-
 /// The largest number of bits a folded result may have.
 static constexpr unsigned maxFoldBits = 1 << 16;
-
-/// Returns the value with the fewest bits that represent it in two's
-/// complement.
-static APInt normalize(const APInt &value) {
-  return value.sextOrTrunc(std::max(1u, value.getSignificantBits()));
-}
-
-/// Sign-extends both values to a common width with `extra` spare bits.
-static std::pair<APInt, APInt> widen(const APInt &a, const APInt &b,
-                                     unsigned extra = 0) {
-  unsigned width = std::max(a.getBitWidth(), b.getBitWidth()) + extra;
-  return {a.sext(width), b.sext(width)};
-}
-
-/// Returns the value as an unsigned 64-bit integer if it is not negative and
-/// at most the limit.
-static std::optional<uint64_t> asSmall(const APInt &value, uint64_t limit) {
-  if (value.isNegative() || value.getActiveBits() > 63)
-    return std::nullopt;
-  uint64_t result = value.getZExtValue();
-  if (result > limit)
-    return std::nullopt;
-  return result;
-}
-
-static APInt add(const APInt &a, const APInt &b) {
-  auto [x, y] = widen(a, b, 1);
-  return normalize(x + y);
-}
-
-static APInt sub(const APInt &a, const APInt &b) {
-  auto [x, y] = widen(a, b, 1);
-  return normalize(x - y);
-}
-
-static APInt mul(const APInt &a, const APInt &b) {
-  unsigned width = a.getBitWidth() + b.getBitWidth();
-  return normalize(a.sext(width) * b.sext(width));
-}
-
-static APInt fdiv(const APInt &a, const APInt &b) {
-  auto [x, y] = widen(a, b, 1);
-  return normalize(llvm::APIntOps::RoundingSDiv(x, y, APInt::Rounding::DOWN));
-}
-
-static int compare(const APInt &a, const APInt &b) {
-  auto [x, y] = widen(a, b);
-  return x.slt(y) ? -1 : (x == y ? 0 : 1);
-}
-
-static APInt absolute(const APInt &a) {
-  return normalize(a.sext(a.getBitWidth() + 1).abs());
-}
-
-static APInt gcd(const APInt &a, const APInt &b) {
-  auto [x, y] = widen(absolute(a), absolute(b), 1);
-  return normalize(llvm::APIntOps::GreatestCommonDivisor(x, y));
-}
-
-/// Raises the base to a non-negative exponent, or returns nullopt if the
-/// result could exceed maxFoldBits.
-static std::optional<APInt> power(const APInt &base, const APInt &exponent) {
-  std::optional<uint64_t> e = asSmall(exponent, maxFoldBits);
-  if (!e)
-    return std::nullopt;
-  if (*e == 0)
-    return APInt(2, 1);
-  uint64_t width = uint64_t(base.getBitWidth()) * *e + 2;
-  if (width > maxFoldBits)
-    return std::nullopt;
-  APInt result(width, 1);
-  APInt factor = base.sext(width);
-  for (uint64_t i = *e; i; i >>= 1) {
-    if (i & 1)
-      result *= factor;
-    factor *= factor;
-  }
-  return normalize(result);
-}
-
-static bool evaluate(Predicate predicate, int order) {
-  switch (predicate) {
-  case Predicate::eq:
-    return order == 0;
-  case Predicate::ne:
-    return order != 0;
-  case Predicate::lt:
-    return order < 0;
-  case Predicate::le:
-    return order <= 0;
-  case Predicate::gt:
-    return order > 0;
-  case Predicate::ge:
-    return order >= 0;
-  }
-  llvm_unreachable("unknown predicate");
-}
 
 //===----------------------------------------------------------------------===//
 // Attributes
@@ -191,18 +91,8 @@ void IntAttr::print(AsmPrinter &printer) const {
 
 RealAttr RealAttr::get(MLIRContext *context, const APInt &numerator,
                        const APInt &denominator) {
-  assert(!denominator.isZero() && "zero denominator");
-  APInt n = numerator, d = denominator;
-  if (d.isNegative()) {
-    n = sub(APInt(1, 0), n);
-    d = sub(APInt(1, 0), d);
-  }
-  APInt divisor = gcd(n, d);
-  auto [nw, dw] = widen(n, divisor);
-  n = normalize(nw.sdiv(dw));
-  auto [dw2, divisor2] = widen(d, divisor);
-  d = normalize(dw2.sdiv(divisor2));
-  return Base::get(context, n, d);
+  Rational value = rational(numerator, denominator);
+  return Base::get(context, value.numerator, value.denominator);
 }
 
 /// Parses a rational written as an integer, optionally followed by a slash and
@@ -357,20 +247,18 @@ static OpFoldResult foldBitsBinary(MLIRContext *context, Attribute lhs,
   return getBits(context, fn(*a, *b));
 }
 
-using Rational = std::pair<APInt, APInt>;
-
 static std::optional<Rational> realValue(Attribute attr) {
   if (auto value = dyn_cast_if_present<RealAttr>(attr))
-    return Rational(value.getNumerator(), value.getDenominator());
+    return Rational{value.getNumerator(), value.getDenominator()};
   return std::nullopt;
 }
 
 static Attribute getReal(MLIRContext *context, const Rational &value) {
-  return RealAttr::get(context, value.first, value.second);
+  return RealAttr::get(context, value.numerator, value.denominator);
 }
 
 static bool foldable(const Rational &value) {
-  return foldable(value.first) && foldable(value.second);
+  return bitWidth(value) <= maxFoldBits;
 }
 
 template <typename Fn>
@@ -383,11 +271,6 @@ static OpFoldResult foldRealBinary(MLIRContext *context, Attribute lhs,
   if (!result || !foldable(*result))
     return {};
   return getReal(context, *result);
-}
-
-/// Compares two rationals with positive denominators.
-static int compareRational(const Rational &a, const Rational &b) {
-  return compare(mul(a.first, b.second), mul(b.first, a.second));
 }
 
 //===----------------------------------------------------------------------===//
@@ -448,23 +331,15 @@ OpFoldResult IntNegOp::fold(FoldAdaptor adaptor) {
     return neg.getOperand();
   if (std::optional<APInt> a = intValue(adaptor.getOperand()))
     if (foldable(*a))
-      return getInt(getContext(), sub(APInt(1, 0), *a));
+      return getInt(getContext(), neg(*a));
   return {};
 }
 
 OpFoldResult IntDivOp::fold(FoldAdaptor adaptor) {
   if (isIntConstant(adaptor.getRhs(), 1))
     return getLhs();
-  return foldIntBinary(
-      getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const APInt &a, const APInt &b) -> std::optional<APInt> {
-        if (compare(b, APInt(1, 0)) <= 0)
-          return std::nullopt;
-        APInt q = fdiv(a, b);
-        if (compare(mul(q, b), a) != 0)
-          return std::nullopt;
-        return q;
-      });
+  return foldIntBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
+                       [](const APInt &a, const APInt &b) { return div(a, b); });
 }
 
 OpFoldResult IntFDivOp::fold(FoldAdaptor adaptor) {
@@ -472,21 +347,12 @@ OpFoldResult IntFDivOp::fold(FoldAdaptor adaptor) {
     return getLhs();
   return foldIntBinary(
       getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const APInt &a, const APInt &b) -> std::optional<APInt> {
-        if (compare(b, APInt(1, 0)) <= 0)
-          return std::nullopt;
-        return fdiv(a, b);
-      });
+      [](const APInt &a, const APInt &b) { return fdiv(a, b); });
 }
 
 OpFoldResult IntModOp::fold(FoldAdaptor adaptor) {
-  return foldIntBinary(
-      getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const APInt &a, const APInt &b) -> std::optional<APInt> {
-        if (compare(b, APInt(1, 0)) <= 0)
-          return std::nullopt;
-        return sub(a, mul(b, fdiv(a, b)));
-      });
+  return foldIntBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
+                       [](const APInt &a, const APInt &b) { return mod(a, b); });
 }
 
 OpFoldResult IntPowOp::fold(FoldAdaptor adaptor) {
@@ -494,7 +360,7 @@ OpFoldResult IntPowOp::fold(FoldAdaptor adaptor) {
     return getLhs();
   return foldIntBinary(
       getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const APInt &a, const APInt &b) { return power(a, b); });
+      [](const APInt &a, const APInt &b) { return pow(a, b, maxFoldBits); });
 }
 
 OpFoldResult IntShlOp::fold(FoldAdaptor adaptor) {
@@ -502,13 +368,7 @@ OpFoldResult IntShlOp::fold(FoldAdaptor adaptor) {
     return getLhs();
   return foldIntBinary(
       getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const APInt &a, const APInt &b) -> std::optional<APInt> {
-        std::optional<uint64_t> shift = asSmall(b, maxFoldBits);
-        if (!shift)
-          return std::nullopt;
-        unsigned width = a.getBitWidth() + *shift;
-        return normalize(a.sext(width).shl(*shift));
-      });
+      [](const APInt &a, const APInt &b) { return shl(a, b, maxFoldBits); });
 }
 
 OpFoldResult IntShrOp::fold(FoldAdaptor adaptor) {
@@ -516,13 +376,7 @@ OpFoldResult IntShrOp::fold(FoldAdaptor adaptor) {
     return getLhs();
   return foldIntBinary(
       getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const APInt &a, const APInt &b) -> std::optional<APInt> {
-        if (b.isNegative())
-          return std::nullopt;
-        unsigned limit = a.getBitWidth() - 1;
-        std::optional<uint64_t> shift = asSmall(b, limit);
-        return normalize(a.ashr(shift ? *shift : limit));
-      });
+      [](const APInt &a, const APInt &b) { return shr(a, b); });
 }
 
 OpFoldResult IntCmpOp::fold(FoldAdaptor adaptor) {
@@ -539,23 +393,22 @@ OpFoldResult IntExtractOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> value = intValue(adaptor.getValue());
   std::optional<APInt> lo = intValue(adaptor.getLo());
   std::optional<APInt> width = intValue(adaptor.getWidth());
-  if (!value || !lo || !width)
+  if (!value || !lo || !width || !foldable(*value))
     return {};
-  std::optional<uint64_t> l = asSmall(*lo, maxFoldBits);
-  std::optional<uint64_t> w = asSmall(*width, maxFoldBits);
-  if (!l || !w || !foldable(*value))
+  std::optional<APInt> bits = intExtract(*value, *lo, *width, maxFoldBits);
+  if (!bits)
     return {};
-  if (*w == 0)
-    return getBits(getContext(), APInt::getZeroWidth());
-  unsigned total = std::max<uint64_t>(value->getBitWidth(), *l + *w);
-  return getBits(getContext(), value->sext(total).extractBits(*w, *l));
+  return getBits(getContext(), *bits);
 }
 
 OpFoldResult IntFloorLog2Op::fold(FoldAdaptor adaptor) {
   std::optional<APInt> a = intValue(adaptor.getOperand());
-  if (!a || !foldable(*a) || compare(*a, APInt(1, 0)) <= 0)
+  if (!a || !foldable(*a))
     return {};
-  return getInt(getContext(), APInt(32, a->logBase2()));
+  std::optional<APInt> result = floorLog2(*a);
+  if (!result)
+    return {};
+  return getInt(getContext(), *result);
 }
 
 ParseResult IntAssumeOp::parse(OpAsmParser &parser, OperationState &result) {
@@ -837,16 +690,12 @@ OpFoldResult BitsExtractOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> width = intValue(adaptor.getWidth());
   if (!input || !lo || !width || !foldable(*input))
     return {};
-  unsigned inputWidth = input->getBitWidth();
-  std::optional<uint64_t> l = asSmall(*lo, inputWidth);
-  std::optional<uint64_t> w = asSmall(*width, inputWidth);
-  if (!l || !w || *l + *w > inputWidth)
+  std::optional<APInt> result = extract(*input, *lo, *width);
+  if (!result)
     return {};
-  if (*w == inputWidth)
+  if (result->getBitWidth() == input->getBitWidth())
     return getInput();
-  if (*w == 0)
-    return getBits(getContext(), APInt::getZeroWidth());
-  return getBits(getContext(), input->extractBits(*w, *l));
+  return getBits(getContext(), *result);
 }
 
 OpFoldResult BitsInsertOp::fold(FoldAdaptor adaptor) {
@@ -855,26 +704,27 @@ OpFoldResult BitsInsertOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> value = bitsValue(adaptor.getValue());
   if (!input || !lo || !value || !foldable(*input))
     return {};
-  std::optional<uint64_t> l = asSmall(*lo, input->getBitWidth());
-  if (!l || *l + value->getBitWidth() > input->getBitWidth())
+  std::optional<APInt> result = insert(*input, *lo, *value);
+  if (!result)
     return {};
-  APInt result = *input;
-  result.insertBits(*value, *l);
-  return getBits(getContext(), result);
+  return getBits(getContext(), *result);
 }
 
 OpFoldResult BitsToUIntOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> a = bitsValue(adaptor.getOperand());
   if (!a || !foldable(*a))
     return {};
-  return getInt(getContext(), a->zext(a->getBitWidth() + 1));
+  return getInt(getContext(), toUInt(*a));
 }
 
 OpFoldResult BitsToSIntOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> a = bitsValue(adaptor.getOperand());
-  if (!a || a->getBitWidth() == 0 || !foldable(*a))
+  if (!a || !foldable(*a))
     return {};
-  return getInt(getContext(), *a);
+  std::optional<APInt> result = toSInt(*a);
+  if (!result)
+    return {};
+  return getInt(getContext(), *result);
 }
 
 OpFoldResult BitsAssumeWidthOp::fold(FoldAdaptor adaptor) {
@@ -910,30 +760,23 @@ void RealConstantOp::print(OpAsmPrinter &printer) {
 OpFoldResult RealConstantOp::fold(FoldAdaptor) { return getValueAttr(); }
 
 OpFoldResult RealAddOp::fold(FoldAdaptor adaptor) {
-  return foldRealBinary(
-      getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const Rational &a, const Rational &b) {
-        return std::optional<Rational>(
-            {add(mul(a.first, b.second), mul(b.first, a.second)),
-             mul(a.second, b.second)});
-      });
+  return foldRealBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
+                        [](const Rational &a, const Rational &b) {
+                          return std::optional<Rational>(add(a, b));
+                        });
 }
 
 OpFoldResult RealSubOp::fold(FoldAdaptor adaptor) {
-  return foldRealBinary(
-      getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const Rational &a, const Rational &b) {
-        return std::optional<Rational>(
-            {sub(mul(a.first, b.second), mul(b.first, a.second)),
-             mul(a.second, b.second)});
-      });
+  return foldRealBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
+                        [](const Rational &a, const Rational &b) {
+                          return std::optional<Rational>(sub(a, b));
+                        });
 }
 
 OpFoldResult RealMulOp::fold(FoldAdaptor adaptor) {
   return foldRealBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
                         [](const Rational &a, const Rational &b) {
-                          return std::optional<Rational>(
-                              {mul(a.first, b.first), mul(a.second, b.second)});
+                          return std::optional<Rational>(mul(a, b));
                         });
 }
 
@@ -942,36 +785,25 @@ OpFoldResult RealNegOp::fold(FoldAdaptor adaptor) {
     return inner.getOperand();
   if (std::optional<Rational> a = realValue(adaptor.getOperand()))
     if (foldable(*a))
-      return getReal(getContext(), {sub(APInt(1, 0), a->first), a->second});
+      return getReal(getContext(), neg(*a));
   return {};
 }
 
 OpFoldResult RealDivOp::fold(FoldAdaptor adaptor) {
   return foldRealBinary(
       getContext(), adaptor.getLhs(), adaptor.getRhs(),
-      [](const Rational &a, const Rational &b) -> std::optional<Rational> {
-        if (b.first.isZero())
-          return std::nullopt;
-        return Rational(mul(a.first, b.second), mul(a.second, b.first));
-      });
+      [](const Rational &a, const Rational &b) { return div(a, b); });
 }
 
 OpFoldResult RealPowOp::fold(FoldAdaptor adaptor) {
   std::optional<Rational> base = realValue(adaptor.getLhs());
   std::optional<APInt> exponent = intValue(adaptor.getRhs());
-  if (!base || !exponent)
+  if (!base || !exponent || !foldable(*base))
     return {};
-  bool negative = exponent->isNegative();
-  if (negative && base->first.isZero())
+  std::optional<Rational> result = pow(*base, *exponent, maxFoldBits);
+  if (!result)
     return {};
-  APInt magnitude = absolute(*exponent);
-  std::optional<APInt> n = power(base->first, magnitude);
-  std::optional<APInt> d = power(base->second, magnitude);
-  if (!n || !d)
-    return {};
-  if (negative)
-    std::swap(n, d);
-  return getReal(getContext(), {*n, *d});
+  return getReal(getContext(), *result);
 }
 
 OpFoldResult RealCmpOp::fold(FoldAdaptor adaptor) {
@@ -982,13 +814,13 @@ OpFoldResult RealCmpOp::fold(FoldAdaptor adaptor) {
   if (!a || !b || !foldable(*a) || !foldable(*b))
     return {};
   return getBool(getContext(),
-                 evaluate(getPredicate(), compareRational(*a, *b)));
+                 evaluate(getPredicate(), compare(*a, *b)));
 }
 
 OpFoldResult RealFromIntOp::fold(FoldAdaptor adaptor) {
   if (std::optional<APInt> a = intValue(adaptor.getOperand()))
     if (foldable(*a))
-      return getReal(getContext(), {*a, APInt(2, 1)});
+      return getReal(getContext(), {*a, integer(1)});
   return {};
 }
 
@@ -998,8 +830,7 @@ static OpFoldResult foldRound(MLIRContext *context, Attribute operand,
   std::optional<Rational> a = realValue(operand);
   if (!a || !foldable(*a))
     return {};
-  auto [n, d] = widen(a->first, a->second, 1);
-  return getInt(context, llvm::APIntOps::RoundingSDiv(n, d, rounding));
+  return getInt(context, round(*a, rounding));
 }
 
 OpFoldResult RealFloorOp::fold(FoldAdaptor adaptor) {

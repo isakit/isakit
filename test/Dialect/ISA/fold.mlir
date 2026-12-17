@@ -63,8 +63,8 @@ func.func @exceptions() -> (i1, i1, !hw.struct<>) {
 // CHECK: isa.assert %{{.*}}, "sometimes"
 func.func @asserts(%c: i1) {
   %t = arith.constant true
-  isa.assert %t, "always"
-  isa.assert %c, "sometimes"
+  isa.assert %t, "always" DAF
+  isa.assert %c, "sometimes" DAF
   return
 }
 
@@ -73,9 +73,9 @@ func.func @asserts(%c: i1) {
 // CHECK-COUNT-2: isa.arbitrary
 // CHECK-NOT: isa.arbitrary
 func.func @arbitrary() -> (!ap.int, !ap.int) {
-  %unused = isa.arbitrary : !ap.int
-  %a = isa.arbitrary : !ap.int
-  %b = isa.arbitrary : !ap.int
+  %unused = isa.arbitrary ranges [0] : !ap.int
+  %a = isa.arbitrary ranges [0] : !ap.int
+  %b = isa.arbitrary ranges [0] : !ap.int
   return %a, %b : !ap.int, !ap.int
 }
 
@@ -84,9 +84,21 @@ func.func @arbitrary() -> (!ap.int, !ap.int) {
 // CHECK-COUNT-2: isa.assert
 // CHECK-COUNT-2: isa.print
 func.func @effects(%c: i1, %x: !ap.int) {
-  isa.assert %c, "same"
-  isa.assert %c, "same"
+  isa.assert %c, "same" DAF
+  isa.assert %c, "same" DAF
   isa.print (%x : !ap.int)
   isa.print (%x : !ap.int)
   return
+}
+
+// The shape of an unspecified value gives its width and length.
+// CHECK-LABEL: func.func @arbitrary_shape
+// CHECK-SAME: (%[[W:.*]]: !ap.int, %[[N:.*]]: !ap.int)
+// CHECK: return %[[W]], %[[N]]
+func.func @arbitrary_shape(%w: !ap.int, %n: !ap.int) -> (!ap.int, !ap.int) {
+  %b = isa.arbitrary(%w) : !ap.bits
+  %a = isa.arbitrary(%n) ranges [0] : !isa.array<!ap.int>
+  %bw = ap.bits.width %b
+  %al = isa.array.length %a : !isa.array<!ap.int>
+  return %bw, %al : !ap.int, !ap.int
 }

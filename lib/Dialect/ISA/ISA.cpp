@@ -135,6 +135,70 @@ LogicalResult AssertOp::canonicalize(AssertOp op, PatternRewriter &rewriter) {
   return success();
 }
 
+/// Counts the shape operands of a type and the integers in it, or returns
+/// false when a range count is missing, negative, or larger than `limit`.
+static bool countShape(Type type, ArrayRef<int64_t> ranges, uint64_t limit,
+                       uint64_t &operands, size_t &integers) {
+  if (llvm::isa<isakit::ap::IntType>(type)) {
+    if (integers >= ranges.size() || ranges[integers] < 0 ||
+        uint64_t(ranges[integers]) > limit)
+      return false;
+    operands += 2 * ranges[integers++];
+    return true;
+  }
+  if (llvm::isa<isakit::ap::BitsType>(type)) {
+    ++operands;
+    return true;
+  }
+  if (auto array = dyn_cast<ArrayType>(type)) {
+    ++operands;
+    return countShape(array.getElementType(), ranges, limit, operands,
+                      integers);
+  }
+  if (auto structType = dyn_cast<circt::hw::StructType>(type))
+    return llvm::all_of(structType.getElements(), [&](const auto &field) {
+      return countShape(field.type, ranges, limit, operands, integers);
+    });
+  return true;
+}
+
+LogicalResult ArbitraryOp::verify() {
+  ArrayRef<int64_t> ranges;
+  if (getRanges())
+    ranges = *getRanges();
+  uint64_t operands = 0;
+  size_t integers = 0;
+  if (!countShape(getType(), ranges, getShape().size(), operands, integers) ||
+      integers != ranges.size())
+    return emitOpError("expects a range count for each integer in the type, "
+                       "at most the number of shape operands");
+  if (operands != getShape().size())
+    return emitOpError("expects ")
+           << operands << " shape operands, found " << getShape().size();
+  return success();
+}
+
+namespace {
+/// Rewrites the width of an unspecified bitvector into its shape operand.
+struct WidthOfArbitrary : public OpRewritePattern<isakit::ap::BitsWidthOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(isakit::ap::BitsWidthOp op,
+                                PatternRewriter &rewriter) const override {
+    auto arbitrary = op.getOperand().getDefiningOp<ArbitraryOp>();
+    if (!arbitrary)
+      return failure();
+    rewriter.replaceOp(op, arbitrary.getShape().front());
+    return success();
+  }
+};
+} // namespace
+
+void ISADialect::getCanonicalizationPatterns(
+    RewritePatternSet &patterns) const {
+  patterns.add<WidthOfArbitrary>(getContext());
+}
+
 //===----------------------------------------------------------------------===//
 // Strings
 //===----------------------------------------------------------------------===//
@@ -241,6 +305,8 @@ OpFoldResult ArrayLengthOp::fold(FoldAdaptor) {
   }
   if (auto assume = getArray().getDefiningOp<ArrayAssumeLengthOp>())
     return assume.getLength();
+  if (auto arbitrary = getArray().getDefiningOp<ArbitraryOp>())
+    return arbitrary.getShape().front();
   return {};
 }
 

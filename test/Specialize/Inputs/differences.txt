@@ -1,0 +1,6 @@
+# Herdtools7 test files on which isakit-run and aslref are known to disagree,
+# one per line as the path relative to asllib/tests, the revision, and the
+# reason.
+regressions.t/implementation-integer-overflow.asl dev aslref reports an implementation limit without an error code
+regressions.t/implementation-integer-overflow.asl eac1 aslref reports an implementation limit without an error code
+regressions.t/implementation-integer-overflow.asl eac2 aslref reports an implementation limit without an error code

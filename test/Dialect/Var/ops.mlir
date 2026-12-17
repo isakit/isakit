@@ -48,5 +48,5 @@ var.global let @mode : !ap.int {
   %0 = ap.int.constant 1
   var.yield %0 : !ap.int
 ^b:
-  isa.unreachable "unsupported"
+  isa.unreachable "unsupported" UNR
 }

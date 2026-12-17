@@ -44,8 +44,9 @@ begin
 end;
 
 // CHECK-LABEL: func.func @Arbitrary
-// CHECK: %[[A:.*]] = isa.arbitrary : !ap.bits
-// CHECK: ap.bits.assume_width %[[A]]
+// CHECK: %[[W:.*]] = ap.int.constant 16
+// CHECK: isa.assert %{{.*}}, "ARBITRARY of an empty type" AET
+// CHECK: isa.arbitrary(%[[W]]) : !ap.bits
 func Arbitrary() => bits(Width)
 begin
   return ARBITRARY: bits(Width);
