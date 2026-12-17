@@ -30,6 +30,13 @@ APInt normalize(const APInt &value);
 /// Returns the integer with the given value.
 APInt integer(int64_t value);
 
+/// The position of the most significant set bit, or -1 for zero.
+APInt highestSetBit(const APInt &bits);
+/// The position of the least significant set bit, or the width for zero.
+APInt lowestSetBit(const APInt &bits);
+/// The number of set bits.
+APInt countOnes(const APInt &bits);
+
 /// Returns the value as an unsigned 64-bit integer if it is not negative and
 /// at most the limit.
 std::optional<uint64_t> asSmall(const APInt &value, uint64_t limit);

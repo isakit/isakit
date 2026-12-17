@@ -142,12 +142,14 @@ private:
   Value fill(Value length, Value value);
   std::optional<Value> call(const asl::Call &call, const asl::Expr *e);
   Value primitive(StringRef name, ArrayRef<Value> args);
+  std::optional<Value> lowMask(const asl::Call &call, ArrayRef<Value> params);
   std::optional<Value> builtin(StringRef name, ArrayRef<Value> params,
                                ArrayRef<Value> args);
   std::pair<Value, Value> slice(const asl::Slice &s);
   Value index(const asl::Expr *e);
   Value sliceValue(Value base, ArrayRef<asl::Slice> slices);
   void checkSlice(Value bits, Value lo, Value width);
+  Value sliceInside(Value bits, Value lo, Value width);
   Value extractBits(Value bits, Value lo, Value width);
   Value insertBits(Value bits, Value lo, Value value);
   Value arrayGet(Value array, Value index);
@@ -1491,6 +1493,9 @@ std::optional<Value> BodyImporter::call(const asl::Call &call,
   SmallVector<Value> operands;
   for (const asl::Expr *param : call.params)
     operands.push_back(expr(param));
+  if (declIt->second->builtin)
+    if (std::optional<Value> result = lowMask(call, operands))
+      return e ? refine(*result, e->type) : *result;
   SmallVector<Value> args;
   for (const asl::Expr *arg : call.args)
     args.push_back(expr(arg));
@@ -1522,6 +1527,34 @@ std::optional<Value> BodyImporter::call(const asl::Call &call,
   if (results.empty())
     return std::nullopt;
   return e ? refine(results[0], e->type) : results[0];
+}
+
+/// Imports `ZeroExtend{N}(Ones{k})` as the mask of the `k` low bits of `N`,
+/// with the checks of both definitions, so that no bitvector has the width
+/// `k`. Returns nullopt for other calls.
+std::optional<Value> BodyImporter::lowMask(const asl::Call &call,
+                                           ArrayRef<Value> params) {
+  if (call.name.split('-').first != "ZeroExtend" || params.size() != 2 ||
+      call.args.size() != 1)
+    return std::nullopt;
+  auto *inner = dyn_cast<asl::CallExpr>(call.args[0]);
+  if (!inner || inner->call.name.split('-').first != "Ones" ||
+      inner->call.params.size() != 1 || !inner->call.args.empty())
+    return std::nullopt;
+  auto decl = m.funcDecls.find(inner->call.name);
+  if (decl == m.funcDecls.end() || !decl->second->builtin)
+    return std::nullopt;
+  Value k = expr(inner->call.params[0]);
+  check(icmp(Predicate::ge, k, intConst(0)), ISA::ErrorCode::BI,
+        "slice out of range");
+  Value n = params[0];
+  check(icmp(Predicate::ge, n, params[1]), ISA::ErrorCode::DAF,
+        "assertion failed");
+  Value one =
+      ap::BitsConstantOp::create(b, loc, ap::BitsAttr::get(ctx, APInt(1, 1)));
+  Value ones = ap::BitsReplicateOp::create(b, loc, one, n);
+  return ap::BitsNotOp::create(b, loc, ap::BitsShlOp::create(b, loc, ones, k))
+      .getResult();
 }
 
 /// Imports a call to a function of the standard library that has an
@@ -1581,6 +1614,64 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
     check(icmp(Predicate::gt, m, intConst(0)), ISA::ErrorCode::BI,
           "slice out of range");
     return ap::BitsSExtOp::create(b, loc, x, n).getResult();
+  }
+  if ((base == "HighestSetBit" || base == "HighestSetBitNZ" ||
+       base == "LowestSetBit" || base == "LowestSetBitNZ" ||
+       base == "BitCount") &&
+      params.size() == 1 && args.size() == 1 && isBits(args[0])) {
+    Value x = args[0];
+    if (base.ends_with("NZ"))
+      check(
+          icmp(Predicate::ne, ap::BitsToUIntOp::create(b, loc, x), intConst(0)),
+          ISA::ErrorCode::DAF, "assertion failed");
+    if (base.starts_with("Highest"))
+      return ap::BitsHighestSetBitOp::create(b, loc, x).getResult();
+    if (base.starts_with("Lowest"))
+      return ap::BitsLowestSetBitOp::create(b, loc, x).getResult();
+    return ap::BitsCountOnesOp::create(b, loc, x).getResult();
+  }
+  // The alignments of bitvectors to powers of two keep or clear the bits
+  // below a mask of ones shifted by the exponent.
+  if ((base == "AlignDown" || base == "AlignUp" || base == "AlignDownP2" ||
+       base == "AlignUpP2" || base == "IsAlignedP2") &&
+      params.size() == 1 && args.size() == 2 && isBits(args[0]) &&
+      isInt(args[1])) {
+    Value n = params[0], x = args[0], y = args[1];
+    Value one =
+        ap::BitsConstantOp::create(b, loc, ap::BitsAttr::get(ctx, APInt(1, 1)));
+    Value ones = ap::BitsReplicateOp::create(b, loc, one, n);
+    Value mask = ap::BitsShlOp::create(b, loc, ones, y);
+    Value low = ap::BitsNotOp::create(b, loc, mask);
+    auto isZero = [&](Value v) {
+      return icmp(Predicate::eq, ap::BitsToUIntOp::create(b, loc, v),
+                  intConst(0));
+    };
+    Value high = ap::IntSubOp::create(b, loc, n, y);
+    if (base == "AlignDown") {
+      checkSlice(x, y, high);
+      return ap::BitsAndOp::create(b, loc, x, mask).getResult();
+    }
+    Value up = ap::BitsAndOp::create(
+        b, loc, ap::BitsAddOp::create(b, loc, x, low), mask);
+    if (base == "AlignUp") {
+      checkSlice(x, intConst(0), y);
+      Value aligned = isZero(ap::BitsAndOp::create(b, loc, x, low));
+      check(ori(aligned, sliceInside(x, y, high)), ISA::ErrorCode::BI,
+            "slice out of range");
+      return up;
+    }
+    Value nZero = icmp(Predicate::eq, n, intConst(0));
+    if (base == "IsAlignedP2") {
+      check(ori(ori(nZero, icmp(Predicate::eq, y, intConst(0))),
+                sliceInside(x, intConst(0), y)),
+            ISA::ErrorCode::BI, "slice out of range");
+      return isZero(ap::BitsAndOp::create(b, loc, x, low));
+    }
+    check(ori(ori(nZero, icmp(Predicate::eq, n, y)), sliceInside(x, y, high)),
+          ISA::ErrorCode::BI, "slice out of range");
+    if (base == "AlignDownP2")
+      return ap::BitsAndOp::create(b, loc, x, mask).getResult();
+    return up;
   }
   return std::nullopt;
 }
@@ -1647,19 +1738,23 @@ Value BodyImporter::index(const asl::Expr *e) {
   return value;
 }
 
-/// Checks that the slice of the given start and width lies in a bitvector. As
-/// in the reference interpreter, an empty slice must still start inside the
-/// bitvector.
+/// Checks that the slice of the given start and width lies in a bitvector.
 void BodyImporter::checkSlice(Value bits, Value lo, Value width) {
+  check(sliceInside(bits, lo, width), ISA::ErrorCode::BI, "slice out of range");
+}
+
+/// Returns whether the slice of the given start and width lies in a
+/// bitvector. As in the reference interpreter, an empty slice must still
+/// start inside the bitvector.
+Value BodyImporter::sliceInside(Value bits, Value lo, Value width) {
   Value zero = intConst(0);
   Value size = ap::BitsWidthOp::create(b, loc, bits);
   Value inside = andi(
       icmp(Predicate::le, add(lo, width), size),
       ori(icmp(Predicate::gt, width, zero), icmp(Predicate::lt, lo, size)));
-  check(andi(andi(icmp(Predicate::ge, lo, zero),
-                  icmp(Predicate::ge, width, zero)),
-             inside),
-        ISA::ErrorCode::BI, "slice out of range");
+  return andi(
+      andi(icmp(Predicate::ge, lo, zero), icmp(Predicate::ge, width, zero)),
+      inside);
 }
 
 Value BodyImporter::extractBits(Value bits, Value lo, Value width) {

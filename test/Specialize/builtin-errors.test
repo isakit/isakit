@@ -1,0 +1,23 @@
+; The built-in operations raise the dynamic errors of their ASL definitions:
+; the variants for nonzero bitvectors fail an assertion on zero, and an
+; alignment to the full width slices outside the bitvector.
+; RUN: not %aslref %S/Inputs/builtin-errors/nz.asl 2>&1 | FileCheck %s --check-prefix=DAF
+; RUN: %aslref --no-exec --serialize-bin %t.nz.msgpack %S/Inputs/builtin-errors/nz.asl
+; RUN: isakit-import %t.nz.msgpack -o %t.nz.mlir
+; RUN: not isakit-run %t.nz.mlir 2>&1 | FileCheck %s --check-prefix=DAF
+; RUN: not %aslref %S/Inputs/builtin-errors/lownz.asl 2>&1 | FileCheck %s --check-prefix=DAF
+; RUN: %aslref --no-exec --serialize-bin %t.lownz.msgpack %S/Inputs/builtin-errors/lownz.asl
+; RUN: isakit-import %t.lownz.msgpack -o %t.lownz.mlir
+; RUN: not isakit-run %t.lownz.mlir 2>&1 | FileCheck %s --check-prefix=DAF
+; RUN: not %aslref %S/Inputs/builtin-errors/aligndown.asl 2>&1 | FileCheck %s --check-prefix=BI
+; RUN: %aslref --no-exec --serialize-bin %t.aligndown.msgpack %S/Inputs/builtin-errors/aligndown.asl
+; RUN: isakit-import %t.aligndown.msgpack -o %t.aligndown.mlir
+; RUN: not isakit-run %t.aligndown.mlir 2>&1 | FileCheck %s --check-prefix=BI
+; RUN: not %aslref %S/Inputs/builtin-errors/alignup.asl 2>&1 | FileCheck %s --check-prefix=BI
+; RUN: %aslref --no-exec --serialize-bin %t.alignup.msgpack %S/Inputs/builtin-errors/alignup.asl
+; RUN: isakit-import %t.alignup.msgpack -o %t.alignup.mlir
+; RUN: not isakit-run %t.alignup.mlir 2>&1 | FileCheck %s --check-prefix=BI
+; REQUIRES: aslref
+
+; DAF: ASL Dynamic error (DE_DAF)
+; BI: ASL Dynamic error (DE_BI)

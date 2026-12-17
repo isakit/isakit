@@ -1286,7 +1286,16 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
         it->second = {maxOf(it->second.lo, v.dyn->range->lo),
                       minOf(it->second.hi, v.dyn->range->hi)};
     }
+  // A split on the source bits is taken only when the integer has at least
+  // half as many values as there are assignments of the bits, since every
+  // assignment of the bits is a copy.
   bool fromSources = closed && sourceBits <= 7;
+  if (fromSources) {
+    APInt count = num::add(num::sub(range.hi, range.lo), num::integer(1));
+    if (num::compare(num::mul(count, num::integer(2)),
+                     num::integer(int64_t(1) << sourceBits)) < 0)
+      fromSources = false;
+  }
   SmallVector<std::pair<Value, unsigned>> keys;
   if (fromSources) {
     for (Value v : sources)
@@ -1404,7 +1413,8 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
     }
     Path q = p;
     q.insert = arm;
-    // An assignment that contradicts a condition the path assumes never runs.
+    // An assignment that contradicts a condition the path assumes, or puts
+    // an integer outside the range the path knows for it, never runs.
     DenseMap<Value, std::optional<RuntimeValue>> memo;
     bool contradicts = llvm::any_of(q.facts, [&](auto &fact) {
       std::optional<RuntimeValue> r =
@@ -1412,6 +1422,25 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
       return r && r->getKind() == RuntimeValue::Kind::Bool &&
              r->getBool() != fact.second;
     });
+    for (auto &[residual, interval] : known) {
+      if (contradicts)
+        break;
+      std::optional<RuntimeValue> r =
+          evaluateResidual(residual, assignments[a], memo);
+      if (!r)
+        continue;
+      // An integer residual is two's complement at its own width.
+      APInt value;
+      if (r->getKind() == RuntimeValue::Kind::Bool)
+        value = num::integer(r->getBool() ? -1 : 0);
+      else if (r->getKind() == RuntimeValue::Kind::Bits &&
+               r->getBits().getBitWidth() > 0)
+        value = num::normalize(r->getBits());
+      else
+        continue;
+      contradicts = num::compare(value, interval.lo) < 0 ||
+                    num::compare(value, interval.hi) > 0;
+    }
     if (contradicts) {
       OpBuilder b = OpBuilder::atBlockEnd(arm);
       ISA::UnreachableOp::create(b, loc, "infeasible path",
@@ -3686,6 +3715,83 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     }
     Value wide = comb::createZExt(bld, loc, x, width + 1);
     return result(intValue(wide, {num::toUInt(lo), num::toUInt(hi)}));
+  }
+  if (isa<ap::BitsHighestSetBitOp, ap::BitsLowestSetBitOp, ap::BitsCountOnesOp>(
+          op)) {
+    std::optional<SmallVector<Segment>> segments =
+        segmentsOf(p, operands[0], loc);
+    if (!segments)
+      return false;
+    // The bits from the least significant, each static or an i1 of the
+    // residual code. The bits of a run come from one slice of it, which other
+    // uses of the run share, so that a split on the result is a split on
+    // that slice.
+    SmallVector<std::pair<std::optional<bool>, Value>> bits;
+    for (const Segment &s : *segments) {
+      Value run = s.constant ? Value()
+                             : this->slice(p, s.residual, s.low, s.width, loc);
+      for (unsigned i = 0; i < s.width; ++i) {
+        if (s.constant) {
+          bits.push_back({(*s.constant)[i], Value()});
+          continue;
+        }
+        OpBuilder b = at(p);
+        Value bit =
+            s.width == 1
+                ? run
+                : comb::ExtractOp::create(b, loc, b.getIntegerType(1), run, i)
+                      .getResult();
+        bits.push_back({std::nullopt, bit});
+      }
+    }
+    int64_t n = bits.size();
+    OpBuilder bld = at(p);
+    if (isa<ap::BitsCountOnesOp>(op)) {
+      // The count is the number of static ones plus the dynamic bits.
+      Interval range{num::integer(0), num::integer(n)};
+      unsigned width = widthOf(range);
+      int64_t ones = 0, dynamic = 0;
+      SmallVector<Value> terms;
+      for (auto &[constant, bit] : bits) {
+        if (constant) {
+          ones += *constant;
+          continue;
+        }
+        ++dynamic;
+        terms.push_back(comb::createZExt(bld, loc, bit, width));
+      }
+      terms.push_back(constant(p, APInt(width, ones), loc));
+      Value sum = comb::AddOp::create(bld, loc, ValueRange(terms), false);
+      return result(
+          intValue(sum, {num::integer(ones), num::integer(ones + dynamic)}));
+    }
+    // The position is a chain of selections over the dynamic bits, starting
+    // from the nearest static one, which decides every bit past it.
+    bool highest = isa<ap::BitsHighestSetBitOp>(op);
+    int64_t none = highest ? -1 : n;
+    unsigned width = widthOf({num::integer(-1), num::integer(n)});
+    int64_t start = none;
+    for (int64_t k = 0; k < n; ++k) {
+      int64_t i = highest ? k : n - 1 - k;
+      if (bits[i].first && *bits[i].first)
+        start = i;
+    }
+    int64_t bound = start;
+    Value acc = constant(p, APInt(width, start, /*isSigned=*/true), loc);
+    for (int64_t k = 0; k < n; ++k) {
+      int64_t i = highest ? k : n - 1 - k;
+      if ((highest && i <= start) || (!highest && start != none && i >= start))
+        continue;
+      if (bits[i].first)
+        continue;
+      bound = i;
+      Value position = constant(p, APInt(width, i, /*isSigned=*/true), loc);
+      acc = arith::SelectOp::create(bld, loc, bits[i].second, position, acc);
+    }
+    Interval range = highest
+                         ? Interval{num::integer(start), num::integer(bound)}
+                         : Interval{num::integer(bound), num::integer(start)};
+    return result(intValue(acc, range));
   }
   if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(op))
     return result(operands[0]);

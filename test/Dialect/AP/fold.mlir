@@ -619,3 +619,25 @@ func.func @builtins(%x: !ap.bits) -> (!ap.bits, !ap.bits, !ap.bits, !ap.bits, !a
   %same = ap.bits.shl %x, %zero
   return %shl, %ashr, %rot, %sext, %rep, %min, %same : !ap.bits, !ap.bits, !ap.bits, !ap.bits, !ap.bits, !ap.int, !ap.bits
 }
+
+// The positions of set bits and the count of set bits fold for constants,
+// including the results for zero.
+// CHECK-LABEL: func.func @bitscan
+// CHECK-DAG: %[[THREE:.*]] = ap.int.constant 3
+// CHECK-DAG: %[[ONE:.*]] = ap.int.constant 1
+// CHECK-DAG: %[[TWO:.*]] = ap.int.constant 2
+// CHECK-DAG: %[[MINUS:.*]] = ap.int.constant -1
+// CHECK-DAG: %[[FOUR:.*]] = ap.int.constant 4
+// CHECK-DAG: %[[ZERO:.*]] = ap.int.constant 0
+// CHECK: return %[[THREE]], %[[ONE]], %[[TWO]], %[[MINUS]], %[[FOUR]], %[[ZERO]]
+func.func @bitscan() -> (!ap.int, !ap.int, !ap.int, !ap.int, !ap.int, !ap.int) {
+  %b = ap.bits.constant 10 : i4
+  %z = ap.bits.constant 0 : i4
+  %h = ap.bits.highest_set_bit %b
+  %l = ap.bits.lowest_set_bit %b
+  %c = ap.bits.count_ones %b
+  %hz = ap.bits.highest_set_bit %z
+  %lz = ap.bits.lowest_set_bit %z
+  %cz = ap.bits.count_ones %z
+  return %h, %l, %c, %hz, %lz, %cz : !ap.int, !ap.int, !ap.int, !ap.int, !ap.int, !ap.int
+}

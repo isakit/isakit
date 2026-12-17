@@ -1,6 +1,6 @@
 ; The Lean model of the A64 integer configuration elaborates, agrees with the
-; static IR on random inputs, and supports a proof about ADD (immediate) with
-; simp and bv_decide.
+; static IR on random inputs, and supports proofs about ADD (immediate) and
+; CLZ with simp and bv_decide.
 ; REQUIRES: aslref, arm-asl, lean
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
@@ -9,7 +9,7 @@
 ; RUN:   -o %t.static.mlir
 ; RUN: isakit-lean %t.static.mlir --namespace A64 --tests 40 -o %t.lean
 ; RUN: FileCheck %s < %t.lean
-; RUN: cat %t.lean %S/Inputs/add_imm.lean > %t.full.lean
+; RUN: cat %t.lean %S/Inputs/add_imm.lean %S/Inputs/clz.lean > %t.full.lean
 ; RUN: cd %isakit_lean && %lean %t.full.lean
 
 ; CHECK-LABEL: inductive BranchType where

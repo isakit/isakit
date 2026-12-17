@@ -793,6 +793,15 @@ bool Machine::Impl::execute(Operation &op) {
       .Case([&](ap::BitsToUIntOp o) {
         return integer(o, num::toUInt(Bv(o.getOperand())));
       })
+      .Case([&](ap::BitsHighestSetBitOp o) {
+        return integer(o, num::highestSetBit(Bv(o.getOperand())));
+      })
+      .Case([&](ap::BitsLowestSetBitOp o) {
+        return integer(o, num::lowestSetBit(Bv(o.getOperand())));
+      })
+      .Case([&](ap::BitsCountOnesOp o) {
+        return integer(o, num::countOnes(Bv(o.getOperand())));
+      })
       .Case([&](ap::BitsToSIntOp o) {
         return maybeInt(o, num::toSInt(Bv(o.getOperand())));
       })

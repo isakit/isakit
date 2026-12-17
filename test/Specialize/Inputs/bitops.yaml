@@ -1,0 +1,10 @@
+roots:
+  - name: scan
+    function: instr_scan
+    encoding: '0000 0000 0000 0000 xxxx xxxx xxxx xxxx'
+  - name: partial
+    function: instr_partial
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: align
+    function: instr_align
+    encoding: '0000 0000 0000 xxxx xxxx xxxx xxxx xxxx'

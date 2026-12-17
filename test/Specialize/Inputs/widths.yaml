@@ -2,6 +2,9 @@ roots:
   - name: ones
     function: instr_ones
     encoding: '0000 0000 0000 0000 0000 0000 0000 0xxx'
+  - name: mask
+    function: instr_mask
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0xxx'
   - name: lsl
     function: instr_lsl
     encoding: '0000 0000 0000 0000 0000 0000 00xx xxxx'

@@ -13,6 +13,12 @@
 // CHECK-NOT: comb.icmp
 // CHECK: return
 
+// A zero extension of ones is a mask that needs no split.
+// CHECK-LABEL: func.func @mask(
+// CHECK-NOT: comb.icmp
+// CHECK: comb.shl
+// CHECK: return
+
 // Shifts by a free amount are split the same way.
 // CHECK-LABEL: func.func @lsl(
 // CHECK-LABEL: func.func @ror(
@@ -22,6 +28,13 @@
 var R : array[[4]] of bits(64);
 
 func instr_ones(instruction: bits(32))
+begin
+  let s = UInt(instruction[2:0]);
+  let v : bits(s+1) = Ones{s+1};
+  R[[0]] = ZeroExtend{64}(v);
+end;
+
+func instr_mask(instruction: bits(32))
 begin
   let s = UInt(instruction[2:0]);
   R[[0]] = ZeroExtend{64}(Ones{s+1});

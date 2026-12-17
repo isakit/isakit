@@ -16,6 +16,16 @@ APInt num::normalize(const APInt &value) {
 
 APInt num::integer(int64_t value) { return normalize(APInt(64, value, true)); }
 
+APInt num::highestSetBit(const APInt &bits) {
+  return integer(static_cast<int64_t>(bits.getActiveBits()) - 1);
+}
+
+APInt num::lowestSetBit(const APInt &bits) {
+  return integer(bits.isZero() ? bits.getBitWidth() : bits.countr_zero());
+}
+
+APInt num::countOnes(const APInt &bits) { return integer(bits.popcount()); }
+
 /// Sign-extends both values to a common width with `extra` spare bits.
 static std::pair<APInt, APInt> widen(const APInt &a, const APInt &b,
                                      unsigned extra = 0) {

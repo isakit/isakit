@@ -452,6 +452,29 @@ def AP_BitsToSIntOp : AP_UnaryOp<"bits.to_sint", AP_BitsType, AP_IntType> {
   let description = "The precondition is that the width is positive.";
 }
 
+def AP_BitsHighestSetBitOp
+    : AP_UnaryOp<"bits.highest_set_bit", AP_BitsType, AP_IntType> {
+  let summary = "the position of the most significant set bit";
+  let description = [{
+    The position from zero of the most significant bit that is set, or -1
+    when no bit is set.
+  }];
+}
+
+def AP_BitsLowestSetBitOp
+    : AP_UnaryOp<"bits.lowest_set_bit", AP_BitsType, AP_IntType> {
+  let summary = "the position of the least significant set bit";
+  let description = [{
+    The position from zero of the least significant bit that is set, or the
+    width when no bit is set.
+  }];
+}
+
+def AP_BitsCountOnesOp
+    : AP_UnaryOp<"bits.count_ones", AP_BitsType, AP_IntType> {
+  let summary = "the number of set bits";
+}
+
 def AP_BitsAssumeWidthOp : AP_Op<"bits.assume_width"> {
   let summary = "a bitvector proved to have a width";
   let description = [{

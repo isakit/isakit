@@ -815,6 +815,27 @@ OpFoldResult BitsToUIntOp::fold(FoldAdaptor adaptor) {
   return getInt(getContext(), toUInt(*a));
 }
 
+OpFoldResult BitsHighestSetBitOp::fold(FoldAdaptor adaptor) {
+  std::optional<APInt> a = bitsValue(adaptor.getOperand());
+  if (!a || !foldable(*a))
+    return {};
+  return getInt(getContext(), num::highestSetBit(*a));
+}
+
+OpFoldResult BitsLowestSetBitOp::fold(FoldAdaptor adaptor) {
+  std::optional<APInt> a = bitsValue(adaptor.getOperand());
+  if (!a || !foldable(*a))
+    return {};
+  return getInt(getContext(), num::lowestSetBit(*a));
+}
+
+OpFoldResult BitsCountOnesOp::fold(FoldAdaptor adaptor) {
+  std::optional<APInt> a = bitsValue(adaptor.getOperand());
+  if (!a || !foldable(*a))
+    return {};
+  return getInt(getContext(), num::countOnes(*a));
+}
+
 OpFoldResult BitsToSIntOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> a = bitsValue(adaptor.getOperand());
   if (!a || !foldable(*a))

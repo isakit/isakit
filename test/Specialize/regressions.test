@@ -9,7 +9,8 @@
 ; dynamic one is one input, a split skips the values that contradict an
 ; assertion the path passed, a pinned element of an array read whole keeps
 ; its value in the reference run, and an integer written as zero or made
-; from one bit is not a one-bit value.
+; from one bit is not a one-bit value, and a split on the position of a set
+; bit skips the values outside the range an earlier fact gave it.
 ;
 ; RUN: %aslref --no-exec --serialize-bin %t.loop.msgpack %S/Inputs/regressions/loop.asl
 ; RUN: isakit-import %t.loop.msgpack -o %t.loop.mlir
@@ -77,6 +78,10 @@
 ; RUN: isakit-spec %t.sint.mlir --config %S/Inputs/regressions/sint.yaml --check 100 \
 ; RUN:   -o %t.sint.out.mlir
 ; RUN: FileCheck %s --check-prefix=SINT < %t.sint.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.lowestnz.msgpack %S/Inputs/regressions/lowestnz.asl
+; RUN: isakit-import %t.lowestnz.msgpack -o %t.lowestnz.mlir
+; RUN: isakit-spec %t.lowestnz.mlir --config %S/Inputs/regressions/lowestnz.yaml --check 300 \
+; RUN:   -o %t.lowestnz.out.mlir
 ; REQUIRES: aslref
 
 ; ENUM: !isa.enum<"Mode", ["Off", "On", "Auto"]> {isa.input = "global:M"}
