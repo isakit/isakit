@@ -1,3 +1,7 @@
+#include "isakit/Dialect/AP/AP.h"
+#include "isakit/Dialect/ISA/ISA.h"
+#include "isakit/Dialect/Var/Var.h"
+
 #include "circt/Conversion/Passes.h"
 #include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/HW/HWDialect.h"
@@ -24,7 +28,9 @@ int main(int argc, char **argv) {
   registry.insert<mlir::arith::ArithDialect, mlir::cf::ControlFlowDialect,
                   mlir::func::FuncDialect, mlir::scf::SCFDialect,
                   mlir::smt::SMTDialect, mlir::ub::UBDialect,
-                  circt::comb::CombDialect, circt::hw::HWDialect>();
+                  circt::comb::CombDialect, circt::hw::HWDialect,
+                  isakit::ap::APDialect, isakit::isa::ISADialect,
+                  isakit::var::VarDialect>();
   mlir::func::registerInlinerExtension(registry);
 
   return mlir::asMainReturnCode(

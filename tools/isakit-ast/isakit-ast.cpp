@@ -13,14 +13,12 @@
 
 using namespace llvm;
 
-static cl::opt<std::string> inputFilename(cl::Positional,
-                                          cl::desc("<input file>"),
-                                          cl::init("-"));
+static cl::opt<std::string>
+    inputFilename(cl::Positional, cl::desc("<input file>"), cl::init("-"));
 
 static cl::opt<bool>
-    annotate("annotate",
-             cl::desc("Print locations, expression types, function "
-                      "qualifiers, and builtin flags"));
+    annotate("annotate", cl::desc("Print locations, expression types, function "
+                                  "qualifiers, and builtin flags"));
 
 int main(int argc, char **argv) {
   InitLLVM init(argc, argv);
@@ -29,8 +27,8 @@ int main(int argc, char **argv) {
   Expected<std::unique_ptr<isakit::asl::Program>> program =
       isakit::asl::readProgramFile(inputFilename);
   if (!program) {
-    WithColor::error(errs(), "isakit-ast") << toString(program.takeError())
-                                           << "\n";
+    WithColor::error(errs(), "isakit-ast")
+        << toString(program.takeError()) << "\n";
     return 1;
   }
   isakit::asl::PrintOptions options;

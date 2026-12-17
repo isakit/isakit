@@ -6,6 +6,9 @@ target_link_libraries(isakit-opt PRIVATE
   CIRCTCombToSMT
   CIRCTHW
   CIRCTHWToSMT
+  IsakitAP
+  IsakitISA
+  IsakitVar
   MLIRArithDialect
   MLIRControlFlowDialect
   MLIRControlFlowToSCF

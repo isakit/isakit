@@ -1100,7 +1100,7 @@ isakit::asl::readProgramFile(StringRef path) {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer =
       llvm::MemoryBuffer::getFileOrSTDIN(path, false, false);
   if (std::error_code ec = buffer.getError())
-    return llvm::createStringError(ec, "cannot read " + path + ": " +
-                                           ec.message());
+    return llvm::createStringError(ec,
+                                   "cannot read " + path + ": " + ec.message());
   return readProgram(std::move(*buffer));
 }

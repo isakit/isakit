@@ -18,10 +18,10 @@ namespace {
 
 StringRef binopName(Binop op) {
   static const char *const names[] = {
-      "AND", "BAND", "BEQ", "BOR", "DIV",       "DIVRM",      "XOR",
-      "EQ",  "GT",   "GE",  "IMPL", "LT",       "LE",         "MOD",
-      "SUB", "MUL",  "NE",  "OR",  "ADD",       "POW",        "RDIV",
-      "SHL", "SHR",  "BV_CONCAT",  "STR_CONCAT", "BIC"};
+      "AND", "BAND", "BEQ",       "BOR",        "DIV", "DIVRM", "XOR",
+      "EQ",  "GT",   "GE",        "IMPL",       "LT",  "LE",    "MOD",
+      "SUB", "MUL",  "NE",        "OR",         "ADD", "POW",   "RDIV",
+      "SHL", "SHR",  "BV_CONCAT", "STR_CONCAT", "BIC"};
   return names[static_cast<unsigned>(op)];
 }
 
@@ -891,8 +891,7 @@ private:
 
 } // namespace
 
-void isakit::asl::printSerialized(llvm::raw_ostream &os,
-                                  const Program &program,
+void isakit::asl::printSerialized(llvm::raw_ostream &os, const Program &program,
                                   PrintOptions options) {
   SerializedPrinter(os, program, options).print();
 }
