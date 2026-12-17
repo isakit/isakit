@@ -1,5 +1,0 @@
-add_subdirectory(ECFToCF)
-add_subdirectory(HWToEmitC)
-add_subdirectory(SCFToComb)
-add_subdirectory(VarToEmitC)
-add_subdirectory(VarToLLVM)
