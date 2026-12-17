@@ -5,7 +5,9 @@
 // divisor CombToSMT leaves to a fresh constant. A division by zero gives zero
 // and a remainder by zero gives the dividend, as in the Lean model.
 // Aggregates, enumerations, arith, and the remaining operations have patterns
-// here, written for values that a structure turns into several.
+// here, written for values that a structure turns into several. A cut
+// becomes uninterpreted functions of the environment and its operands, and a
+// choice a declared constant.
 //
 //===----------------------------------------------------------------------===//
 
@@ -22,6 +24,7 @@
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Transforms/Passes.h"
+#include "llvm/ADT/StringSet.h"
 
 using namespace mlir;
 using namespace isakit::smtlib;
@@ -129,6 +132,30 @@ SmallVector<Value> SortConverter::defaults(OpBuilder &b, Location loc,
   return result;
 }
 
+std::string isakit::smtlib::symbolPart(StringRef name) {
+  std::string result;
+  for (char c : name)
+    result += (llvm::isAlnum(c) || c == '_') ? c : '_';
+  return result.empty() ? "_" : result;
+}
+
+void isakit::smtlib::sortNames(Type type, const std::string &prefix,
+                               SmallVectorImpl<std::string> &names) {
+  if (auto structType = dyn_cast<hw::StructType>(type)) {
+    for (auto field : structType.getElements())
+      sortNames(field.type, prefix + "." + symbolPart(field.name.getValue()),
+                names);
+    return;
+  }
+  if (auto array = dyn_cast<hw::ArrayType>(type)) {
+    sortNames(array.getElementType(), prefix, names);
+    return;
+  }
+  if (type.isInteger(0))
+    return;
+  names.push_back(prefix);
+}
+
 Value isakit::smtlib::resize(OpBuilder &b, Location loc, Value v,
                              unsigned width, bool isSigned) {
   unsigned from = cast<smt::BitVectorType>(v.getType()).getWidth();
@@ -147,6 +174,83 @@ Value isakit::smtlib::resize(OpBuilder &b, Location loc, Value v,
     padding = smt::BVConstantOp::create(b, loc, 0, extra);
   }
   return smt::ConcatOp::create(b, loc, padding, v);
+}
+
+/// Threads the environment through the operations of a block and returns the
+/// environment at its end.
+static Value threadBlock(Block &block, Value env) {
+  auto containsCut = [](Operation *op) {
+    return op->walk([](ISA::CutOp) { return WalkResult::interrupt(); })
+        .wasInterrupted();
+  };
+  for (Operation &op : llvm::make_early_inc_range(block)) {
+    OpBuilder b(&op);
+    Location loc = op.getLoc();
+    if (auto cut = dyn_cast<ISA::CutOp>(op)) {
+      SmallVector<Value> args(cut.getArgs());
+      args.push_back(env);
+      SmallVector<Type> types(cut.getResultTypes());
+      types.push_back(env.getType());
+      auto next =
+          ISA::CutOp::create(b, loc, types, cut.getCalleeAttr(), args,
+                             cut.getSetterAttr(), cut.getParametersAttr());
+      next->setDiscardableAttrs(cut->getDiscardableAttrDictionary());
+      cut.replaceAllUsesWith(next.getResults().drop_back());
+      cut.erase();
+      env = next.getResults().back();
+      continue;
+    }
+    if (!isa<scf::IfOp, scf::IndexSwitchOp>(op) || !containsCut(&op))
+      continue;
+    SmallVector<Type> types(op.getResultTypes());
+    types.push_back(env.getType());
+    Operation *next;
+    if (auto ifOp = dyn_cast<scf::IfOp>(op)) {
+      auto nextIf = scf::IfOp::create(b, loc, types, ifOp.getCondition(),
+                                      /*addThenBlock=*/false,
+                                      /*addElseBlock=*/false);
+      nextIf.getThenRegion().takeBody(ifOp.getThenRegion());
+      if (ifOp.getElseRegion().empty()) {
+        Block *block = new Block();
+        nextIf.getElseRegion().push_back(block);
+        OpBuilder end = OpBuilder::atBlockEnd(block);
+        scf::YieldOp::create(end, loc);
+      } else {
+        nextIf.getElseRegion().takeBody(ifOp.getElseRegion());
+      }
+      next = nextIf;
+    } else {
+      auto switchOp = cast<scf::IndexSwitchOp>(op);
+      auto nextSwitch = scf::IndexSwitchOp::create(
+          b, loc, types, switchOp.getArg(), switchOp.getCases(),
+          switchOp.getNumCases());
+      nextSwitch.getDefaultRegion().takeBody(switchOp.getDefaultRegion());
+      for (auto [to, from] :
+           llvm::zip(nextSwitch.getCaseRegions(), switchOp.getCaseRegions()))
+        to.takeBody(from);
+      next = nextSwitch;
+    }
+    for (Region &region : next->getRegions()) {
+      Block &inner = region.front();
+      Value out = threadBlock(inner, env);
+      Operation *yield = inner.getTerminator();
+      yield->insertOperands(yield->getNumOperands(), out);
+    }
+    op.replaceAllUsesWith(next->getResults().drop_back());
+    op.erase();
+    env = next->getResults().back();
+  }
+  return env;
+}
+
+void isakit::smtlib::threadEnvironment(func::FuncOp func, Type env) {
+  unsigned position = func.getNumArguments();
+  (void)func.insertArgument(position, env, {}, func.getLoc());
+  (void)func.insertResult(func.getNumResults(), env, {});
+  Block &entry = func.getBody().front();
+  Value out = threadBlock(entry, entry.getArgument(position));
+  Operation *ret = entry.getTerminator();
+  ret->insertOperands(ret->getNumOperands(), out);
 }
 
 void isakit::smtlib::flattenControlFlow(func::FuncOp func) {
@@ -584,6 +688,119 @@ struct EnumEqPattern : Pattern<ISA::EnumEqOp> {
   }
 };
 
+/// Replaces each enumeration among values of a type, taken from the front of
+/// `values`, that is past the last label with the first label. The elements
+/// of an array of several elements are left as they are.
+void clampLabels(OpBuilder &b, Location loc, const SortConverter &converter,
+                 Type type, MutableArrayRef<Value> &values) {
+  if (auto structType = dyn_cast<hw::StructType>(type)) {
+    for (auto field : structType.getElements())
+      clampLabels(b, loc, converter, field.type, values);
+    return;
+  }
+  if (auto array = dyn_cast<hw::ArrayType>(type)) {
+    if (array.getNumElements() == 1)
+      clampLabels(b, loc, converter, array.getElementType(), values);
+    else
+      values = values.drop_front(converter.sorts(type).size());
+    return;
+  }
+  unsigned count = converter.sorts(type).size();
+  auto enumType = dyn_cast<ISA::EnumType>(type);
+  if (enumType && count == 1) {
+    unsigned width = converter.enumWidth(enumType);
+    uint64_t size = converter.labels(enumType).size();
+    if (size < (uint64_t(1) << width)) {
+      Value v = values.front();
+      Value valid = smt::BVCmpOp::create(
+          b, loc, smt::BVCmpPredicate::ule, v,
+          smt::BVConstantOp::create(b, loc, size - 1, width));
+      values.front() = smt::IteOp::create(
+          b, loc, valid, v, smt::BVConstantOp::create(b, loc, 0, width));
+    }
+  }
+  values = values.drop_front(count);
+}
+
+/// A cut with the environment as its last operand and result becomes an
+/// uninterpreted function of the environment and the other operands for
+/// each sort of its results and one for the next environment.
+struct CutPattern : Pattern<ISA::CutOp> {
+  using Pattern::Pattern;
+  LogicalResult
+  matchAndRewrite(ISA::CutOp op, OneToNOpAdaptor adaptor,
+                  ConversionPatternRewriter &rewriter) const override {
+    auto symbol = op->getAttrOfType<StringAttr>(symbolAttr);
+    if (!symbol)
+      return failure();
+    Location loc = op.getLoc();
+    ArrayRef<ValueRange> args = adaptor.getArgs();
+    SmallVector<Value> operands(args.back());
+    for (ValueRange arg : args.drop_back())
+      operands.append(arg.begin(), arg.end());
+    SmallVector<Type> domain(ValueRange(operands).getTypes());
+    auto apply = [&](Type range, const std::string &name) -> Value {
+      Value func = smt::DeclareFunOp::create(
+          rewriter, loc, smt::SMTFuncType::get(domain, range),
+          rewriter.getStringAttr(name));
+      return smt::ApplyFuncOp::create(rewriter, loc, func, operands);
+    };
+    // The function of the next environment takes its name first, and a
+    // function of a result whose name is taken gets a number appended.
+    std::string envName = symbol.str() + ".env";
+    llvm::StringSet<> used = {envName};
+    auto unique = [&](const std::string &name) {
+      std::string result = name;
+      for (unsigned k = 1; !used.insert(result).second; ++k)
+        result = name + "_" + std::to_string(k);
+      return result;
+    };
+    SmallVector<SmallVector<Value>> results;
+    unsigned count = op.getNumResults() - 1;
+    for (auto [i, result] : llvm::enumerate(op.getResults().drop_back())) {
+      std::string prefix = symbol.str();
+      if (count > 1)
+        prefix += "." + std::to_string(i);
+      SmallVector<std::string> names;
+      sortNames(result.getType(), prefix, names);
+      SmallVector<Value> values;
+      for (auto [sort, name] :
+           llvm::zip_equal(sorts().sorts(result.getType()), names))
+        values.push_back(apply(sort, unique(name)));
+      MutableArrayRef<Value> rest(values);
+      clampLabels(rewriter, loc, sorts(), result.getType(), rest);
+      results.push_back(std::move(values));
+    }
+    results.push_back({apply(args.back().front().getType(), envName)});
+    rewriter.replaceOpWithMultiple(op, std::move(results));
+    return success();
+  }
+};
+
+/// A choice becomes a declared constant for each of its sorts.
+struct ArbitraryPattern : Pattern<ISA::ArbitraryOp> {
+  using Pattern::Pattern;
+  LogicalResult
+  matchAndRewrite(ISA::ArbitraryOp op, OneToNOpAdaptor adaptor,
+                  ConversionPatternRewriter &rewriter) const override {
+    auto symbol = op->getAttrOfType<StringAttr>(symbolAttr);
+    if (!symbol)
+      return failure();
+    Location loc = op.getLoc();
+    SmallVector<std::string> names;
+    sortNames(op.getType(), symbol.str(), names);
+    SmallVector<Value> values;
+    for (auto [sort, name] :
+         llvm::zip_equal(sorts().sorts(op.getType()), names))
+      values.push_back(smt::DeclareFunOp::create(rewriter, loc, sort,
+                                                 rewriter.getStringAttr(name)));
+    MutableArrayRef<Value> rest(values);
+    clampLabels(rewriter, loc, sorts(), op.getType(), rest);
+    rewriter.replaceOpWithMultiple(op, {values});
+    return success();
+  }
+};
+
 struct PoisonPattern : Pattern<ub::PoisonOp> {
   using Pattern::Pattern;
   LogicalResult
@@ -631,7 +848,7 @@ LogicalResult isakit::smtlib::convertFunction(func::FuncOp func,
            StructExtractPattern, StructInjectPattern, StructExplodePattern,
            ArrayCreatePattern, ArrayGetPattern, ArrayInjectPattern,
            AggregateConstantPattern, EnumConstantPattern, EnumEqPattern,
-           PoisonPattern>(converter, context);
+           CutPattern, ArbitraryPattern, PoisonPattern>(converter, context);
   // The branches of the flattened control flow repeat many computations.
   PassManager simplify(context, func::FuncOp::getOperationName());
   simplify.addPass(createCanonicalizerPass());

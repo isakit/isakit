@@ -50,9 +50,29 @@ private:
   llvm::SmallVector<std::string> outcomes;
 };
 
+/// The attribute that names the SMT symbols of a cut or a choice.
+inline constexpr llvm::StringLiteral symbolAttr = "isakit.smt_symbol";
+
+/// Returns a part of a symbol for a name, keeping letters, digits, and
+/// underscores.
+std::string symbolPart(llvm::StringRef name);
+
+/// Appends the names of the sorts of a type, in the order of the sorts,
+/// where each field of a structure adds its name to the prefix.
+void sortNames(mlir::Type type, const std::string &prefix,
+               llvm::SmallVectorImpl<std::string> &names);
+
 /// Returns a bitvector truncated or extended to a width.
 mlir::Value resize(mlir::OpBuilder &b, mlir::Location loc, mlir::Value v,
                    unsigned width, bool isSigned);
+
+/// Makes the environment explicit in a function with cuts. The function takes
+/// the environment as its last argument and returns it as its last result,
+/// each isa.cut takes the current environment as its last operand and
+/// produces the next one as its last result, and each scf.if and
+/// scf.index_switch that contains a cut yields the environment as its last
+/// result.
+void threadEnvironment(mlir::func::FuncOp func, mlir::Type env);
 
 /// Replaces scf.if and scf.index_switch with selects. The operations of the
 /// static IR are pure, so the operations of every branch run.

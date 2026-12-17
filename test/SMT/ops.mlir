@@ -1,5 +1,5 @@
-// Every operation of the static IR without cuts or choices has an SMT-LIB
-// form. semantics.test checks the relations of these roots with Z3.
+// Every operation of the static IR has an SMT-LIB form. semantics.test checks
+// the relations of these roots with Z3.
 // RUN: isakit-smt %s --root bits -o %t.bits.smt2
 // RUN: FileCheck %s --check-prefix=BITS < %t.bits.smt2
 // RUN: not grep "declare-const tmp" %t.bits.smt2
@@ -8,10 +8,16 @@
 // RUN: isakit-smt %s --root state -o %t.state.smt2
 // RUN: FileCheck %s --check-prefix=STATE < %t.state.smt2
 // RUN: not grep enc0 %t.state.smt2
+// RUN: isakit-smt %s --root effects -o %t.effects.smt2
+// RUN: FileCheck %s --check-prefix=EFFECTS < %t.effects.smt2
+// RUN: grep -c "declare-fun cut.Load_8 " %t.effects.smt2 \
+// RUN:   | FileCheck %s --check-prefix=ONCE --match-full-lines
+// RUN: isakit-smt %s --root paths | FileCheck %s --check-prefix=PATHS
+// RUN: isakit-smt %s --root switch | FileCheck %s --check-prefix=SWITCH
 // RUN: not isakit-smt %s 2>&1 | FileCheck %s --check-prefix=ROOTS
 // RUN: not isakit-smt %s --root none 2>&1 | FileCheck %s --check-prefix=NONE
 
-// ROOTS: smt error: the module has 4 roots, and --root selects one
+// ROOTS: smt error: the module has 7 roots, and --root selects one
 // NONE: smt error: the module has no root none
 
 !O = !isa.enum<"Outcome", ["Retired"]>
@@ -20,6 +26,11 @@
 !P = !hw.struct<code: i3, flag: i1>
 !S = !hw.struct<mode: !Mode, x: i8>
 !Z = !hw.struct<m: !Mode, a: !hw.array<2xi8>>
+!OC = !isa.enum<"Outcome", ["Cut_Halt", "Retired"]>
+!D = !hw.struct<"0": i8, mode: !Mode>
+!OS = !isa.enum<"Outcome", ["Retired", "Cut_Halt", "Cut_Other"]>
+!Sel = !isa.enum<"Sel", ["A", "B", "C"]>
+!G = !hw.struct<x: i8, m: !Sel>
 
 // BITS: (set-logic QF_BV)
 // BITS-NEXT: (define-fun Outcome.Retired () (_ BitVec 1) #b0)
@@ -273,4 +284,152 @@ func.func @state(%m1: i8 {isa.input = "global:M[1]", isa.length = 4 : i64},
   %sx = hw.struct_inject %sr["x"], %sum : !S
   return %r, %m3, %nn, %sum, %t2, %one2, %ny, %sx
       : !O, i8, i1, i8, !hw.array<2x!P>, !hw.array<1xi8>, i4, !S
+}
+
+// Cuts in order through the environment, a cut name with two signatures, a
+// cut with several results, an enumeration from a cut, choices, and a cut
+// that does not return on one branch.
+// EFFECTS: (set-logic QF_UFBV)
+// EFFECTS-DAG: (declare-sort Env 0)
+// EFFECTS-DAG: (declare-const e0 Env)
+// EFFECTS-DAG: (declare-const e1 Env)
+// EFFECTS-DAG: (declare-fun cut.Load_8 (Env (_ BitVec 4)) (_ BitVec 8))
+// EFFECTS-DAG: (declare-fun cut.Load_8.env (Env (_ BitVec 4)) Env)
+// EFFECTS-DAG: (declare-fun cut.Load_set_8.env (Env (_ BitVec 4) (_ BitVec 8)) Env)
+// EFFECTS-DAG: (declare-fun cut.Load_8_1 (Env (_ BitVec 8)) (_ BitVec 8))
+// EFFECTS-DAG: (declare-fun cut.GetMode (Env) (_ BitVec 2))
+// EFFECTS-DAG: (declare-fun cut.Pair.0 (Env (_ BitVec 1)) (_ BitVec 8))
+// EFFECTS-DAG: (declare-fun cut.Pair.1.0 (Env (_ BitVec 1)) (_ BitVec 8))
+// EFFECTS-DAG: (declare-fun cut.Pair.1.mode (Env (_ BitVec 1)) (_ BitVec 2))
+// EFFECTS-DAG: (declare-fun cut.Halt.env (Env (_ BitVec 4)) Env)
+// EFFECTS-DAG: (declare-const arb0.effects.0 (_ BitVec 8))
+// EFFECTS-DAG: (declare-const arb0.effects.1 (_ BitVec 1))
+// EFFECTS-DAG: (declare-const arb0.effects.2 (_ BitVec 2))
+// EFFECTS-DAG: (declare-const arb0.effects.3 (_ BitVec 8))
+// ONCE: 1
+func.func @effects(%a: i4 {isa.input = "encoding[3:0]"},
+                   %c: i1 {isa.input = "encoding[4:4]"})
+    -> (!OC {isa.output = "outcome"}, i8 {isa.output = "global:V"},
+        i8 {isa.output = "global:W"}, i8 {isa.output = "global:U"},
+        !Mode {isa.output = "global:Mode"}, i8 {isa.output = "global:X"},
+        i1 {isa.output = "global:Y"}, !Mode {isa.output = "global:Z"},
+        !D {isa.output = "global:Pair"}, i8 {isa.output = "global:X2"})
+    attributes {isa.encoding = "111000000000000000000000000xxxxx"} {
+  %v = isa.cut @Load(%a) parameters [8] : (i4) -> i8
+  %one = hw.constant 1 : i8
+  %v1 = comb.add %v, %one : i8
+  isa.cut @Load(%a, %v1) setter parameters [8] : (i4, i8) -> ()
+  %w = isa.cut @Load(%a) parameters [8] : (i4) -> i8
+  %u = isa.cut @Load(%v) parameters [8] : (i8) -> i8
+  %m = isa.cut @GetMode() : () -> !Mode
+  %pv, %pd = isa.cut @Pair(%c) : (i1) -> (i8, !D)
+  %x = isa.arbitrary : i8
+  %y = isa.arbitrary : i1
+  %z = isa.arbitrary : !Mode
+  %x2 = isa.arbitrary : i8
+  %xs = comb.add %x, %pv : i8
+  cf.cond_br %c, ^halt, ^done
+^halt:
+  isa.cut @Halt(%a) : (i4) -> ()
+  %h = isa.enum.constant "Cut_Halt" : !OC
+  return %h, %v, %w, %u, %m, %xs, %y, %z, %pd, %x2
+      : !OC, i8, i8, i8, !Mode, i8, i1, !Mode, !D, i8
+^done:
+  %r = isa.enum.constant "Retired" : !OC
+  return %r, %v, %w, %u, %m, %xs, %y, %z, %pd, %x2
+      : !OC, i8, i8, i8, !Mode, i8, i1, !Mode, !D, i8
+}
+
+// Cuts in a branch without an else and in exits that become nested branches.
+// PATHS: (set-logic QF_UFBV)
+// PATHS: (ite (= ((_ extract 4 4) enc0) #b1) (cut.Tick.env e0
+func.func @paths(%a: i4 {isa.input = "encoding[3:0]"},
+                 %c: i1 {isa.input = "encoding[4:4]"},
+                 %d: i2 {isa.input = "encoding[6:5]"})
+    -> (!OC {isa.output = "outcome"}, i8 {isa.output = "global:V"})
+    attributes {isa.encoding = "1111000000000000000000000xxxxxxx"} {
+  %zero = hw.constant 0 : i8
+  %c0 = hw.constant 0 : i2
+  %c1 = hw.constant 1 : i2
+  %is0 = comb.icmp eq %d, %c0 : i2
+  %is1 = comb.icmp eq %d, %c1 : i2
+  cf.cond_br %c, ^tick, ^join
+^tick:
+  isa.cut @Tick(%a) : (i4) -> ()
+  cf.br ^join
+^join:
+  cf.cond_br %is0, ^load, ^more
+^load:
+  %x = isa.cut @Load(%a) parameters [8] : (i4) -> i8
+  %r0 = isa.enum.constant "Retired" : !OC
+  return %r0, %x : !OC, i8
+^more:
+  cf.cond_br %is1, ^halt, ^last
+^halt:
+  isa.cut @Halt(%a) : (i4) -> ()
+  %h = isa.enum.constant "Cut_Halt" : !OC
+  return %h, %zero : !OC, i8
+^last:
+  isa.cut @Tick(%a) : (i4) -> ()
+  %y = isa.cut @Load(%a) parameters [8] : (i4) -> i8
+  %r2 = isa.enum.constant "Retired" : !OC
+  return %r2, %y : !OC, i8
+}
+
+// Cuts in nested branches without an else, in an operand of width zero, in
+// exits that lift-cf-to-scf turns into an scf.index_switch, and in a case of
+// that switch.
+// SWITCH: (set-logic QF_UFBV)
+// SWITCH-DAG: (declare-fun cut.Peek (Env (_ BitVec 4)) (_ BitVec 8))
+// SWITCH-DAG: (declare-fun cut.Get.m (Env (_ BitVec 4)) (_ BitVec 2))
+// SWITCH-DAG: (declare-fun cut.Halt.env (Env) Env)
+// SWITCH-DAG: #x0000000000000000
+func.func @switch(%a: i4 {isa.input = "encoding[3:0]"},
+                  %c: i1 {isa.input = "encoding[4:4]"},
+                  %d0: i1 {isa.input = "encoding[5:5]"},
+                  %d1: i1 {isa.input = "encoding[6:6]"},
+                  %e: i1 {isa.input = "encoding[7:7]"},
+                  %z: i0 {isa.input = "global:Z"})
+    -> (!OS {isa.output = "outcome"}, i8 {isa.output = "global:V"},
+        !Sel {isa.output = "global:Mo"}, i8 {isa.output = "global:W"})
+    attributes {isa.encoding = "000000000000000000000000xxxxxxxx"} {
+  %one = hw.constant 1 : i8
+  %zero = hw.constant 0 : i8
+  %ma = isa.enum.constant "A" : !Sel
+  cf.cond_br %c, ^b1, ^b2
+^b1:
+  isa.cut @Store(%a) : (i4) -> ()
+  cf.cond_br %e, ^b1a, ^b2
+^b1a:
+  %u = isa.cut @Peek(%a, %z) : (i4, i0) -> i8
+  isa.cut @Store(%a) : (i4) -> ()
+  cf.br ^b2
+^b2:
+  cf.cond_br %d0, ^s1, ^t
+^t:
+  cf.cond_br %d1, ^s2, ^s0
+^s1:
+  %s = isa.cut @Get(%a) : (i4) -> !G
+  %sx = hw.struct_extract %s["x"] : !G
+  cf.cond_br %e, ^other, ^m(%sx : i8)
+^s2:
+  %p = isa.cut @Get(%a) : (i4) -> !G
+  isa.cut @Store(%a) : (i4) -> ()
+  cf.cond_br %e, ^halt, ^m(%one : i8)
+^s0:
+  cf.br ^m(%one : i8)
+^m(%w : i8):
+  %v = isa.cut @Load(%a) : (i4) -> i8
+  %mo = isa.cut @Mode() : () -> !Sel
+  %r = isa.enum.constant "Retired" : !OS
+  return %r, %v, %mo, %w : !OS, i8, !Sel, i8
+^halt:
+  isa.cut @Halt() : () -> ()
+  %h = isa.enum.constant "Cut_Halt" : !OS
+  return %h, %zero, %ma, %zero : !OS, i8, !Sel, i8
+^other:
+  %q = isa.cut @Load(%a) : (i4) -> i8
+  isa.cut @Other(%q) : (i8) -> ()
+  %o = isa.enum.constant "Cut_Other" : !OS
+  return %o, %q, %ma, %zero : !OS, i8, !Sel, i8
 }

@@ -1,5 +1,7 @@
-; The relations of ADD (immediate) and UDIV in the A64 integer configuration
-; prove that ADD adds its immediate and that UDIV by zero writes zero.
+; The relations of the A64 integer configuration prove that ADD (immediate)
+; adds its immediate, that UDIV by zero writes zero, that ADD (shifted
+; register) with the reserved shift type takes an exception, and that LDR
+; writes no register other than its destination.
 ; REQUIRES: aslref, arm-asl, z3
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
@@ -13,9 +15,19 @@
 ; RUN: isakit-smt %t.static.mlir --root udiv -o %t.udiv.smt2
 ; RUN: cat %t.udiv.smt2 %S/Inputs/udiv.smt2 | %z3 -in \
 ; RUN:   | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit-smt %t.static.mlir --root add_shift -o %t.add_shift.smt2
+; RUN: cat %t.add_shift.smt2 %S/Inputs/add_shift.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit-smt %t.static.mlir --root ldr -o %t.ldr.smt2
+; RUN: FileCheck %s --check-prefix=LDR < %t.ldr.smt2
+; RUN: cat %t.ldr.smt2 %S/Inputs/ldr.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=Z3 --match-full-lines
 
 ; ADD: (set-logic QF_ABV)
 ; ADD-DAG: (declare-const s0.R (Array (_ BitVec 5) (_ BitVec 64)))
 ; ADD-DAG: (declare-const s1.SP_EL0 (_ BitVec 64))
 ; ADD-DAG: (assert (= (bvand enc0 #x7f800000) #x11000000))
+; LDR: (set-logic QF_AUFBV)
+; LDR-DAG: (declare-const e0 Env)
+; LDR-DAG: (declare-fun cut.Mem_64 (Env (_ BitVec 64)
 ; Z3: unsat
