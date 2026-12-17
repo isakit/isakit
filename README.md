@@ -1,6 +1,109 @@
-Arm exploration tools: https://support.arm.com/architectures/a-profile-architecture#Downloads
+# ISAKit
 
-Latest MRA: https://developer.arm.com/-/cdn-downloads/permalink/Exploration-Tools-A64-ISA/ISA_A64/ISA_A64_xml_A_profile-2026-12.tar.gz
+ISAKit provides scalable, industrial-grade compiler infrastructure for doing
+formal methods work with modern ISA specifications. It is an MLIR-based
+compiler for ISA specification languages that can convert semantics into Lean
+and SMT-LIB for use in automated proofs.
+
+ISAKit currently supports Arm's ASL language, and can process the official Arm
+architecture semantics, as specified in ASL.
+
+Since ISAKit is generic MLIR-based infrastructure, we expect to add new
+language frontends. The next goal is to support Intel's ISA language, used to
+specify Intel's official semantics of x86-64. In the future we may also support
+Sail in order to be able to import the official RISC-V specification.
+
+# Features
+
+ISAKit includes powerful optimization and partial evaluation facilities. The
+ASL frontend consumes a serialized AST representation produced by Arm's
+`aslref` tool (ASL parsing and typechecking is handled by `aslref`). The
+representation is then imported into ISAKit's internal dialects. From there,
+the representation is optimized and then lowered to either SMT-LIB or Lean (or
+more backends in the future). Optimization makes use of MLIR's standard passes
+such as constant propagation and dead code elimination, and also applies
+CIRCT's extensive bitvector canonicalizations to simplify boolean expressions.
+
+You can use ISAKit to prove things about the Arm specification itself or about
+Arm programs or Arm instructions.
+
+Now that formal verification is becoming widespread thanks to AI agents, is it
+critical for our proofs to be derived from official sources via
+heavily-optimized industrial-grade tools.
+
+ISAKit is currently heavily in development. Please use it and report your
+feedback.
+
+# Examples
+
+## Proof about ADD
+
+Here is how you would prove that `ADD X3, X2, #n` results in a machine state of
+`X3 = X2 + n`.
+
+First you start by making a configuration that identifies the specification
+state you are interested in.
+
+```yaml
+features:
+  default: false
+pinned:
+  PSTATE.nRW: '0'
+  PSTATE.EL: '00'
+  PSTATE.SP: '0'
+roots:
+  - name: add_x3_x2
+    function: instr_add_addsub_imm
+    encoding: '1 0 0 100010 0 xxxxxxxxxxxx 00010 00011'
+```
+
+```
+isakit --spec=arm-2026-06.msgpack --config=add.yaml --namespace=A64 -o A64.lean
+```
+
+This generates a Lean model.
+
+```lean
+structure State where
+  R : (BitVec 5 → BitVec 64)
+
+def add_x3_x2 {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
+  let x0 : BitVec 12 := enc.extractLsb' 10 12
+  let x1 : BitVec 64 := s.R (2#5)
+  let x2 : BitVec 64 := (0#52) ++ x0
+  let x3 : BitVec 64 := x1 + x2
+  { outcome := Outcome.Retired, state := { s with R := (Isakit.update s.R (3#5) x3) }, env := e }
+
+def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) : Result E :=
+  if instr &&& 0xFFC003FF#32 == 0x91000043#32 then A64.add_x3_x2 s e instr else
+  { outcome := .Undecoded, state := s, env := e }
+```
+
+You can run a command to directly generate a Lean project for this:
+
+```
+isakit --spec=arm-2026-06.msgpack --config=add.yaml --namespace=A64 --lean-project=a64
+cd a64 && lake build
+```
+
+Then write a proof that, from any state and for any `n`, the instruction sets
+`X3` to `X2 + n` and leaves every other register unchanged:
+
+```lean
+theorem add_x3_x2_spec {E : Type} [Env E] (s : State) (e : E) (n : BitVec 12) :
+    let r := step s e (0x91000043#32 ||| n.setWidth 32 <<< 10)
+    r.outcome = .Retired ∧
+    r.state.R 3 = s.R 2 + n.setWidth 64 ∧
+    ∀ i, i ≠ 3 → r.state.R i = s.R i := by
+  have decode : (0x91000043#32 ||| n.setWidth 32 <<< 10) &&& 0xFFC003FF#32 =
+      0x91000043#32 := by bv_decide
+  have imm : (0x91000043#32 ||| n.setWidth 32 <<< 10).extractLsb' 10 12 = n := by
+    bv_decide
+  simp [step, add_x3_x2, decode, imm, Isakit.update_apply]
+  constructor
+  · bv_decide
+  · intro i h; simp [h]
+```
 
 # Setup
 
@@ -9,7 +112,7 @@ git submodule update --init --recursive
 ./setup.sh
 ```
 
-# Build LLVM/MLIR
+## Build LLVM/MLIR
 
 ```
 cmake -G Ninja -S circt/llvm/llvm -B build/llvm \
@@ -29,7 +132,7 @@ cmake -G Ninja -S circt/llvm/llvm -B build/llvm \
 cmake --build build/llvm
 ```
 
-# Build CIRCT
+## Build CIRCT
 
 ```
 cmake -G Ninja -S circt -B build/circt \
@@ -45,11 +148,11 @@ cmake -G Ninja -S circt -B build/circt \
 cmake --build build/circt
 ```
 
-# Build isakit
+## Build isakit
 
 ```
 cmake -G Ninja -S . -B build/isakit \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER=clang \
     -DCMAKE_CXX_COMPILER=clang++ \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -60,3 +163,13 @@ cmake -G Ninja -S . -B build/isakit \
 cmake --build build/isakit
 cmake --build build/isakit --target check-isakit
 ```
+
+# Resources
+
+Arm exploration tools: https://support.arm.com/architectures/a-profile-architecture#Downloads
+
+Intel SDM: https://github.com/Intel/SDM
+
+# AI Assistance
+
+This project has been written with significant AI assistance and review.
