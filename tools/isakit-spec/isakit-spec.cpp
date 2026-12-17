@@ -21,8 +21,6 @@
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
-#include "mlir/Pass/PassManager.h"
-#include "mlir/Transforms/Passes.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/InitLLVM.h"
@@ -87,13 +85,8 @@ int main(int argc, char **argv) {
       isakit::spec::specialize(*module, *config, options, errs());
   if (!result)
     return 1;
-  if (!noSimplify) {
-    mlir::PassManager pm(&context);
-    pm.addPass(mlir::createCanonicalizerPass());
-    pm.addPass(mlir::createCSEPass());
-    if (failed(pm.run(*result)))
-      return 1;
-  }
+  if (!noSimplify && failed(isakit::spec::simplify(*result)))
+    return 1;
 
   std::error_code ec;
   ToolOutputFile output(outputFilename, ec, sys::fs::OF_None);

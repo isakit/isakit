@@ -29,6 +29,9 @@ mlir::OwningOpRef<mlir::ModuleOp> specialize(mlir::ModuleOp module,
                                              const EvaluatorOptions &options,
                                              llvm::raw_ostream &err);
 
+/// Simplifies a module of static IR with the canonicalizer and CSE.
+mlir::LogicalResult simplify(mlir::ModuleOp module);
+
 /// Runs each specialized root and the dynamic IR of the root on the same
 /// random inputs and reports every difference to `err`.
 mlir::LogicalResult checkSpecialization(mlir::ModuleOp dynamic,

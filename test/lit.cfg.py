@@ -19,6 +19,7 @@ llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 tool_dirs = [os.path.join(config.isakit_obj_root, "bin"), config.llvm_tools_dir]
 llvm_config.add_tool_substitutions(
     [
+        "isakit",
         "isakit-ast",
         "isakit-import",
         "isakit-lean",
@@ -37,6 +38,7 @@ if config.lake and not config.lake.endswith("NOTFOUND"):
     config.substitutions.append(
         ("%lean", "%s env lean" % config.lake)
     )
+    config.substitutions.append(("%lake", config.lake))
     config.substitutions.append(
         ("%isakit_lean", os.path.join(config.isakit_src_root, "lean"))
     )

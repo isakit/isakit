@@ -1,0 +1,14 @@
+; --lean-project writes a Lake project with a copy of the Isakit library from
+; the resource directory, which builds with its checks against the static IR.
+;
+; RUN: rm -rf %t && mkdir -p %t && cd %t
+; RUN: %aslref --no-exec --serialize-bin spec.msgpack %S/../Specialize/spec-basic.asl
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   --namespace=Basic --lean-tests=20 --lean-project=project
+; RUN: FileCheck %s < project/lakefile.toml
+; RUN: cd project && %lake build
+; REQUIRES: aslref, lean
+
+; CHECK: defaultTargets = ["Basic"]
+; CHECK: name = "Isakit"
+; CHECK: name = "Basic"

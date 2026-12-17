@@ -1,0 +1,567 @@
+//===- isakit.cpp - The isakit driver -------------------------------------===//
+//
+// Runs the pipeline from a specification to a model in one process. A
+// specification given with --spec is a typed ASL AST serialized by aslref or a
+// module of dynamic IR, and is specialized under the configuration given with
+// --config. An input given without a flag is a module of static IR. The
+// backend is chosen with --emit or from the extension of the output.
+//
+//===----------------------------------------------------------------------===//
+
+#include "isakit/ASL/Import.h"
+#include "isakit/ASL/Reader.h"
+#include "isakit/Dialect/AP/AP.h"
+#include "isakit/Dialect/ISA/ISA.h"
+#include "isakit/Dialect/Var/Var.h"
+#include "isakit/Lean/Emitter.h"
+#include "isakit/Specialize/Config.h"
+#include "isakit/Specialize/Evaluator.h"
+#include "isakit/Specialize/PartialEvaluator.h"
+#include "isakit/Support/Version.h"
+
+#include "circt/Dialect/Comb/CombDialect.h"
+#include "circt/Dialect/HW/HWDialect.h"
+#include "mlir/Bytecode/BytecodeWriter.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/Dialect/UB/IR/UBOps.h"
+#include "mlir/IR/Diagnostics.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/Verifier.h"
+#include "mlir/Parser/Parser.h"
+#include "llvm/ADT/SmallString.h"
+#include "llvm/Support/CommandLine.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/InitLLVM.h"
+#include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
+#include "llvm/Support/Program.h"
+#include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/ToolOutputFile.h"
+#include "llvm/Support/WithColor.h"
+
+#include <chrono>
+#include <optional>
+
+using namespace llvm;
+
+namespace {
+enum class EmitKind { Default, MLIR, Lean };
+} // namespace
+
+static cl::OptionCategory category("isakit options");
+
+static cl::opt<std::string>
+    inputFilename(cl::Positional, cl::desc("<static IR>"), cl::cat(category));
+
+static cl::opt<std::string>
+    specFilename("spec",
+                 cl::desc("Specification to specialize, as a serialized ASL "
+                          "AST (.msgpack) or dynamic IR (.mlir, .mlirbc)"),
+                 cl::value_desc("file"), cl::cat(category));
+
+static cl::opt<std::string> configFilename("config",
+                                           cl::desc("Configuration file"),
+                                           cl::value_desc("file"),
+                                           cl::cat(category));
+
+static cl::opt<EmitKind>
+    emit("emit", cl::desc("Output to produce"), cl::init(EmitKind::Default),
+         cl::values(clEnumValN(EmitKind::MLIR, "mlir", "Static IR"),
+                    clEnumValN(EmitKind::Lean, "lean", "Lean model")),
+         cl::cat(category));
+
+static cl::opt<std::string> outputFilename("o", cl::desc("Output file"),
+                                           cl::value_desc("file"),
+                                           cl::init("-"), cl::cat(category));
+
+static cl::opt<std::string> ns("namespace",
+                               cl::desc("Namespace of the Lean model"),
+                               cl::init("Model"), cl::cat(category));
+
+static cl::opt<unsigned>
+    leanTests("lean-tests",
+              cl::desc("Append this many checks against the static IR to the "
+                       "Lean model"),
+              cl::init(0), cl::cat(category));
+
+static cl::opt<std::string>
+    leanProject("lean-project",
+                cl::desc("Write the Lean model into a Lake project in this "
+                         "directory"),
+                cl::value_desc("dir"), cl::cat(category));
+
+static cl::opt<unsigned>
+    check("check",
+          cl::desc("Compare each root with interpreter mode on this many "
+                   "random inputs"),
+          cl::init(0), cl::cat(category));
+
+static cl::opt<uint64_t> seed("seed", cl::desc("Seed of the random inputs"),
+                              cl::init(1), cl::cat(category));
+
+static cl::opt<bool> noSimplify("no-simplify",
+                                cl::desc("Keep the static IR as built"),
+                                cl::cat(category));
+
+static cl::opt<bool>
+    run("run", cl::desc("Run main of the specification in interpreter mode"),
+        cl::cat(category));
+
+static cl::opt<std::string>
+    saveTemps("save-temps",
+              cl::desc("Write the intermediate modules to this directory, or "
+                       "to the current directory"),
+              cl::value_desc("dir"), cl::ValueOptional, cl::cat(category));
+
+static cl::opt<bool>
+    printCommands("###",
+                  cl::desc("Print the commands of the developer tools that "
+                           "reproduce this run, without running it"),
+                  cl::cat(category));
+
+static cl::opt<bool> verbose("v",
+                             cl::desc("Print the resources used and the time "
+                                      "of each stage"),
+                             cl::cat(category));
+
+static cl::opt<std::string>
+    resourceDirOption("resource-dir",
+                      cl::desc("Directory of the installed resources"),
+                      cl::value_desc("dir"), cl::cat(category));
+
+static cl::opt<bool>
+    printResourceDir("print-resource-dir",
+                     cl::desc("Print the directory of the installed resources"),
+                     cl::cat(category));
+
+static int error(const Twine &message) {
+  WithColor::error(errs(), "isakit") << message << "\n";
+  return 1;
+}
+
+static bool fail(const Twine &message) {
+  error(message);
+  return false;
+}
+
+/// Returns the directory of the installed resources, which is share/isakit
+/// next to the directory of the executable unless --resource-dir or
+/// ISAKIT_RESOURCE_DIR names another.
+static std::string getResourceDir(StringRef executable) {
+  if (!resourceDirOption.empty())
+    return resourceDirOption;
+  if (std::optional<std::string> dir =
+          sys::Process::GetEnv("ISAKIT_RESOURCE_DIR"))
+    return *dir;
+  SmallString<256> dir(
+      sys::path::parent_path(sys::path::parent_path(executable)));
+  sys::path::append(dir, "share", "isakit");
+  return std::string(dir);
+}
+
+static bool isMLIRFile(StringRef path) {
+  StringRef ext = sys::path::extension(path);
+  return ext == ".mlir" || ext == ".mlirbc";
+}
+
+namespace {
+/// Prints the time of each stage with -v.
+class StageTimer {
+public:
+  explicit StageTimer(StringRef name)
+      : name(name), start(std::chrono::steady_clock::now()) {}
+  ~StageTimer() {
+    if (!verbose)
+      return;
+    std::chrono::duration<double> elapsed =
+        std::chrono::steady_clock::now() - start;
+    errs() << "  " << name;
+    errs().indent(name.size() < 16 ? 16 - name.size() : 1);
+    errs() << format("%.2fs", elapsed.count()) << "\n";
+  }
+
+private:
+  StringRef name;
+  std::chrono::steady_clock::time_point start;
+};
+} // namespace
+
+/// Returns the name of an intermediate file of --save-temps or -###.
+static std::string tempPath(StringRef suffix) {
+  StringRef stem = "isakit";
+  if (!leanProject.empty())
+    stem = ns;
+  else if (outputFilename != "-")
+    stem = sys::path::stem(outputFilename);
+  else if (!configFilename.empty())
+    stem = sys::path::stem(configFilename);
+  SmallString<256> path(saveTemps);
+  sys::path::append(path, stem + suffix);
+  return std::string(path);
+}
+
+static std::string leanProjectModel() {
+  SmallString<256> path(leanProject);
+  sys::path::append(path, ns + ".lean");
+  return std::string(path);
+}
+
+/// Prints an argument of a shell command, quoted when the shell would
+/// otherwise split or expand it.
+static void printShellArg(StringRef arg) {
+  bool plain = !arg.empty() && llvm::all_of(arg, [](char c) {
+    return isAlnum(c) || StringRef("_-+=/.,:@%").contains(c);
+  });
+  sys::printArg(outs(), arg, !plain);
+}
+
+/// Prints the developer tool commands that reproduce the run.
+static void printToolCommands(StringRef binDir, EmitKind kind) {
+  auto print = [&](StringRef tool, ArrayRef<std::string> args) {
+    SmallString<256> path(binDir);
+    sys::path::append(path, tool);
+    printShellArg(path);
+    for (const std::string &arg : args) {
+      outs() << " ";
+      printShellArg(arg);
+    }
+    outs() << "\n";
+  };
+  std::string seedArg = std::to_string(seed);
+  std::string staticIR = inputFilename;
+  if (!specFilename.empty()) {
+    std::string dynamicIR = specFilename;
+    if (!isMLIRFile(specFilename)) {
+      dynamicIR = tempPath(".dynamic.mlir");
+      print("isakit-import", {specFilename, "-o", dynamicIR});
+    }
+    if (run) {
+      print("isakit-run", {dynamicIR});
+      return;
+    }
+    staticIR = kind == EmitKind::MLIR ? std::string(outputFilename)
+                                      : tempPath(".static.mlir");
+    std::vector<std::string> args = {dynamicIR, "--config", configFilename};
+    if (noSimplify)
+      args.push_back("--no-simplify");
+    if (check)
+      args.insert(args.end(),
+                  {"--check", std::to_string(check), "--seed", seedArg});
+    args.insert(args.end(), {"-o", staticIR});
+    print("isakit-spec", args);
+  }
+  if (kind != EmitKind::Lean)
+    return;
+  std::vector<std::string> args = {staticIR, "--namespace", ns};
+  if (leanTests)
+    args.insert(args.end(),
+                {"--tests", std::to_string(leanTests), "--seed", seedArg});
+  args.insert(args.end(),
+              {"-o", leanProject.empty() ? std::string(outputFilename)
+                                         : leanProjectModel()});
+  print("isakit-lean", args);
+}
+
+/// Reads the specification as dynamic IR.
+static mlir::OwningOpRef<mlir::ModuleOp> loadSpec(mlir::MLIRContext &context,
+                                                  SourceMgr &sourceMgr) {
+  if (isMLIRFile(specFilename)) {
+    mlir::OwningOpRef<mlir::ModuleOp> module =
+        mlir::parseSourceFile<mlir::ModuleOp>(specFilename, sourceMgr,
+                                              &context);
+    if (!module)
+      return nullptr;
+    if (isakit::isa::getStage(*module) == isakit::isa::Stage::Static) {
+      error(specFilename + " is static IR, pass it without --spec");
+      return nullptr;
+    }
+    return module;
+  }
+
+  Expected<std::unique_ptr<isakit::asl::Program>> program = [&] {
+    StageTimer timer("read spec");
+    return isakit::asl::readProgramFile(specFilename);
+  }();
+  if (!program) {
+    error(toString(program.takeError()));
+    return nullptr;
+  }
+  StageTimer timer("import");
+  isakit::asl::ImportResult result =
+      isakit::asl::importProgram(**program, context);
+  if (result.failures) {
+    error(Twine(result.failures) + " declarations could not be imported");
+    return nullptr;
+  }
+  if (failed(mlir::verify(*result.module)))
+    return nullptr;
+  return std::move(result.module);
+}
+
+static bool writeModule(mlir::ModuleOp module, StringRef path, bool bytecode) {
+  std::error_code ec;
+  ToolOutputFile output(path, ec, sys::fs::OF_None);
+  if (ec)
+    return fail("cannot write " + path + ": " + ec.message());
+  if (bytecode) {
+    if (failed(mlir::writeBytecodeToFile(module, output.os())))
+      return fail("cannot write " + path);
+  } else {
+    module.print(output.os());
+  }
+  output.keep();
+  return true;
+}
+
+/// Writes the files of a Lake project around the model, with a copy of the
+/// Isakit support library from the resource directory.
+static bool writeLeanProject(StringRef resourceDir) {
+  SmallString<256> source(resourceDir);
+  sys::path::append(source, "lean");
+  if (std::error_code ec = sys::fs::create_directories(leanProject))
+    return fail("cannot create " + leanProject + ": " + ec.message());
+
+  auto copy = [&](StringRef relative) {
+    SmallString<256> from(source), to(leanProject);
+    sys::path::append(from, relative);
+    sys::path::append(to, relative);
+    if (std::error_code ec =
+            sys::fs::create_directories(sys::path::parent_path(to)))
+      return fail("cannot create " + sys::path::parent_path(to) + ": " +
+                  ec.message());
+    if (std::error_code ec = sys::fs::copy_file(from, to))
+      return fail("cannot copy " + from + " to " + to + ": " + ec.message());
+    return true;
+  };
+  if (!copy("lean-toolchain") || !copy("Isakit.lean"))
+    return false;
+  SmallString<256> libDir(source);
+  sys::path::append(libDir, "Isakit");
+  std::error_code ec;
+  for (sys::fs::recursive_directory_iterator it(libDir, ec), end;
+       it != end && !ec; it.increment(ec)) {
+    if (sys::path::extension(it->path()) != ".lean")
+      continue;
+    StringRef relative = StringRef(it->path()).drop_front(source.size() + 1);
+    if (!copy(relative))
+      return false;
+  }
+  if (ec)
+    return fail("cannot read " + libDir + ": " + ec.message());
+
+  SmallString<256> lakefile(leanProject);
+  sys::path::append(lakefile, "lakefile.toml");
+  ToolOutputFile output(lakefile, ec, sys::fs::OF_None);
+  if (ec)
+    return fail("cannot write " + lakefile + ": " + ec.message());
+  output.os() << "name = \"" << ns << "\"\n"
+              << "defaultTargets = [\"" << ns << "\"]\n\n"
+              << "[[lean_lib]]\nname = \"Isakit\"\n\n"
+              << "[[lean_lib]]\nname = \"" << ns << "\"\n";
+  output.keep();
+  return true;
+}
+
+static int runSpec(mlir::ModuleOp module) {
+  StageTimer timer("run");
+  isakit::spec::EvaluatorOptions options;
+  isakit::spec::EvaluationResult result =
+      isakit::spec::evaluate(module, options, outs(), errs());
+  outs().flush();
+  switch (result.outcome) {
+  case isakit::spec::Outcome::Exit:
+    return static_cast<int>(result.status);
+  case isakit::spec::Outcome::DynamicError:
+    return 1;
+  case isakit::spec::Outcome::InternalError:
+  case isakit::spec::Outcome::Stopped:
+    return 3;
+  case isakit::spec::Outcome::ResourceError:
+    return 4;
+  }
+  return 3;
+}
+
+/// Checks the combination of options and returns the backend to run.
+static std::optional<EmitKind> validate() {
+  if (inputFilename.empty() == specFilename.empty()) {
+    error(inputFilename.empty() ? "no input, pass static IR or --spec"
+                                : "pass either static IR or --spec, not both");
+    return std::nullopt;
+  }
+  if (!inputFilename.empty()) {
+    if (!isMLIRFile(inputFilename)) {
+      error(inputFilename + " is not static IR (.mlir, .mlirbc), pass a "
+                            "specification with --spec");
+      return std::nullopt;
+    }
+    for (auto [given, name] :
+         {std::pair<bool, StringRef>{!configFilename.empty(), "--config"},
+          {check != 0, "--check"},
+          {run, "--run"},
+          {noSimplify, "--no-simplify"}})
+      if (given) {
+        error(name + " requires --spec");
+        return std::nullopt;
+      }
+  }
+  if (run) {
+    if (!configFilename.empty() || emit != EmitKind::Default ||
+        !leanProject.empty() || outputFilename != "-") {
+      error("--run takes no --config, --emit, --lean-project, or -o");
+      return std::nullopt;
+    }
+    return EmitKind::Default;
+  }
+  if (!specFilename.empty() && configFilename.empty()) {
+    error("--spec requires --config");
+    return std::nullopt;
+  }
+  EmitKind kind = emit;
+  if (!leanProject.empty()) {
+    if (kind == EmitKind::MLIR || outputFilename != "-") {
+      error("--lean-project writes a Lean model and takes no -o");
+      return std::nullopt;
+    }
+    if (ns == "Isakit" || ns.find_first_of("./ ") != std::string::npos) {
+      error("--lean-project requires --namespace to be a plain name other "
+            "than Isakit");
+      return std::nullopt;
+    }
+    return EmitKind::Lean;
+  }
+  if (kind == EmitKind::Default) {
+    StringRef ext = sys::path::extension(outputFilename);
+    kind = ext == ".mlir" ? EmitKind::MLIR : EmitKind::Lean;
+  }
+  if (kind == EmitKind::MLIR && !inputFilename.empty()) {
+    error("the input is already static IR");
+    return std::nullopt;
+  }
+  return kind;
+}
+
+int main(int argc, char **argv) {
+  InitLLVM init(argc, argv);
+  cl::HideUnrelatedOptions(category);
+  cl::SetVersionPrinter([](raw_ostream &os) { isakit::printVersion(os); });
+  cl::ParseCommandLineOptions(argc, argv, "isakit\n");
+
+  std::string executable =
+      sys::fs::getMainExecutable(argv[0], reinterpret_cast<void *>(&main));
+  std::string resourceDir = getResourceDir(executable);
+  if (printResourceDir) {
+    outs() << resourceDir << "\n";
+    return 0;
+  }
+
+  std::optional<EmitKind> kind = validate();
+  if (!kind)
+    return 1;
+  if (saveTemps.getNumOccurrences() && saveTemps.empty())
+    saveTemps = ".";
+
+  if (printCommands) {
+    printToolCommands(sys::path::parent_path(executable), *kind);
+    return 0;
+  }
+
+  if (verbose) {
+    isakit::printVersion(errs());
+    errs() << "resource dir: " << resourceDir << "\n";
+  }
+
+  std::optional<isakit::spec::Config> config;
+  if (!configFilename.empty()) {
+    Expected<isakit::spec::Config> read =
+        isakit::spec::readConfig(configFilename);
+    if (!read)
+      return error(toString(read.takeError()));
+    config = std::move(*read);
+  }
+
+  if (!saveTemps.empty())
+    if (std::error_code ec = sys::fs::create_directories(saveTemps))
+      return error("cannot create " + saveTemps + ": " + ec.message());
+
+  mlir::MLIRContext context;
+  context.loadDialect<mlir::arith::ArithDialect, mlir::cf::ControlFlowDialect,
+                      mlir::func::FuncDialect, mlir::scf::SCFDialect,
+                      mlir::ub::UBDialect, circt::comb::CombDialect,
+                      circt::hw::HWDialect, isakit::ap::APDialect,
+                      isakit::isa::ISADialect, isakit::var::VarDialect>();
+  SourceMgr sourceMgr;
+  mlir::SourceMgrDiagnosticHandler diagnostics(sourceMgr, &context);
+
+  mlir::OwningOpRef<mlir::ModuleOp> staticModule;
+  if (!specFilename.empty()) {
+    mlir::OwningOpRef<mlir::ModuleOp> module = loadSpec(context, sourceMgr);
+    if (!module)
+      return 1;
+    if (!saveTemps.empty() && !isMLIRFile(specFilename) &&
+        !writeModule(*module, tempPath(".dynamic.mlirbc"), true))
+      return 1;
+    if (run)
+      return runSpec(*module);
+
+    {
+      StageTimer timer("specialize");
+      if (failed(isakit::spec::prepareModule(*module, *config)))
+        return 1;
+      isakit::spec::EvaluatorOptions options;
+      staticModule =
+          isakit::spec::specialize(*module, *config, options, errs());
+      if (!staticModule)
+        return 1;
+    }
+    if (!noSimplify) {
+      StageTimer timer("simplify");
+      if (failed(isakit::spec::simplify(*staticModule)))
+        return 1;
+    }
+    if (!saveTemps.empty() &&
+        !writeModule(*staticModule, tempPath(".static.mlir"), false))
+      return 1;
+    if (check) {
+      StageTimer timer("check");
+      if (failed(isakit::spec::checkSpecialization(
+              *module, *staticModule, *config, check, seed, errs())))
+        return 2;
+    }
+  } else {
+    staticModule = mlir::parseSourceFile<mlir::ModuleOp>(inputFilename,
+                                                         sourceMgr, &context);
+    if (!staticModule)
+      return 1;
+    if (isakit::isa::getStage(*staticModule) == isakit::isa::Stage::Dynamic)
+      return error(inputFilename + " is dynamic IR, pass it with --spec");
+  }
+
+  if (*kind == EmitKind::MLIR)
+    return writeModule(*staticModule, outputFilename, false) ? 0 : 1;
+
+  StageTimer timer("emit lean");
+  mlir::OwningOpRef<mlir::ModuleOp> prepared(staticModule->clone());
+  if (failed(isakit::lean::prepare(*prepared)))
+    return 1;
+  if (!leanProject.empty() && !writeLeanProject(resourceDir))
+    return 1;
+  std::string path =
+      leanProject.empty() ? std::string(outputFilename) : leanProjectModel();
+  std::error_code ec;
+  ToolOutputFile output(path, ec, sys::fs::OF_None);
+  if (ec)
+    return error("cannot write " + path + ": " + ec.message());
+  isakit::lean::EmitOptions options;
+  options.ns = ns;
+  options.tests = leanTests;
+  options.seed = seed;
+  if (failed(isakit::lean::emit(*prepared, *staticModule, options, output.os(),
+                                errs())))
+    return 1;
+  output.keep();
+  return 0;
+}

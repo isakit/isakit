@@ -17,7 +17,5 @@ target_link_libraries(isakit-spec PRIVATE
   MLIRFuncDialect
   MLIRIR
   MLIRParser
-  MLIRPass
-  MLIRTransforms
   MLIRUBDialect
 )

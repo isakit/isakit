@@ -1,0 +1,44 @@
+; The driver produces the same static IR and Lean model as the developer
+; tools, writes the intermediate modules with --save-temps, and accepts them
+; again in the role their stage gives them.
+;
+; RUN: rm -rf %t && mkdir -p %t && cd %t
+; RUN: %aslref --no-exec --serialize-bin spec.msgpack %S/../Specialize/spec-basic.asl
+; RUN: isakit-import spec.msgpack -o dynamic.mlir
+; RUN: isakit-spec dynamic.mlir --config %S/../Specialize/Inputs/basic.yaml \
+; RUN:   -o expected.mlir
+; RUN: isakit-lean expected.mlir --namespace Basic -o expected.lean
+;
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   -o basic.mlir --save-temps=temps
+; RUN: diff expected.mlir basic.mlir
+; RUN: diff expected.mlir temps/basic.static.mlir
+; RUN: isakit --spec=temps/basic.dynamic.mlirbc \
+; RUN:   --config=%S/../Specialize/Inputs/basic.yaml --namespace=Basic \
+; RUN:   -o basic.lean
+; RUN: diff expected.lean basic.lean
+; RUN: isakit basic.mlir --namespace=Basic -o from-static.lean
+; RUN: diff expected.lean from-static.lean
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   --check=50 --emit=mlir | FileCheck %s
+;
+; RUN: not isakit dynamic.mlir 2>&1 | FileCheck %s --check-prefix=DYNAMIC
+; RUN: not isakit --spec=basic.mlir \
+; RUN:   --config=%S/../Specialize/Inputs/basic.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=STATIC
+;
+; The commands printed by -### reproduce the run.
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   --namespace=Basic -o repro.lean -### > repro.sh
+; RUN: FileCheck %s --check-prefix=COMMANDS < repro.sh
+; RUN: sh repro.sh
+; RUN: diff expected.lean repro.lean
+; REQUIRES: aslref
+
+; CHECK: module attributes {isa.stage = "static"}
+; CHECK: func.func @add_fixed
+; DYNAMIC: error: dynamic.mlir is dynamic IR, pass it with --spec
+; STATIC: error: basic.mlir is static IR, pass it without --spec
+; COMMANDS: isakit-import spec.msgpack -o repro.dynamic.mlir
+; COMMANDS-NEXT: isakit-spec repro.dynamic.mlir --config {{.*}}basic.yaml -o repro.static.mlir
+; COMMANDS-NEXT: isakit-lean repro.static.mlir --namespace Basic -o repro.lean
