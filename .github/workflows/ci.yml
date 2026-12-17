@@ -1,0 +1,67 @@
+# Builds isakit against the cached toolchain and runs the regression tests,
+# including those that need aslref, the Arm specification, and Lean.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The importer is tested with clang, which evaluates function arguments in
+# the order the tests expect.
+env:
+  CC: clang
+  CXX: clang++
+
+jobs:
+  spec:
+    uses: ./.github/workflows/spec.yml
+
+  toolchain:
+    uses: ./.github/workflows/toolchain.yml
+
+  test:
+    needs: [spec, toolchain]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install cmake==3.31.6 ninja==1.11.1.4 lit
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: toolchain
+          key: ${{ needs.toolchain.outputs.key }}
+          fail-on-cache-miss: true
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: external/herdtools7
+          key: ${{ needs.spec.outputs.herdtools7-key }}
+          fail-on-cache-miss: true
+
+      - name: Install Lean
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build isakit
+        run: |
+          cmake -G Ninja -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMLIR_DIR="$PWD/toolchain/lib/cmake/mlir" \
+            -DCIRCT_DIR="$PWD/toolchain/lib/cmake/circt" \
+            -DLLVM_EXTERNAL_LIT="$(command -v lit)"
+          cmake --build build
+
+      - name: Test isakit
+        run: cmake --build build --target check-isakit

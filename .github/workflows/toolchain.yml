@@ -1,0 +1,59 @@
+# Builds LLVM, MLIR, and CIRCT from the circt submodule with dist/release.sh
+# and caches the installation by the CIRCT revision and the script. Callers
+# restore the cache under the key this workflow outputs.
+name: Toolchain
+
+on:
+  workflow_call:
+    outputs:
+      key:
+        description: Cache key of the toolchain
+        value: ${{ jobs.toolchain.outputs.key }}
+
+# The importer is tested with clang, which evaluates function arguments in
+# the order the tests expect.
+env:
+  CC: clang
+  CXX: clang++
+
+jobs:
+  toolchain:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    outputs:
+      key: ${{ steps.revision.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the toolchain revision
+        id: revision
+        run: |
+          circt=$(git rev-parse HEAD:circt)
+          echo "key=toolchain-ubuntu-22.04-$circt-${{ hashFiles('dist/release.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: toolchain
+          key: ${{ steps.revision.outputs.key }}
+          lookup-only: true
+
+      - name: Install build tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install cmake==3.31.6 ninja==1.11.1.4
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Build the toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --recursive --depth 1
+          WORK_DIR="$RUNNER_TEMP/release" TOOLCHAIN_DIR="$PWD/toolchain" \
+            dist/release.sh toolchain
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: toolchain
+          key: ${{ steps.revision.outputs.key }}
