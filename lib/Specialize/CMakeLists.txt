@@ -1,8 +1,16 @@
 add_llvm_library(IsakitSpecialize
+  Check.cpp
+  Config.cpp
+  Configured.cpp
   Evaluator.cpp
+  PartialEvaluator.cpp
   Value.cpp
 
+  LINK_COMPONENTS
+  Support
+
   LINK_LIBS
+  CIRCTComb
   CIRCTHW
   IsakitAP
   IsakitISA
@@ -11,6 +19,8 @@ add_llvm_library(IsakitSpecialize
   MLIRControlFlowDialect
   MLIRFuncDialect
   MLIRIR
+  MLIRPass
   MLIRSideEffectInterfaces
+  MLIRTransforms
   MLIRUBDialect
 )

@@ -1,0 +1,4 @@
+roots:
+  - name: label
+    function: instr_label
+    encoding: '0000 0000 0000 0000 0000 0000 0000 000x'

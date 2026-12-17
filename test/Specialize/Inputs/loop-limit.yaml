@@ -1,0 +1,4 @@
+roots:
+  - name: count_limited
+    function: instr_count_limited
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

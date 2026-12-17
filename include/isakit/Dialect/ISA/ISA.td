@@ -154,6 +154,24 @@ def ISA_ArbitraryOp : ISA_Op<"arbitrary"> {
   let hasVerifier = 1;
 }
 
+def ISA_CutOp : ISA_Op<"cut", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "an abstract operation";
+  let description = [{
+    A call to a function that a specialization leaves abstract. The callee
+    names the function of the dynamic IR, which the static IR does not
+    contain, and the backends model the operation without its body.
+
+    ```mlir
+    %r = isa.cut @PhysMemRead(%address) : (i64) -> i32
+    ```
+  }];
+  let arguments = (ins FlatSymbolRefAttr:$callee, Variadic<AnyType>:$args);
+  let results = (outs Variadic<AnyType>:$results);
+  let assemblyFormat = [{
+    $callee `(` $args `)` attr-dict `:` functional-type($args, $results)
+  }];
+}
+
 def ISA_PrintOp : ISA_Op<"print", [MemoryEffects<[MemWrite]>]> {
   let summary = "prints values";
   let arguments = (ins Variadic<AnyType>:$args, UnitAttr:$newline,

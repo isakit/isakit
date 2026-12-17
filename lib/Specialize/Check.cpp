@@ -1,0 +1,473 @@
+//===- Check.cpp - Differential testing of specializations ----------------===//
+//
+// Each trial draws values for the arguments of a residual function and runs
+// it in interpreter mode. It then runs the dynamic IR of the root from the
+// initial globals with the pinned values and the drawn inputs stored in them,
+// with the encoding assembled from the drawn bits, and compares the outcome,
+// the payload of an exception, and every output. A write to a global that is
+// not an output is a difference too. The results of cuts are drawn in the
+// residual run and replayed in the dynamic run for the same arguments.
+//
+//===----------------------------------------------------------------------===//
+
+#include "Configured.h"
+#include "isakit/Dialect/AP/AP.h"
+#include "isakit/Dialect/AP/Arith.h"
+#include "isakit/Dialect/ISA/ISA.h"
+#include "isakit/Dialect/Var/Var.h"
+#include "isakit/Specialize/PartialEvaluator.h"
+
+#include "circt/Dialect/HW/HWTypes.h"
+#include "llvm/ADT/Hashing.h"
+
+#include <random>
+
+using namespace mlir;
+using namespace isakit::spec;
+namespace ap = isakit::ap;
+namespace num = isakit::ap::num;
+namespace var = isakit::var;
+namespace ISA = isakit::isa;
+namespace hw = circt::hw;
+using llvm::APInt;
+
+/// Returns the bits of a residual value.
+static APInt residualBits(const RuntimeValue &v) {
+  if (v.getKind() == RuntimeValue::Kind::Bool)
+    return APInt(1, v.getBool());
+  if (v.getKind() == RuntimeValue::Kind::Label)
+    return APInt(32, v.getLabel());
+  return v.getBits();
+}
+
+/// Converts a residual value to the value of the dynamic IR it stands for.
+static RuntimeValue toDynamic(const RuntimeValue &residual, Type type) {
+  if (auto structType = llvm::dyn_cast<hw::StructType>(type)) {
+    if (residual.getKind() != RuntimeValue::Kind::Aggregate)
+      return RuntimeValue();
+    Elements fields;
+    for (auto [v, field] :
+         llvm::zip(residual.getElements(), structType.getElements()))
+      fields.push_back(toDynamic(v, field.type));
+    return RuntimeValue::aggregate(std::move(fields));
+  }
+  if (residual.isUnspecified())
+    return residual;
+  APInt bits = residualBits(residual);
+  if (llvm::isa<ap::BitsType>(type))
+    return RuntimeValue::bits(bits);
+  if (llvm::isa<ap::IntType>(type))
+    return RuntimeValue::integer(bits);
+  if (type.isInteger(1))
+    return RuntimeValue::boolean(bits.getBoolValue());
+  if (llvm::isa<ISA::EnumType>(type))
+    return RuntimeValue::label(bits.getZExtValue());
+  return RuntimeValue();
+}
+
+/// Returns whether a residual value stands for a value of the dynamic IR.
+static bool matches(const RuntimeValue &residual, const RuntimeValue &dynamic,
+                    Type type) {
+  if (residual.isUnspecified())
+    return true;
+  return equal(toDynamic(residual, type), dynamic);
+}
+
+static std::string describe(const RuntimeValue &v) {
+  std::string text;
+  llvm::raw_string_ostream os(text);
+  switch (v.getKind()) {
+  case RuntimeValue::Kind::Int:
+    v.getInt().print(os, /*isSigned=*/true);
+    break;
+  case RuntimeValue::Kind::Bits:
+    printValue(os, v, Type());
+    break;
+  case RuntimeValue::Kind::Bool:
+    os << (v.getBool() ? "TRUE" : "FALSE");
+    break;
+  case RuntimeValue::Kind::Label:
+    os << "label " << v.getLabel();
+    break;
+  case RuntimeValue::Kind::Aggregate: {
+    os << "{";
+    llvm::interleaveComma(v.getElements(), os,
+                          [&](const RuntimeValue &e) { os << describe(e); });
+    os << "}";
+    break;
+  }
+  default:
+    os << "?";
+    break;
+  }
+  return text;
+}
+
+/// Returns a copy of a value with the element at a path replaced.
+static RuntimeValue withLeaf(const RuntimeValue &base, ArrayRef<unsigned> path,
+                             const RuntimeValue &leaf) {
+  if (path.empty())
+    return leaf;
+  if (base.getKind() != RuntimeValue::Kind::Aggregate ||
+      path.front() >= base.getElements().size())
+    return base;
+  RuntimeValue copy = base;
+  Elements &elements = copy.getMutableElements();
+  elements[path.front()] =
+      withLeaf(elements[path.front()], path.drop_front(), leaf);
+  return copy;
+}
+
+static RuntimeValue leafOf(const RuntimeValue &base, ArrayRef<unsigned> path) {
+  RuntimeValue v = base;
+  for (unsigned index : path) {
+    if (v.getKind() != RuntimeValue::Kind::Aggregate ||
+        index >= v.getElements().size())
+      return RuntimeValue();
+    v = v.getElements()[index];
+  }
+  return v;
+}
+
+namespace {
+
+struct CutRecord {
+  std::string callee;
+  SmallVector<RuntimeValue> args;
+  SmallVector<RuntimeValue> results;
+};
+
+class Checker {
+public:
+  Checker(ModuleOp dynamic, ModuleOp residual, const Config &config,
+          uint64_t seed, llvm::raw_ostream &err)
+      : dynamic(dynamic), residual(residual), config(config), err(err),
+        random(seed), reference(dynamic, options, llvm::nulls(), llvm::nulls()),
+        specialized(residual, options, llvm::nulls(), err) {}
+
+  LogicalResult run(unsigned trials);
+
+private:
+  ModuleOp dynamic, residual;
+  const Config &config;
+  llvm::raw_ostream &err;
+  std::mt19937_64 random;
+  EvaluatorOptions options;
+  Machine reference, specialized;
+  DenseMap<StringAttr, RuntimeValue> initial;
+  std::vector<std::pair<StatePath, RuntimeValue>> pinned;
+  unsigned differences = 0;
+
+  bool checkRoot(const Root &root, unsigned trial);
+  RuntimeValue draw(Type type, ArrayAttr range);
+  void report(const Root &root, unsigned trial, ArrayRef<RuntimeValue> args,
+              func::FuncOp fn, const Twine &message);
+};
+
+} // namespace
+
+RuntimeValue Checker::draw(Type type, ArrayAttr range) {
+  unsigned width = type.getIntOrFloatBitWidth();
+  APInt value(width, 0);
+  if (range) {
+    APInt lo = llvm::cast<ap::IntAttr>(range[0]).getValue();
+    APInt hi = llvm::cast<ap::IntAttr>(range[1]).getValue();
+    APInt span = num::add(num::sub(hi, lo), num::integer(1));
+    uint64_t size =
+        span.getActiveBits() > 63 ? UINT64_MAX : span.getZExtValue();
+    APInt offset(64, size == UINT64_MAX ? random() : random() % size);
+    value = num::add(lo, num::normalize(offset.zext(65))).sextOrTrunc(width);
+  } else {
+    for (unsigned i = 0; i < width; ++i)
+      if (random() & 1)
+        value.setBit(i);
+  }
+  if (width == 1)
+    return RuntimeValue::boolean(value.getBoolValue());
+  return RuntimeValue::bits(value);
+}
+
+void Checker::report(const Root &root, unsigned trial,
+                     ArrayRef<RuntimeValue> args, func::FuncOp fn,
+                     const Twine &message) {
+  ++differences;
+  if (differences > 10)
+    return;
+  err << "check " << root.name << " trial " << trial << ": " << message << "\n";
+  for (auto [i, arg] : llvm::enumerate(args))
+    err << "  " << fn.getArgAttrOfType<StringAttr>(i, "isa.input").getValue()
+        << " = " << describe(arg) << "\n";
+}
+
+bool Checker::checkRoot(const Root &root, unsigned trial) {
+  auto fn = residual.lookupSymbol<func::FuncOp>(root.name);
+  auto source = dynamic.lookupSymbol<func::FuncOp>(root.function);
+  if (!fn || !source) {
+    err << "check " << root.name << ": the root is missing\n";
+    return false;
+  }
+
+  // Draw the inputs.
+  SmallVector<RuntimeValue> args;
+  for (unsigned i = 0; i < fn.getNumArguments(); ++i)
+    args.push_back(draw(fn.getArgumentTypes()[i],
+                        fn.getArgAttrOfType<ArrayAttr>(i, "isa.range")));
+
+  // Run the specialization, drawing the results of cuts.
+  std::vector<CutRecord> cuts;
+  specialized.setCallHook([&](StringRef callee, ArrayRef<RuntimeValue> values,
+                              Operation *op)
+                              -> std::optional<SmallVector<RuntimeValue>> {
+    CutRecord record{callee.str(), SmallVector<RuntimeValue>(values), {}};
+    llvm::hash_code hash = llvm::hash_value(callee);
+    for (const RuntimeValue &v : values)
+      if (!v.isUnspecified() && v.getKind() != RuntimeValue::Kind::Aggregate)
+        hash = llvm::hash_combine(hash, llvm::hash_value(residualBits(v)));
+    std::mt19937_64 generator(hash);
+    std::function<RuntimeValue(Type)> generate = [&](Type t) -> RuntimeValue {
+      if (auto structType = llvm::dyn_cast<hw::StructType>(t)) {
+        Elements fields;
+        for (auto field : structType.getElements())
+          fields.push_back(generate(field.type));
+        return RuntimeValue::aggregate(std::move(fields));
+      }
+      unsigned width = t.getIntOrFloatBitWidth();
+      APInt v(width, 0);
+      for (unsigned b = 0; b < width; ++b)
+        if (generator() & 1)
+          v.setBit(b);
+      return width == 1 ? RuntimeValue::boolean(v[0]) : RuntimeValue::bits(v);
+    };
+    for (Type t : op->getResultTypes())
+      record.results.push_back(generate(t));
+    cuts.push_back(record);
+    return record.results;
+  });
+  CallResult actual = specialized.call(fn, args);
+  if (actual.outcome != Outcome::Exit || actual.results.empty()) {
+    report(root, trial, args, fn, "the specialization did not return");
+    return false;
+  }
+  auto outcomeType = llvm::cast<ISA::EnumType>(fn.getResultTypes().front());
+  std::string actualOutcome =
+      llvm::cast<StringAttr>(
+          outcomeType.getLabels()[actual.results.front().getLabel()])
+          .str();
+
+  // Prepare the dynamic run.
+  for (auto &[name, value] : initial)
+    reference.getGlobal(name)->value = value;
+  for (auto &[where, value] : pinned) {
+    Cell *cell = reference.getGlobal(where.global);
+    cell->value = withLeaf(cell->value, where.path, value);
+  }
+  APInt instruction(32, 0);
+  llvm::StringMap<RuntimeValue> choices;
+  for (auto [i, arg] : llvm::enumerate(args)) {
+    StringRef name = fn.getArgAttrOfType<StringAttr>(i, "isa.input").getValue();
+    if (name.consume_front("encoding[")) {
+      auto [high, low] = name.drop_back().split(':');
+      unsigned lo = 0;
+      low.getAsInteger(10, lo);
+      instruction.insertBits(residualBits(arg), lo);
+    } else if (name.consume_front("impdef:")) {
+      choices[name] = arg;
+    } else if (name.consume_front("global:")) {
+      std::optional<StatePath> where = resolvePath(dynamic, name);
+      if (!where) {
+        err << "check " << root.name << ": unknown input " << name << "\n";
+        return false;
+      }
+      Cell *cell = reference.getGlobal(where->global);
+      cell->value =
+          withLeaf(cell->value, where->path, toDynamic(arg, where->type));
+    }
+  }
+  if (!root.encoding.empty())
+    for (unsigned bit = 0; bit < 32; ++bit)
+      if (root.encoding[31 - bit] == '1')
+        instruction.setBit(bit);
+  DenseMap<StringAttr, RuntimeValue> before;
+  for (auto &[name, value] : initial)
+    before[name] = reference.getGlobal(name)->value;
+
+  size_t replayed = 0;
+  reference.setCallHook(
+      [&](StringRef callee, ArrayRef<RuntimeValue> values,
+          Operation *op) -> std::optional<SmallVector<RuntimeValue>> {
+        auto function = dynamic.lookupSymbol<func::FuncOp>(callee);
+        if (!function)
+          return std::nullopt;
+        SmallVector<const RuntimeValue *> statics;
+        for (const RuntimeValue &v : values)
+          statics.push_back(&v);
+        ConfiguredCall decision = decideCall(config, function, statics);
+        switch (decision.kind) {
+        case ConfiguredCall::Kind::None:
+          return std::nullopt;
+        case ConfiguredCall::Kind::Value:
+          return SmallVector<RuntimeValue>{decision.value};
+        case ConfiguredCall::Kind::Choice: {
+          auto it = choices.find(decision.choice);
+          if (it == choices.end())
+            return std::nullopt;
+          return SmallVector<RuntimeValue>{
+              toDynamic(it->second, function.getResultTypes().front())};
+        }
+        case ConfiguredCall::Kind::Cut:
+          for (size_t k = replayed; k < cuts.size(); ++k) {
+            CutRecord &record = cuts[k];
+            if (baseName(callee) != record.callee ||
+                record.args.size() != values.size())
+              continue;
+            bool same = true;
+            for (auto [r, v, operand] :
+                 llvm::zip(record.args, values, op->getOperands()))
+              same &= matches(r, v, operand.getType());
+            if (!same)
+              continue;
+            replayed = k + 1;
+            SmallVector<RuntimeValue> results;
+            for (auto [r, type] :
+                 llvm::zip(record.results, op->getResultTypes()))
+              results.push_back(toDynamic(r, type));
+            return results;
+          }
+          return std::nullopt;
+        }
+        return std::nullopt;
+      });
+  SmallVector<RuntimeValue> rootArgs;
+  if (!root.encoding.empty())
+    rootArgs.push_back(RuntimeValue::bits(instruction));
+  CallResult expected = reference.call(source, rootArgs);
+  std::string expectedOutcome;
+  if (expected.outcome == Outcome::DynamicError)
+    expectedOutcome = "Error_" + expected.errorCode;
+  else if (expected.outcome != Outcome::Exit) {
+    report(root, trial, args, fn, "the dynamic IR did not run to an outcome");
+    return false;
+  } else if (expected.exception)
+    expectedOutcome =
+        "Exception_" + expected.exception->getExceptionType().str();
+  else
+    expectedOutcome = "Retired";
+  for (auto &[where, value] : pinned)
+    if (!equal(leafOf(reference.getGlobal(where.global)->value, where.path),
+               value))
+      expectedOutcome = "Unpinned";
+
+  bool ok = true;
+  if (actualOutcome != expectedOutcome) {
+    report(root, trial, args, fn,
+           "outcome " + actualOutcome + ", expected " + expectedOutcome);
+    return false;
+  }
+
+  // Compare the payload and the outputs.
+  SmallVector<StatePath> outputs;
+  for (unsigned i = 1; i < fn.getNumResults(); ++i) {
+    StringRef name =
+        fn.getResultAttrOfType<StringAttr>(i, "isa.output").getValue();
+    if (name.consume_front("payload:")) {
+      if (expected.exception && expectedOutcome != "Unpinned" &&
+          expected.exception->getExceptionType().getValue() == name) {
+        auto decl = dynamic.lookupSymbol<ISA::ExceptionTypeOp>(name);
+        if (!matches(actual.results[i], expected.exception->getPayload(),
+                     decl.getPayload())) {
+          report(root, trial, args, fn,
+                 "payload " + describe(actual.results[i]) + ", expected " +
+                     describe(expected.exception->getPayload()));
+          ok = false;
+        }
+      }
+      continue;
+    }
+    if (!name.consume_front("global:"))
+      continue;
+    std::optional<StatePath> where = resolvePath(dynamic, name);
+    if (!where)
+      continue;
+    outputs.push_back(*where);
+    RuntimeValue final =
+        leafOf(reference.getGlobal(where->global)->value, where->path);
+    if (!matches(actual.results[i], final, where->type)) {
+      report(root, trial, args, fn,
+             "output " + name + " = " + describe(actual.results[i]) +
+                 ", expected " + describe(final));
+      ok = false;
+    }
+  }
+
+  // Every other leaf keeps its value.
+  std::function<void(const RuntimeValue &, const RuntimeValue &, StatePath)>
+      unchanged = [&](const RuntimeValue &now, const RuntimeValue &then,
+                      StatePath where) {
+        if (equal(now, then))
+          return;
+        for (const StatePath &output : outputs)
+          if (output.global == where.global &&
+              ArrayRef(output.path)
+                      .take_front(
+                          std::min(output.path.size(), where.path.size())) ==
+                  ArrayRef(where.path)
+                      .take_front(
+                          std::min(output.path.size(), where.path.size())))
+            if (output.path.size() <= where.path.size())
+              return;
+        for (auto &[pin, value] : pinned)
+          if (pin.global == where.global && pin.path == where.path)
+            return;
+        if (now.getKind() == RuntimeValue::Kind::Aggregate &&
+            then.getKind() == RuntimeValue::Kind::Aggregate &&
+            now.getElements().size() == then.getElements().size()) {
+          for (size_t i = 0; i < now.getElements().size(); ++i) {
+            StatePath child = where;
+            child.path.push_back(i);
+            unchanged(now.getElements()[i], then.getElements()[i], child);
+          }
+          return;
+        }
+        report(root, trial, args, fn,
+               "the dynamic IR writes " + formatPath(dynamic, where) +
+                   ", which is not an output");
+        ok = false;
+      };
+  for (auto &[name, value] : before)
+    unchanged(reference.getGlobal(name)->value, value, {name, {}, Type()});
+  return ok;
+}
+
+LogicalResult Checker::run(unsigned trials) {
+  if (!reference.initialize()) {
+    err << "check: the global initializers failed\n";
+    return failure();
+  }
+  for (auto global : dynamic.getOps<var::GlobalOp>())
+    if (Cell *cell = reference.getGlobal(global.getSymNameAttr()))
+      initial[global.getSymNameAttr()] = cell->value;
+  for (auto &[path, text] : config.pinned) {
+    std::optional<StatePath> where = resolvePath(dynamic, path);
+    if (!where)
+      return failure();
+    RuntimeValue like = leafOf(initial[where->global], where->path);
+    std::optional<RuntimeValue> value = parseValue(text, where->type, &like);
+    if (!value)
+      return failure();
+    pinned.push_back({*where, *value});
+  }
+  for (const Root &root : config.roots)
+    for (unsigned trial = 0; trial < trials; ++trial)
+      checkRoot(root, trial);
+  if (differences)
+    err << "check: " << differences << " differences\n";
+  return success(differences == 0);
+}
+
+LogicalResult isakit::spec::checkSpecialization(ModuleOp dynamic,
+                                                ModuleOp residual,
+                                                const Config &config,
+                                                unsigned trials, uint64_t seed,
+                                                llvm::raw_ostream &err) {
+  return Checker(dynamic, residual, config, seed, err).run(trials);
+}

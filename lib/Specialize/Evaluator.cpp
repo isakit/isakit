@@ -16,6 +16,7 @@
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Specialize/Value.h"
 
+#include "circt/Dialect/Comb/CombOps.h"
 #include "circt/Dialect/HW/HWOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
@@ -46,16 +47,21 @@ struct Frame {
   Operation *pending = nullptr;
 };
 
-class Evaluator {
+} // namespace
+
+class isakit::spec::Machine::Impl {
 public:
-  Evaluator(ModuleOp module, const EvaluatorOptions &options,
-            llvm::raw_ostream &out, llvm::raw_ostream &err)
+  Impl(ModuleOp module, const EvaluatorOptions &options, llvm::raw_ostream &out,
+       llvm::raw_ostream &err)
       : module(module), options(options), out(out), err(err), symbols(module),
         random(options.seed.value_or(0)) {}
 
   EvaluationResult run();
+  bool initialize();
+  CallResult callFunction(func::FuncOp func, ArrayRef<RuntimeValue> args);
+  bool evaluateOp(Operation &op, ArrayRef<RuntimeValue> operands,
+                  SmallVectorImpl<RuntimeValue> &results);
 
-private:
   ModuleOp module;
   const EvaluatorOptions &options;
   llvm::raw_ostream &out;
@@ -71,6 +77,13 @@ private:
   SmallVector<RuntimeValue> returned;
   uint64_t steps = 0;
   EvaluationResult result{Outcome::Exit};
+  CallHook hook;
+  /// Whether an exception leaving the outermost frame is captured as the
+  /// result of a call rather than reported as an error.
+  bool capture = false;
+  std::optional<RuntimeValue> escaped;
+  /// The code of the last dynamic error.
+  std::string errorCode;
 
   bool runFrames();
   bool execute(Operation &op);
@@ -102,8 +115,6 @@ private:
   bool resourceError(Location loc, const Twine &message);
 };
 
-} // namespace
-
 //===----------------------------------------------------------------------===//
 // Diagnostics
 //===----------------------------------------------------------------------===//
@@ -120,16 +131,17 @@ static void printLocation(llvm::raw_ostream &os, Location loc) {
   });
 }
 
-bool Evaluator::dynamicError(Location loc, StringRef code,
-                             const Twine &message) {
+bool Machine::Impl::dynamicError(Location loc, StringRef code,
+                                 const Twine &message) {
   out.flush();
   printLocation(err, loc);
   err << "ASL Dynamic error (DE_" << code << "): " << message << "\n";
+  errorCode = code.str();
   result = {Outcome::DynamicError, 1};
   return false;
 }
 
-bool Evaluator::internalError(Location loc, const Twine &message) {
+bool Machine::Impl::internalError(Location loc, const Twine &message) {
   out.flush();
   printLocation(err, loc);
   err << "internal error: " << message << "\n";
@@ -137,7 +149,7 @@ bool Evaluator::internalError(Location loc, const Twine &message) {
   return false;
 }
 
-bool Evaluator::resourceError(Location loc, const Twine &message) {
+bool Machine::Impl::resourceError(Location loc, const Twine &message) {
   out.flush();
   printLocation(err, loc);
   err << "resource limit: " << message << "\n";
@@ -149,7 +161,7 @@ bool Evaluator::resourceError(Location loc, const Twine &message) {
 // Frames and control flow
 //===----------------------------------------------------------------------===//
 
-bool Evaluator::set(Value value, RuntimeValue v) {
+bool Machine::Impl::set(Value value, RuntimeValue v) {
   unsigned bits = 0;
   switch (v.getKind()) {
   case RuntimeValue::Kind::Int:
@@ -170,7 +182,7 @@ bool Evaluator::set(Value value, RuntimeValue v) {
   return true;
 }
 
-bool Evaluator::setUnspecified(Operation *op, bool poison) {
+bool Machine::Impl::setUnspecified(Operation *op, bool poison) {
   for (Value r : op->getResults())
     stack.back().values[r] = poison ? RuntimeValue::poison() : RuntimeValue();
   return true;
@@ -196,8 +208,8 @@ static uint64_t copiedBits(const RuntimeValue &value) {
 }
 
 /// Checks that an array of copies of an element fits the resource limits.
-bool Evaluator::checkArraySize(uint64_t length, const RuntimeValue &element,
-                               Location loc) {
+bool Machine::Impl::checkArraySize(uint64_t length, const RuntimeValue &element,
+                                   Location loc) {
   if (length > options.maxLength)
     return resourceError(loc, "an array exceeds the length limit");
   uint64_t bits = copiedBits(element);
@@ -206,26 +218,26 @@ bool Evaluator::checkArraySize(uint64_t length, const RuntimeValue &element,
   return true;
 }
 
-SmallVector<RuntimeValue> Evaluator::values(ValueRange range) {
+SmallVector<RuntimeValue> Machine::Impl::values(ValueRange range) {
   SmallVector<RuntimeValue> result;
   for (Value v : range)
     result.push_back(get(v));
   return result;
 }
 
-void Evaluator::enter(Block *block, ArrayRef<RuntimeValue> args) {
+void Machine::Impl::enter(Block *block, ArrayRef<RuntimeValue> args) {
   Frame &frame = stack.back();
   for (auto [arg, value] : llvm::zip(block->getArguments(), args))
     frame.values[arg] = value;
   frame.ip = block->begin();
 }
 
-bool Evaluator::branch(Block *dest, ValueRange operands) {
+bool Machine::Impl::branch(Block *dest, ValueRange operands) {
   enter(dest, values(operands));
   return true;
 }
 
-bool Evaluator::runFrames() {
+bool Machine::Impl::runFrames() {
   while (!stack.empty()) {
     if (++steps > options.maxSteps)
       return resourceError(stack.back().ip->getLoc(),
@@ -237,8 +249,18 @@ bool Evaluator::runFrames() {
   return true;
 }
 
-bool Evaluator::call(Operation *op, StringRef callee,
-                     ArrayRef<RuntimeValue> args) {
+bool Machine::Impl::call(Operation *op, StringRef callee,
+                         ArrayRef<RuntimeValue> args) {
+  if (hook)
+    if (std::optional<SmallVector<RuntimeValue>> results =
+            hook(callee, args, op)) {
+      for (auto [r, v] : llvm::zip(op->getResults(), *results))
+        if (!set(r, v))
+          return false;
+      if (auto invoke = dyn_cast<ISA::InvokeOp>(op))
+        return branch(invoke.getNormalDest(), invoke.getNormalDestOperands());
+      return true;
+    }
   auto func = symbols.lookup<func::FuncOp>(callee);
   if (!func)
     return internalError(op->getLoc(),
@@ -259,8 +281,8 @@ bool Evaluator::call(Operation *op, StringRef callee,
 }
 
 /// Checks that a function may have the given number of active calls.
-bool Evaluator::checkRecursionLimit(func::FuncOp func, unsigned depth,
-                                    Location loc) {
+bool Machine::Impl::checkRecursionLimit(func::FuncOp func, unsigned depth,
+                                        Location loc) {
   Attribute limitAttr = func->getAttr("isa.recurse_limit");
   if (!limitAttr)
     return true;
@@ -281,10 +303,10 @@ bool Evaluator::checkRecursionLimit(func::FuncOp func, unsigned depth,
   return true;
 }
 
-bool Evaluator::ret(ArrayRef<RuntimeValue> results) {
+bool Machine::Impl::ret(ArrayRef<RuntimeValue> results) {
   SmallVector<RuntimeValue> copy(results);
   Operation *owner = stack.back().owner;
-  if (isa<func::FuncOp>(owner))
+  if (llvm::isa<func::FuncOp>(owner))
     --active[owner];
   stack.pop_back();
   if (stack.empty()) {
@@ -301,12 +323,16 @@ bool Evaluator::ret(ArrayRef<RuntimeValue> results) {
   return true;
 }
 
-bool Evaluator::raise(RuntimeValue exception, Location loc) {
+bool Machine::Impl::raise(RuntimeValue exception, Location loc) {
   while (true) {
     Operation *owner = stack.back().owner;
-    if (isa<func::FuncOp>(owner))
+    if (llvm::isa<func::FuncOp>(owner))
       --active[owner];
     stack.pop_back();
+    if (stack.empty() && capture) {
+      escaped = exception;
+      return true;
+    }
     if (stack.empty())
       return dynamicError(loc, "UE",
                           "uncaught exception " +
@@ -327,7 +353,7 @@ bool Evaluator::raise(RuntimeValue exception, Location loc) {
 // Unspecified values
 //===----------------------------------------------------------------------===//
 
-APInt Evaluator::randomBelow(const APInt &bound) {
+APInt Machine::Impl::randomBelow(const APInt &bound) {
   unsigned width = bound.getActiveBits() + 64;
   APInt value(width, 0);
   for (unsigned i = 0; i < width; i += 64)
@@ -338,9 +364,9 @@ APInt Evaluator::randomBelow(const APInt &bound) {
 /// Advances past the shape operands and integers of a type.
 static void skipShape(Type type, ArrayRef<int64_t> ranges, size_t &operand,
                       size_t &integer) {
-  if (isa<ap::IntType>(type)) {
+  if (llvm::isa<ap::IntType>(type)) {
     operand += 2 * ranges[integer++];
-  } else if (isa<ap::BitsType>(type)) {
+  } else if (llvm::isa<ap::BitsType>(type)) {
     ++operand;
   } else if (auto array = dyn_cast<ISA::ArrayType>(type)) {
     ++operand;
@@ -352,9 +378,9 @@ static void skipShape(Type type, ArrayRef<int64_t> ranges, size_t &operand,
 }
 
 std::optional<RuntimeValue>
-Evaluator::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
-                     ArrayRef<int64_t> ranges, size_t &operand, size_t &integer,
-                     Location loc) {
+Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
+                         ArrayRef<int64_t> ranges, size_t &operand,
+                         size_t &integer, Location loc) {
   auto fail = [&](const Twine &message) -> std::optional<RuntimeValue> {
     internalError(loc, message);
     return std::nullopt;
@@ -370,7 +396,7 @@ Evaluator::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
       resourceError(loc, "ARBITRARY exceeds a size limit");
     return n;
   };
-  if (isa<ap::IntType>(type)) {
+  if (llvm::isa<ap::IntType>(type)) {
     int64_t count = ranges[integer++];
     if (count == 0)
       return RuntimeValue::integer(
@@ -396,7 +422,7 @@ Evaluator::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
     return RuntimeValue::integer(
         num::add(low, offset.zext(offset.getBitWidth() + 1)));
   }
-  if (isa<ap::BitsType>(type)) {
+  if (llvm::isa<ap::BitsType>(type)) {
     std::optional<uint64_t> width = size(shape[operand++], options.maxBits);
     if (!width)
       return std::nullopt;
@@ -446,9 +472,17 @@ Evaluator::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
   }
   if (type.isInteger(1))
     return RuntimeValue::boolean(options.seed && (random() & 1));
-  if (isa<ap::RealType>(type))
+  if (auto integerType = llvm::dyn_cast<IntegerType>(type)) {
+    APInt bits(integerType.getWidth(), 0);
+    if (options.seed)
+      for (unsigned i = 0; i < integerType.getWidth(); ++i)
+        if (random() & 1)
+          bits.setBit(i);
+    return RuntimeValue::bits(bits);
+  }
+  if (llvm::isa<ap::RealType>(type))
     return RuntimeValue::real({APInt(1, 0), num::integer(1)});
-  if (isa<ISA::StringType>(type))
+  if (llvm::isa<ISA::StringType>(type))
     return RuntimeValue::string("");
   if (auto enumType = dyn_cast<ISA::EnumType>(type))
     return RuntimeValue::label(
@@ -460,8 +494,8 @@ Evaluator::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
 // Operations
 //===----------------------------------------------------------------------===//
 
-std::optional<RuntimeValue> Evaluator::constant(Attribute attr, Type type,
-                                                Location loc) {
+std::optional<RuntimeValue> Machine::Impl::constant(Attribute attr, Type type,
+                                                    Location loc) {
   if (auto value = dyn_cast<ap::IntAttr>(attr))
     return RuntimeValue::integer(value.getValue());
   if (auto value = dyn_cast<ap::BitsAttr>(attr))
@@ -470,8 +504,10 @@ std::optional<RuntimeValue> Evaluator::constant(Attribute attr, Type type,
     return RuntimeValue::real({value.getNumerator(), value.getDenominator()});
   if (auto value = dyn_cast<IntegerAttr>(attr); value && type.isInteger(1))
     return RuntimeValue::boolean(value.getValue().getBoolValue());
+  if (auto value = dyn_cast<IntegerAttr>(attr); value && type.isInteger())
+    return RuntimeValue::bits(value.getValue());
   if (auto value = dyn_cast<StringAttr>(attr)) {
-    if (isa<ISA::StringType>(type))
+    if (llvm::isa<ISA::StringType>(type))
       return RuntimeValue::string(value.str());
     if (auto enumType = dyn_cast<ISA::EnumType>(type))
       if (std::optional<unsigned> index =
@@ -500,7 +536,7 @@ std::optional<RuntimeValue> Evaluator::constant(Attribute attr, Type type,
   return std::nullopt;
 }
 
-bool Evaluator::checkFact(Operation *op, bool holds) {
+bool Machine::Impl::checkFact(Operation *op, bool holds) {
   if (!holds)
     return internalError(op->getLoc(),
                          "violated fact in " + op->getName().getStringRef());
@@ -511,11 +547,12 @@ bool Evaluator::checkFact(Operation *op, bool holds) {
 /// results instead of observing them or deciding its result without them.
 static bool propagatesUnspecified(Operation &op) {
   return op.getNumResults() > 0 && isMemoryEffectFree(&op) &&
-         !isa<arith::SelectOp, arith::AndIOp, arith::OrIOp, ap::IntAssumeOp,
-              ap::BitsAssumeWidthOp, ISA::ArrayAssumeLengthOp>(op);
+         !llvm::isa<arith::SelectOp, arith::AndIOp, arith::OrIOp,
+                    ap::IntAssumeOp, ap::BitsAssumeWidthOp,
+                    ISA::ArrayAssumeLengthOp>(op);
 }
 
-bool Evaluator::execute(Operation &op) {
+bool Machine::Impl::execute(Operation &op) {
   auto unspecified = [&](Value v) { return get(v).isUnspecified(); };
   auto poison = [&](Value v) { return get(v).isPoison(); };
   if (propagatesUnspecified(op) && llvm::any_of(op.getOperands(), unspecified))
@@ -547,6 +584,21 @@ bool Evaluator::execute(Operation &op) {
   };
   auto sameWidth = [&](Value a, Value b) {
     return Bv(a).getBitWidth() == Bv(b).getBitWidth();
+  };
+  // Values of builtin integer types are booleans for i1 and bitvectors
+  // otherwise.
+  auto builtin = [&](Value v) -> APInt {
+    const RuntimeValue &r = get(v);
+    if (r.getKind() == RuntimeValue::Kind::Bool)
+      return APInt(1, r.getBool());
+    if (r.getKind() == RuntimeValue::Kind::Label)
+      return APInt(v.getType().getIntOrFloatBitWidth(), r.getLabel());
+    return r.getBits();
+  };
+  auto fromBuiltin = [](const APInt &v, Type type) {
+    if (type.isInteger(1))
+      return RuntimeValue::boolean(v.getBoolValue());
+    return RuntimeValue::bits(v);
   };
 
   return llvm::TypeSwitch<Operation *, bool>(&op)
@@ -610,6 +662,42 @@ bool Evaluator::execute(Operation &op) {
         if (!v)
           return resourceError(o.getLoc(), "a slice exceeds the bit limit");
         return bits(o, *v);
+      })
+      .Case([&](ap::IntMinOp o) {
+        return integer(o, num::min(I(o.getLhs()), I(o.getRhs())));
+      })
+      .Case([&](ap::IntMaxOp o) {
+        return integer(o, num::max(I(o.getLhs()), I(o.getRhs())));
+      })
+      .Case([&](ap::IntAbsOp o) {
+        return integer(o, num::absolute(I(o.getOperand())));
+      })
+      .Case<ap::BitsShlOp, ap::BitsLShrOp, ap::BitsAShrOp, ap::BitsRotrOp,
+            ap::BitsRotlOp>([&](auto o) {
+        using Op = std::decay_t<decltype(o)>;
+        num::Shift kind =
+            std::is_same_v<Op, ap::BitsShlOp>    ? num::Shift::Left
+            : std::is_same_v<Op, ap::BitsLShrOp> ? num::Shift::LogicalRight
+            : std::is_same_v<Op, ap::BitsAShrOp> ? num::Shift::ArithmeticRight
+            : std::is_same_v<Op, ap::BitsRotrOp> ? num::Shift::RotateRight
+                                                 : num::Shift::RotateLeft;
+        std::optional<APInt> v =
+            num::shift(kind, Bv(o.getInput()), I(o.getAmount()));
+        return v ? bits(o, *v) : setUnspecified(o);
+      })
+      .Case<ap::BitsZExtOp, ap::BitsSExtOp, ap::BitsReplicateOp>([&](auto o) {
+        using Op = std::decay_t<decltype(o)>;
+        const APInt &width = I(o.getWidth());
+        if (!width.isNegative() && !num::asSmall(width, options.maxBits))
+          return resourceError(o.getLoc(), "a value exceeds the bit limit");
+        std::optional<APInt> v;
+        if constexpr (std::is_same_v<Op, ap::BitsZExtOp>)
+          v = num::zeroExtend(Bv(o.getInput()), width, options.maxBits);
+        else if constexpr (std::is_same_v<Op, ap::BitsSExtOp>)
+          v = num::signExtend(Bv(o.getInput()), width, options.maxBits);
+        else
+          v = num::replicate(Bv(o.getInput()), width, options.maxBits);
+        return v ? bits(o, *v) : setUnspecified(o);
       })
       .Case([&](ap::IntFloorLog2Op o) {
         return maybeInt(o, num::floorLog2(I(o.getOperand())));
@@ -1002,6 +1090,158 @@ bool Evaluator::execute(Operation &op) {
           return false;
         return raise(get(o.getException()), o.getLoc());
       })
+      // Static IR.
+      .Case([&](circt::hw::ConstantOp o) {
+        return set(o, fromBuiltin(o.getValue(), o.getType()));
+      })
+      .Case<circt::comb::AddOp, circt::comb::MulOp, circt::comb::AndOp,
+            circt::comb::OrOp, circt::comb::XorOp>([&](auto o) {
+        using Op = std::decay_t<decltype(o)>;
+        APInt acc = builtin(o.getInputs().front());
+        for (Value input : o.getInputs().drop_front()) {
+          APInt v = builtin(input);
+          if constexpr (std::is_same_v<Op, circt::comb::AddOp>)
+            acc += v;
+          else if constexpr (std::is_same_v<Op, circt::comb::MulOp>)
+            acc *= v;
+          else if constexpr (std::is_same_v<Op, circt::comb::AndOp>)
+            acc &= v;
+          else if constexpr (std::is_same_v<Op, circt::comb::OrOp>)
+            acc |= v;
+          else
+            acc ^= v;
+        }
+        return set(o, fromBuiltin(acc, o.getType()));
+      })
+      .Case<circt::comb::SubOp, circt::comb::ShlOp, circt::comb::ShrUOp,
+            circt::comb::ShrSOp, circt::comb::DivSOp, circt::comb::DivUOp,
+            circt::comb::ModSOp, circt::comb::ModUOp>([&](auto o) {
+        using Op = std::decay_t<decltype(o)>;
+        APInt a = builtin(o.getLhs()), b = builtin(o.getRhs());
+        unsigned width = a.getBitWidth();
+        APInt r;
+        if constexpr (std::is_same_v<Op, circt::comb::SubOp>) {
+          r = a - b;
+        } else if constexpr (std::is_same_v<Op, circt::comb::ShlOp> ||
+                             std::is_same_v<Op, circt::comb::ShrUOp> ||
+                             std::is_same_v<Op, circt::comb::ShrSOp>) {
+          uint64_t amount = b.getLimitedValue(width);
+          if constexpr (std::is_same_v<Op, circt::comb::ShlOp>)
+            r = amount >= width ? APInt(width, 0) : a.shl(amount);
+          else if constexpr (std::is_same_v<Op, circt::comb::ShrUOp>)
+            r = amount >= width ? APInt(width, 0) : a.lshr(amount);
+          else
+            r = a.ashr(std::min<uint64_t>(amount, width - 1));
+        } else {
+          if (b.isZero())
+            return setUnspecified(o);
+          if constexpr (std::is_same_v<Op, circt::comb::DivSOp>)
+            r = a.sdiv(b);
+          else if constexpr (std::is_same_v<Op, circt::comb::DivUOp>)
+            r = a.udiv(b);
+          else if constexpr (std::is_same_v<Op, circt::comb::ModSOp>)
+            r = a.srem(b);
+          else
+            r = a.urem(b);
+        }
+        return set(o, fromBuiltin(r, o.getType()));
+      })
+      .Case([&](circt::comb::ICmpOp o) {
+        APInt a = builtin(o.getLhs()), b = builtin(o.getRhs());
+        bool r = false;
+        using P = circt::comb::ICmpPredicate;
+        switch (o.getPredicate()) {
+        case P::eq:
+        case P::ceq:
+        case P::weq:
+          r = a == b;
+          break;
+        case P::ne:
+        case P::cne:
+        case P::wne:
+          r = a != b;
+          break;
+        case P::slt:
+          r = a.slt(b);
+          break;
+        case P::sle:
+          r = a.sle(b);
+          break;
+        case P::sgt:
+          r = a.sgt(b);
+          break;
+        case P::sge:
+          r = a.sge(b);
+          break;
+        case P::ult:
+          r = a.ult(b);
+          break;
+        case P::ule:
+          r = a.ule(b);
+          break;
+        case P::ugt:
+          r = a.ugt(b);
+          break;
+        case P::uge:
+          r = a.uge(b);
+          break;
+        }
+        return boolean(o, r);
+      })
+      .Case([&](circt::comb::ExtractOp o) {
+        unsigned width = o.getType().getIntOrFloatBitWidth();
+        return set(
+            o,
+            fromBuiltin(builtin(o.getInput()).extractBits(width, o.getLowBit()),
+                        o.getType()));
+      })
+      .Case([&](circt::comb::ConcatOp o) {
+        APInt result = APInt::getZeroWidth();
+        for (Value input : o.getInputs()) {
+          APInt part = builtin(input);
+          result = result.getBitWidth() ? result.concat(part) : part;
+        }
+        return set(o, fromBuiltin(result, o.getType()));
+      })
+      .Case([&](circt::comb::ReplicateOp o) {
+        APInt part = builtin(o.getInput());
+        APInt result = part;
+        unsigned times = o.getType().getIntOrFloatBitWidth() /
+                         std::max(1u, part.getBitWidth());
+        for (unsigned i = 1; i < times; ++i)
+          result = result.concat(part);
+        return set(o, fromBuiltin(result, o.getType()));
+      })
+      .Case([&](circt::comb::MuxOp o) {
+        return set(o,
+                   get(B(o.getCond()) ? o.getTrueValue() : o.getFalseValue()));
+      })
+      .Case<arith::ExtUIOp, arith::ExtSIOp, arith::TruncIOp>([&](auto o) {
+        using Op = std::decay_t<decltype(o)>;
+        unsigned width = o.getType().getIntOrFloatBitWidth();
+        APInt v = builtin(o.getIn());
+        if constexpr (std::is_same_v<Op, arith::ExtUIOp>)
+          v = v.zext(width);
+        else if constexpr (std::is_same_v<Op, arith::ExtSIOp>)
+          v = v.sext(width);
+        else
+          v = v.trunc(width);
+        return set(o, fromBuiltin(v, o.getType()));
+      })
+      .Case([&](ISA::CutOp o) {
+        if (!hook)
+          return internalError(o.getLoc(), "no implementation of the cut @" +
+                                               o.getCallee());
+        std::optional<SmallVector<RuntimeValue>> results =
+            hook(o.getCallee(), values(o.getArgs()), o);
+        if (!results)
+          return internalError(o.getLoc(), "no implementation of the cut @" +
+                                               o.getCallee());
+        for (auto [r, v] : llvm::zip(o.getResults(), *results))
+          if (!set(r, v))
+            return false;
+        return true;
+      })
       .Default([&](Operation *o) {
         return internalError(o->getLoc(), "unsupported operation " +
                                               o->getName().getStringRef());
@@ -1012,12 +1252,7 @@ bool Evaluator::execute(Operation &op) {
 // Program
 //===----------------------------------------------------------------------===//
 
-EvaluationResult Evaluator::run() {
-  auto main = symbols.lookup<func::FuncOp>("main");
-  if (!main || main.isExternal() || main.getNumArguments() != 0) {
-    dynamicError(module.getLoc(), "NEP", "no function main to run");
-    return result;
-  }
+bool Machine::Impl::initialize() {
   for (auto global : module.getOps<var::GlobalOp>()) {
     auto cell = std::make_shared<Cell>();
     cell->global = global.getSymNameAttr();
@@ -1027,14 +1262,23 @@ EvaluationResult Evaluator::run() {
     stack.push_back(Frame{global, {}, {}, nullptr});
     enter(&global.getInitializer().front(), {});
     if (!runFrames())
-      return result;
-    if (returned.empty() || returned.front().isUnspecified()) {
-      internalError(global.getLoc(),
-                    "unspecified initial value of @" + global.getSymName());
-      return result;
-    }
+      return false;
+    if (returned.empty() || returned.front().isUnspecified())
+      return internalError(global.getLoc(), "unspecified initial value of @" +
+                                                global.getSymName());
     globals[global.getSymNameAttr()]->value = returned.front();
   }
+  return true;
+}
+
+EvaluationResult Machine::Impl::run() {
+  auto main = symbols.lookup<func::FuncOp>("main");
+  if (!main || main.isExternal() || main.getNumArguments() != 0) {
+    dynamicError(module.getLoc(), "NEP", "no function main to run");
+    return result;
+  }
+  if (!initialize())
+    return result;
   if (!checkRecursionLimit(main, 1, main.getLoc()))
     return result;
   stack.push_back(Frame{main, {}, {}, nullptr});
@@ -1051,10 +1295,71 @@ EvaluationResult Evaluator::run() {
           returned.front().getInt().sextOrTrunc(64).getSExtValue()};
 }
 
+CallResult Machine::Impl::callFunction(func::FuncOp func,
+                                       ArrayRef<RuntimeValue> args) {
+  CallResult call;
+  stack.clear();
+  escaped.reset();
+  returned.clear();
+  errorCode.clear();
+  result = {Outcome::Exit};
+  capture = true;
+  stack.push_back(Frame{func, {}, {}, nullptr});
+  active[func] = 1;
+  enter(&func.getBody().front(), args);
+  bool completed = runFrames();
+  capture = false;
+  active.clear();
+  stack.clear();
+  call.outcome = completed ? Outcome::Exit : result.outcome;
+  call.results = returned;
+  call.exception = escaped;
+  call.errorCode = errorCode;
+  return call;
+}
+
+bool Machine::Impl::evaluateOp(Operation &op, ArrayRef<RuntimeValue> operands,
+                               SmallVectorImpl<RuntimeValue> &results) {
+  stack.push_back(Frame{&op, {}, {}, nullptr});
+  for (auto [operand, value] : llvm::zip(op.getOperands(), operands))
+    stack.back().values[operand] = value;
+  bool ok = execute(op);
+  if (ok)
+    for (Value r : op.getResults())
+      results.push_back(stack.back().values[r]);
+  stack.pop_back();
+  return ok;
+}
+
+Machine::Machine(ModuleOp module, const EvaluatorOptions &options,
+                 llvm::raw_ostream &out, llvm::raw_ostream &err)
+    : impl(std::make_unique<Impl>(module, options, out, err)) {}
+
+Machine::~Machine() = default;
+
+void Machine::setCallHook(CallHook hook) { impl->hook = std::move(hook); }
+
+bool Machine::initialize() { return impl->initialize(); }
+
+Cell *Machine::getGlobal(StringAttr name) {
+  auto it = impl->globals.find(name);
+  return it == impl->globals.end() ? nullptr : it->second.get();
+}
+
+CallResult Machine::call(func::FuncOp func, ArrayRef<RuntimeValue> args) {
+  return impl->callFunction(func, args);
+}
+
+bool Machine::evaluate(Operation &op, ArrayRef<RuntimeValue> operands,
+                       SmallVectorImpl<RuntimeValue> &results) {
+  return impl->evaluateOp(op, operands, results);
+}
+
+EvaluationResult Machine::run() { return impl->run(); }
+
 EvaluationResult isakit::spec::evaluate(ModuleOp module,
                                         const EvaluatorOptions &options,
                                         llvm::raw_ostream &out,
                                         llvm::raw_ostream &err) {
-  Evaluator evaluator(module, options, out, err);
-  return evaluator.run();
+  return Machine(module, options, out, err).run();
 }

@@ -76,6 +76,37 @@ Elements &RuntimeValue::getMutableElements() {
   return *elements;
 }
 
+bool spec::equal(const RuntimeValue &a, const RuntimeValue &b) {
+  if (a.getKind() != b.getKind())
+    return false;
+  switch (a.getKind()) {
+  case RuntimeValue::Kind::Unspecified:
+  case RuntimeValue::Kind::Poison:
+    return true;
+  case RuntimeValue::Kind::Int:
+    return ap::num::compare(a.getInt(), b.getInt()) == 0;
+  case RuntimeValue::Kind::Bits:
+    return a.getBits().getBitWidth() == b.getBits().getBitWidth() &&
+           a.getBits() == b.getBits();
+  case RuntimeValue::Kind::Real:
+    return ap::num::compare(a.getReal(), b.getReal()) == 0;
+  case RuntimeValue::Kind::Bool:
+    return a.getBool() == b.getBool();
+  case RuntimeValue::Kind::String:
+    return a.getString() == b.getString();
+  case RuntimeValue::Kind::Label:
+    return a.getLabel() == b.getLabel();
+  case RuntimeValue::Kind::Aggregate:
+    return llvm::equal(a.getElements(), b.getElements(), equal);
+  case RuntimeValue::Kind::Exception:
+    return a.getExceptionType() == b.getExceptionType() &&
+           equal(a.getPayload(), b.getPayload());
+  case RuntimeValue::Kind::Ref:
+    return &a.getCell() == &b.getCell();
+  }
+  return false;
+}
+
 /// Prints a bitvector in hexadecimal as the herdtools7 bitvector printer
 /// does: one digit for a partial top byte of at most four bits, two digits
 /// for a larger partial byte, and two digits for every full byte.

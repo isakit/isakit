@@ -338,8 +338,9 @@ OpFoldResult IntNegOp::fold(FoldAdaptor adaptor) {
 OpFoldResult IntDivOp::fold(FoldAdaptor adaptor) {
   if (isIntConstant(adaptor.getRhs(), 1))
     return getLhs();
-  return foldIntBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
-                       [](const APInt &a, const APInt &b) { return div(a, b); });
+  return foldIntBinary(
+      getContext(), adaptor.getLhs(), adaptor.getRhs(),
+      [](const APInt &a, const APInt &b) { return div(a, b); });
 }
 
 OpFoldResult IntFDivOp::fold(FoldAdaptor adaptor) {
@@ -351,8 +352,9 @@ OpFoldResult IntFDivOp::fold(FoldAdaptor adaptor) {
 }
 
 OpFoldResult IntModOp::fold(FoldAdaptor adaptor) {
-  return foldIntBinary(getContext(), adaptor.getLhs(), adaptor.getRhs(),
-                       [](const APInt &a, const APInt &b) { return mod(a, b); });
+  return foldIntBinary(
+      getContext(), adaptor.getLhs(), adaptor.getRhs(),
+      [](const APInt &a, const APInt &b) { return mod(a, b); });
 }
 
 OpFoldResult IntPowOp::fold(FoldAdaptor adaptor) {
@@ -399,6 +401,29 @@ OpFoldResult IntExtractOp::fold(FoldAdaptor adaptor) {
   if (!bits)
     return {};
   return getBits(getContext(), *bits);
+}
+
+OpFoldResult IntMinOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return getLhs();
+  return foldIntBinary(
+      getContext(), adaptor.getLhs(), adaptor.getRhs(),
+      [](const APInt &a, const APInt &b) { return std::optional(min(a, b)); });
+}
+
+OpFoldResult IntMaxOp::fold(FoldAdaptor adaptor) {
+  if (getLhs() == getRhs())
+    return getLhs();
+  return foldIntBinary(
+      getContext(), adaptor.getLhs(), adaptor.getRhs(),
+      [](const APInt &a, const APInt &b) { return std::optional(max(a, b)); });
+}
+
+OpFoldResult IntAbsOp::fold(FoldAdaptor adaptor) {
+  if (std::optional<APInt> a = intValue(adaptor.getOperand()))
+    if (foldable(*a))
+      return getInt(getContext(), absolute(*a));
+  return {};
 }
 
 OpFoldResult IntFloorLog2Op::fold(FoldAdaptor adaptor) {
@@ -509,6 +534,8 @@ static OpFoldResult knownWidth(Value bits) {
         return getInt(context, APInt(32, width));
       })
       .Case([](BitsExtractOp e) { return validWidth(e.getWidth()); })
+      .Case<BitsZExtOp, BitsSExtOp, BitsReplicateOp>(
+          [](auto e) { return validWidth(e.getWidth()); })
       .Case([](IntExtractOp e) { return validWidth(e.getWidth()); })
       .Case([](BitsAssumeWidthOp a) -> OpFoldResult { return a.getWidth(); })
       .Default([](Operation *) -> OpFoldResult { return {}; });
@@ -544,7 +571,8 @@ struct ForwardWidth : public OpRewritePattern<BitsWidthOp> {
     Location loc = op.getLoc();
     Value source;
     if (isa<BitsAddOp, BitsSubOp, BitsAndOp, BitsOrOp, BitsXorOp, BitsNotOp,
-            BitsInsertOp>(def))
+            BitsInsertOp, BitsShlOp, BitsLShrOp, BitsAShrOp, BitsRotrOp,
+            BitsRotlOp>(def))
       source = def->getOperand(0);
     if (source) {
       rewriter.replaceOpWithNewOp<BitsWidthOp>(op, source);
@@ -710,6 +738,76 @@ OpFoldResult BitsInsertOp::fold(FoldAdaptor adaptor) {
   return getBits(getContext(), *result);
 }
 
+/// Folds a shift or rotation of a constant by a constant amount.
+static OpFoldResult foldShift(MLIRContext *context, Value input,
+                              Attribute inputAttr, Attribute amountAttr,
+                              Shift kind) {
+  if (isIntConstant(amountAttr, 0))
+    return input;
+  std::optional<APInt> bits = bitsValue(inputAttr);
+  std::optional<APInt> amount = intValue(amountAttr);
+  if (!bits || !amount || !foldable(*bits))
+    return {};
+  std::optional<APInt> result = shift(kind, *bits, *amount);
+  if (!result)
+    return {};
+  return getBits(context, *result);
+}
+
+OpFoldResult BitsShlOp::fold(FoldAdaptor adaptor) {
+  return foldShift(getContext(), getInput(), adaptor.getInput(),
+                   adaptor.getAmount(), Shift::Left);
+}
+
+OpFoldResult BitsLShrOp::fold(FoldAdaptor adaptor) {
+  return foldShift(getContext(), getInput(), adaptor.getInput(),
+                   adaptor.getAmount(), Shift::LogicalRight);
+}
+
+OpFoldResult BitsAShrOp::fold(FoldAdaptor adaptor) {
+  return foldShift(getContext(), getInput(), adaptor.getInput(),
+                   adaptor.getAmount(), Shift::ArithmeticRight);
+}
+
+OpFoldResult BitsRotrOp::fold(FoldAdaptor adaptor) {
+  return foldShift(getContext(), getInput(), adaptor.getInput(),
+                   adaptor.getAmount(), Shift::RotateRight);
+}
+
+OpFoldResult BitsRotlOp::fold(FoldAdaptor adaptor) {
+  return foldShift(getContext(), getInput(), adaptor.getInput(),
+                   adaptor.getAmount(), Shift::RotateLeft);
+}
+
+/// Folds a resize of a constant to a constant width.
+template <typename Fn>
+static OpFoldResult foldResize(MLIRContext *context, Attribute inputAttr,
+                               Attribute widthAttr, Fn fn) {
+  std::optional<APInt> bits = bitsValue(inputAttr);
+  std::optional<APInt> width = intValue(widthAttr);
+  if (!bits || !width || !foldable(*bits))
+    return {};
+  std::optional<APInt> result = fn(*bits, *width, maxFoldBits);
+  if (!result)
+    return {};
+  return getBits(context, *result);
+}
+
+OpFoldResult BitsZExtOp::fold(FoldAdaptor adaptor) {
+  return foldResize(getContext(), adaptor.getInput(), adaptor.getWidth(),
+                    zeroExtend);
+}
+
+OpFoldResult BitsSExtOp::fold(FoldAdaptor adaptor) {
+  return foldResize(getContext(), adaptor.getInput(), adaptor.getWidth(),
+                    signExtend);
+}
+
+OpFoldResult BitsReplicateOp::fold(FoldAdaptor adaptor) {
+  return foldResize(getContext(), adaptor.getInput(), adaptor.getWidth(),
+                    replicate);
+}
+
 OpFoldResult BitsToUIntOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> a = bitsValue(adaptor.getOperand());
   if (!a || !foldable(*a))
@@ -813,8 +911,7 @@ OpFoldResult RealCmpOp::fold(FoldAdaptor adaptor) {
   std::optional<Rational> b = realValue(adaptor.getRhs());
   if (!a || !b || !foldable(*a) || !foldable(*b))
     return {};
-  return getBool(getContext(),
-                 evaluate(getPredicate(), compare(*a, *b)));
+  return getBool(getContext(), evaluate(getPredicate(), compare(*a, *b)));
 }
 
 OpFoldResult RealFromIntOp::fold(FoldAdaptor adaptor) {

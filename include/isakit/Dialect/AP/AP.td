@@ -225,6 +225,18 @@ def AP_IntExtractOp : AP_Op<"int.extract"> {
   let hasFolder = 1;
 }
 
+def AP_IntMinOp : AP_BinaryOp<"int.min", AP_IntType, [Commutative]> {
+  let summary = "the smaller of two integers";
+}
+
+def AP_IntMaxOp : AP_BinaryOp<"int.max", AP_IntType, [Commutative]> {
+  let summary = "the larger of two integers";
+}
+
+def AP_IntAbsOp : AP_UnaryOp<"int.abs", AP_IntType, AP_IntType> {
+  let summary = "the absolute value of an integer";
+}
+
 def AP_IntFloorLog2Op : AP_UnaryOp<"int.floor_log2", AP_IntType, AP_IntType> {
   let summary = "the largest power of two not above an integer";
   let description = [{
@@ -320,6 +332,88 @@ def AP_BitsConcatOp : AP_Op<"bits.concat"> {
   let assemblyFormat = "$inputs attr-dict";
   let hasVerifier = 1;
   let hasFolder = 1;
+}
+
+class AP_BitsShiftOp<string mnemonic> : AP_Op<mnemonic> {
+  let arguments = (ins AP_BitsType:$input, AP_IntType:$amount);
+  let results = (outs AP_BitsType:$result);
+  let assemblyFormat = "$input `,` $amount attr-dict";
+  let hasFolder = 1;
+}
+
+def AP_BitsShlOp : AP_BitsShiftOp<"bits.shl"> {
+  let summary = "a left shift";
+  let description = [{
+    The input shifted left by `amount` bits, which is zero when the amount is
+    at least the width. The precondition is that the amount is not negative.
+  }];
+}
+
+def AP_BitsLShrOp : AP_BitsShiftOp<"bits.lshr"> {
+  let summary = "a logical right shift";
+  let description = [{
+    The input shifted right by `amount` bits with zeros shifted in, which is
+    zero when the amount is at least the width. The precondition is that the
+    amount is not negative.
+  }];
+}
+
+def AP_BitsAShrOp : AP_BitsShiftOp<"bits.ashr"> {
+  let summary = "an arithmetic right shift";
+  let description = [{
+    The input shifted right by `amount` bits with copies of the sign bit
+    shifted in, which is all sign bits when the amount is at least the width.
+    The precondition is that the amount is not negative.
+  }];
+}
+
+def AP_BitsRotrOp : AP_BitsShiftOp<"bits.rotr"> {
+  let summary = "a right rotation";
+  let description = [{
+    The input rotated right by `amount` modulo the width. A bitvector of width
+    zero is unchanged. The precondition is that the amount is not negative.
+  }];
+}
+
+def AP_BitsRotlOp : AP_BitsShiftOp<"bits.rotl"> {
+  let summary = "a left rotation";
+  let description = [{
+    The input rotated left by `amount` modulo the width. A bitvector of width
+    zero is unchanged. The precondition is that the amount is not negative.
+  }];
+}
+
+class AP_BitsResizeOp<string mnemonic> : AP_Op<mnemonic> {
+  let arguments = (ins AP_BitsType:$input, AP_IntType:$width);
+  let results = (outs AP_BitsType:$result);
+  let assemblyFormat = "$input `,` $width attr-dict";
+  let hasFolder = 1;
+}
+
+def AP_BitsZExtOp : AP_BitsResizeOp<"bits.zext"> {
+  let summary = "a zero extension";
+  let description = [{
+    The input extended with zeros to `width` bits. The precondition is that
+    the width is at least the width of the input.
+  }];
+}
+
+def AP_BitsSExtOp : AP_BitsResizeOp<"bits.sext"> {
+  let summary = "a sign extension";
+  let description = [{
+    The input extended with copies of its sign bit to `width` bits. The
+    precondition is that the input is not empty and that the width is at
+    least the width of the input.
+  }];
+}
+
+def AP_BitsReplicateOp : AP_BitsResizeOp<"bits.replicate"> {
+  let summary = "copies of a bitvector";
+  let description = [{
+    Copies of the input concatenated to `width` bits. The precondition is that
+    the width is a multiple of the width of the input, which must not be
+    empty unless the width is zero.
+  }];
 }
 
 def AP_BitsExtractOp : AP_Op<"bits.extract"> {

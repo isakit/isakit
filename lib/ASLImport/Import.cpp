@@ -142,6 +142,8 @@ private:
   Value fill(Value length, Value value);
   std::optional<Value> call(const asl::Call &call, const asl::Expr *e);
   Value primitive(StringRef name, ArrayRef<Value> args);
+  std::optional<Value> builtin(StringRef name, ArrayRef<Value> params,
+                               ArrayRef<Value> args);
   std::pair<Value, Value> slice(const asl::Slice &s);
   Value index(const asl::Expr *e);
   Value sliceValue(Value base, ArrayRef<asl::Slice> slices);
@@ -1490,6 +1492,9 @@ std::optional<Value> BodyImporter::call(const asl::Call &call,
   SmallVector<Value> args;
   for (const asl::Expr *arg : call.args)
     args.push_back(expr(arg));
+  if (declIt->second->builtin)
+    if (std::optional<Value> result = builtin(call.name, operands, args))
+      return e ? refine(*result, e->type) : *result;
   if (!declIt->second->body) {
     Value result = primitive(call.name, args);
     return e ? refine(result, e->type) : result;
@@ -1515,6 +1520,67 @@ std::optional<Value> BodyImporter::call(const asl::Call &call,
   if (results.empty())
     return std::nullopt;
   return e ? refine(results[0], e->type) : results[0];
+}
+
+/// Imports a call to a function of the standard library that has an
+/// operation of its own, with the checks of its ASL definition, or returns
+/// nullopt for other functions.
+std::optional<Value> BodyImporter::builtin(StringRef name,
+                                           ArrayRef<Value> params,
+                                           ArrayRef<Value> args) {
+  StringRef base = name.split('-').first;
+  auto isInt = [](Value v) { return isa<ap::IntType>(v.getType()); };
+  auto isBits = [](Value v) { return isa<ap::BitsType>(v.getType()); };
+  if ((base == "Min" || base == "Max") && args.size() == 2 && isInt(args[0]) &&
+      isInt(args[1])) {
+    if (base == "Min")
+      return ap::IntMinOp::create(b, loc, args[0], args[1]).getResult();
+    return ap::IntMaxOp::create(b, loc, args[0], args[1]).getResult();
+  }
+  if (base == "Abs" && args.size() == 1 && isInt(args[0]))
+    return ap::IntAbsOp::create(b, loc, args[0]).getResult();
+  if ((base == "LSL" || base == "LSR" || base == "ASR" || base == "ROR" ||
+       base == "ROL") &&
+      params.size() == 1 && args.size() == 2 && isBits(args[0]) &&
+      isInt(args[1])) {
+    Value x = args[0], amount = args[1];
+    check(icmp(Predicate::ge, amount, intConst(0)), ISA::ErrorCode::DAF,
+          "assertion failed");
+    if (base == "LSL")
+      return ap::BitsShlOp::create(b, loc, x, amount).getResult();
+    if (base == "LSR")
+      return ap::BitsLShrOp::create(b, loc, x, amount).getResult();
+    if (base == "ASR") {
+      check(icmp(Predicate::gt, params[0], intConst(0)), ISA::ErrorCode::TAF,
+            "type assertion failed");
+      return ap::BitsAShrOp::create(b, loc, x, amount).getResult();
+    }
+    if (base == "ROR")
+      return ap::BitsRotrOp::create(b, loc, x, amount).getResult();
+    return ap::BitsRotlOp::create(b, loc, x, amount).getResult();
+  }
+  if ((base == "ZeroExtend" || base == "SignExtend" || base == "Replicate") &&
+      params.size() == 2 && args.size() == 1 && isBits(args[0])) {
+    Value n = params[0], m = params[1], x = args[0];
+    if (base == "Replicate") {
+      Value one = icmp(Predicate::eq, m, intConst(1));
+      Value positive = icmp(Predicate::gt, m, intConst(0));
+      Value exact =
+          icmp(Predicate::eq, ap::IntModOp::create(b, loc, n, m), intConst(0));
+      check(ori(one, andi(positive, exact)), ISA::ErrorCode::BO,
+            "inexact division");
+      check(icmp(Predicate::ge, n, intConst(0)), ISA::ErrorCode::BI,
+            "slice out of range");
+      return ap::BitsReplicateOp::create(b, loc, x, n).getResult();
+    }
+    check(icmp(Predicate::ge, n, m), ISA::ErrorCode::DAF, "assertion failed");
+    if (base == "ZeroExtend")
+      return ap::BitsZExtOp::create(b, loc, x, n).getResult();
+    check(icmp(Predicate::gt, m, intConst(0)), ISA::ErrorCode::BI,
+          "slice out of range");
+    return ap::BitsSExtOp::create(b, loc, x, n).getResult();
+  }
+  return std::nullopt;
 }
 
 Value BodyImporter::primitive(StringRef name, ArrayRef<Value> args) {

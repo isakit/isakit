@@ -1,0 +1,21 @@
+; Specializes A64 integer instructions, loads, and stores from the Arm
+; specification and compares each with interpreter mode on random inputs.
+;
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/arm/integer.yaml \
+; RUN:   --check 20 -o %t.static.mlir
+; RUN: FileCheck %s < %t.static.mlir
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/arm/add-imm.yaml \
+; RUN:   | FileCheck %s --check-prefix=FIXED
+; REQUIRES: aslref, arm-asl
+
+; Every width is static.
+; CHECK-NOT: !ap.bits
+; CHECK-NOT: {{ ap\.(int|bits|real)\.}}
+
+; ADD X3, X2, #5 reads X2 and writes X3.
+; FIXED-LABEL: func.func @add_imm_fixed(%arg0: i64 {isa.input = "global:_R[2]"})
+; FIXED-SAME: i64 {isa.output = "global:_R[3]"})
+; FIXED: comb.add %arg0, %c5_i64 : i64

@@ -1,0 +1,21 @@
+pinned:
+  Mode.EL: '00'
+roots:
+  - name: add_fixed
+    function: instr_add
+    encoding: '1 0 00 0000 0000 0000 0000 01 0000 0101 10'
+  - name: add_regs
+    function: instr_add
+    encoding: '1 0 00 0000 0000 0000 0000 xx 0000 0101 xx'
+  - name: add_all
+    function: instr_add
+    encoding: 'x x 00 0000 0000 0000 0000 xx xxxx xxxx xx'
+    splits: ['31']
+  - name: set_mode
+    function: instr_set_mode
+    encoding: '0000 0000 0000 0000 0000 0000 0000 00xx'
+  - name: load
+    function: instr_load
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
+cuts:
+  - Read

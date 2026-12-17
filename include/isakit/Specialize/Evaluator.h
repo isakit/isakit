@@ -10,11 +10,17 @@
 #ifndef ISAKIT_SPECIALIZE_EVALUATOR_H
 #define ISAKIT_SPECIALIZE_EVALUATOR_H
 
+#include "isakit/Specialize/Value.h"
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "llvm/Support/raw_ostream.h"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 
 namespace isakit::spec {
 
@@ -54,6 +60,48 @@ struct EvaluationResult {
   Outcome outcome;
   /// The result of main when it returned.
   int64_t status = 0;
+};
+
+/// The result of calling a function.
+struct CallResult {
+  /// Exit when the function returned or an exception left it.
+  Outcome outcome = Outcome::Exit;
+  llvm::SmallVector<RuntimeValue> results;
+  /// The exception that left the function, if any.
+  std::optional<RuntimeValue> exception;
+  /// The code of the dynamic error, for the outcome DynamicError.
+  std::string errorCode;
+};
+
+/// Replaces a call, or implements an isa.cut, when it returns results.
+using CallHook = std::function<std::optional<llvm::SmallVector<RuntimeValue>>(
+    llvm::StringRef callee, llvm::ArrayRef<RuntimeValue> args,
+    mlir::Operation *call)>;
+
+/// An evaluator of one module that keeps its globals between calls.
+class Machine {
+public:
+  Machine(mlir::ModuleOp module, const EvaluatorOptions &options,
+          llvm::raw_ostream &out, llvm::raw_ostream &err);
+  ~Machine();
+
+  void setCallHook(CallHook hook);
+  /// Runs the global initializers in module order.
+  bool initialize();
+  /// Returns the cell of a global, or null when there is none.
+  Cell *getGlobal(mlir::StringAttr name);
+  /// Calls a function with the current globals.
+  CallResult call(mlir::func::FuncOp func, llvm::ArrayRef<RuntimeValue> args);
+  /// Evaluates an operation free of memory effects on the given operands.
+  bool evaluate(mlir::Operation &op, llvm::ArrayRef<RuntimeValue> operands,
+                llvm::SmallVectorImpl<RuntimeValue> &results);
+  /// Runs the global initializers and then main.
+  EvaluationResult run();
+
+  class Impl;
+
+private:
+  std::unique_ptr<Impl> impl;
 };
 
 /// Runs a module, writing what it prints to `out` and diagnostics to `err`.

@@ -1,0 +1,6 @@
+pinned:
+  N: '5'
+roots:
+  - name: pinint
+    function: instr_pinint
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

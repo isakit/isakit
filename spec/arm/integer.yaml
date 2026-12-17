@@ -1,0 +1,68 @@
+# A64 integer instructions at EL0 in AArch64, with the 64-bit forms and every
+# operand field free. Memory accesses and the generation of MPAM partition
+# identifiers are left abstract.
+features:
+  default: false
+pinned:
+  PSTATE.nRW: '0'
+  PSTATE.EL: '00'
+  PSTATE.SP: '0'
+cuts:
+  - Mem
+  - GenPARTID
+roots:
+  - name: add_imm
+    function: instr_add_addsub_imm
+    encoding: 'x 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx'
+    splits: ['31']
+  - name: subs_imm
+    function: instr_subs_addsub_imm
+    encoding: '1 1 1 100010 x xxxxxxxxxxxx xxxxx xxxxx'
+  - name: add_shift
+    function: instr_add_addsub_shift
+    encoding: '1 0 0 01011 xx 0 xxxxx xxxxxx xxxxx xxxxx'
+  - name: and_imm
+    function: instr_and_log_imm
+    encoding: '1 00 100100 x xxxxxx xxxxxx xxxxx xxxxx'
+  - name: movz
+    function: instr_movz
+    encoding: '1 10 100101 xx xxxxxxxxxxxxxxxx xxxxx'
+  - name: adr
+    function: instr_adr
+    encoding: '0 xx 10000 xxxxxxxxxxxxxxxxxxx xxxxx'
+  - name: b_cond
+    function: instr_b_cond
+    encoding: '0101010 0 xxxxxxxxxxxxxxxxxxx 0 xxxx'
+  - name: cbz
+    function: instr_cbz
+    encoding: '1 011010 0 xxxxxxxxxxxxxxxxxxx xxxxx'
+  - name: csel
+    function: instr_csel
+    encoding: '1 0 0 11010100 xxxxx xxxx 0 0 xxxxx xxxxx'
+  - name: madd
+    function: instr_madd
+    encoding: '1 00 11011 000 xxxxx 0 xxxxx xxxxx xxxxx'
+  - name: udiv
+    function: instr_udiv
+    encoding: '1 0 0 11010110 xxxxx 00001 0 xxxxx xxxxx'
+  - name: lslv
+    function: instr_lslv
+    encoding: '1 0 0 11010110 xxxxx 0010 00 xxxxx xxxxx'
+  - name: clz
+    function: instr_clz_int
+    encoding: '1 1 0 11010110 00000 00010 0 xxxxx xxxxx'
+  - name: extr
+    function: instr_extr
+    encoding: '1 00 100111 1 0 xxxxx xxxxxx xxxxx xxxxx'
+  - name: ubfm
+    function: instr_ubfm
+    encoding: '1 10 100110 1 xxxxxx xxxxxx xxxxx xxxxx'
+  - name: ccmp_imm
+    function: instr_ccmp_imm
+    encoding: '1 1 1 11010010 xxxxx xxxx 1 0 xxxxx 0 xxxx'
+  - name: ldr
+    function: instr_ldr_imm_gen_iclass_unsigned_offset
+    encoding: '1 1 111 0 01 01 xxxxxxxxxxxx xxxxx xxxxx'
+  - name: str
+    function: instr_str_imm_gen_iclass_unsigned_offset
+    encoding: '1 1 111 0 01 00 xxxxxxxxxxxx xxxxx xxxxx'

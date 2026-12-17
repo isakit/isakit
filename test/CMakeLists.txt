@@ -10,6 +10,7 @@ set(ISAKIT_TEST_DEPENDS
   isakit-import
   isakit-opt
   isakit-run
+  isakit-spec
 )
 
 add_lit_testsuite(check-isakit "Running the isakit regression tests"

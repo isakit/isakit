@@ -1,0 +1,4 @@
+roots:
+  - name: origin
+    function: instr_origin
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

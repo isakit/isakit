@@ -1,0 +1,4 @@
+roots:
+  - name: loop
+    function: instr_loop
+    encoding: '0000 0000 0000 0000 0000 0000 0000 xxxx'

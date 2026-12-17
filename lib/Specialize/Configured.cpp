@@ -1,0 +1,167 @@
+//===- Configured.cpp - Calls decided by a configuration ------------------===//
+
+#include "Configured.h"
+#include "isakit/Dialect/AP/AP.h"
+#include "isakit/Dialect/AP/Arith.h"
+#include "isakit/Dialect/ISA/ISA.h"
+#include "isakit/Dialect/Var/Var.h"
+
+#include "circt/Dialect/HW/HWTypes.h"
+#include "llvm/ADT/StringExtras.h"
+
+using namespace mlir;
+using namespace isakit::spec;
+namespace ap = isakit::ap;
+namespace var = isakit::var;
+namespace ISA = isakit::isa;
+using llvm::APInt;
+
+StringRef isakit::spec::baseName(StringRef symbol) {
+  return symbol.split('-').first;
+}
+
+std::optional<RuntimeValue> isakit::spec::parseValue(StringRef text, Type type,
+                                                     const RuntimeValue *like) {
+  text = text.trim();
+  if (llvm::isa<ap::BitsType>(type)) {
+    if (llvm::any_of(text, [](char c) { return c != '0' && c != '1'; }))
+      return std::nullopt;
+    if (like && like->getKind() == RuntimeValue::Kind::Bits &&
+        like->getBits().getBitWidth() != text.size())
+      return std::nullopt;
+    if (text.empty())
+      return RuntimeValue::bits(APInt::getZeroWidth());
+    return RuntimeValue::bits(APInt(text.size(), text, 2));
+  }
+  if (llvm::isa<ap::IntType>(type)) {
+    APInt value;
+    if (text.getAsInteger(10, value))
+      return std::nullopt;
+    return RuntimeValue::integer(value);
+  }
+  if (type.isInteger(1)) {
+    if (text == "true" || text == "TRUE")
+      return RuntimeValue::boolean(true);
+    if (text == "false" || text == "FALSE")
+      return RuntimeValue::boolean(false);
+    return std::nullopt;
+  }
+  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type))
+    if (std::optional<unsigned> index = enumType.getLabelIndex(text))
+      return RuntimeValue::label(*index);
+  return std::nullopt;
+}
+
+ConfiguredCall isakit::spec::decideCall(const Config &config,
+                                        func::FuncOp callee,
+                                        ArrayRef<const RuntimeValue *> args) {
+  ConfiguredCall decision;
+  StringRef name = baseName(callee.getSymName());
+  if (llvm::is_contained(config.cuts, name)) {
+    decision.kind = ConfiguredCall::Kind::Cut;
+    return decision;
+  }
+  if (name == "IsFeatureImplemented" && args.size() == 1 && args[0] &&
+      args[0]->getKind() == RuntimeValue::Kind::Label) {
+    auto enumType =
+        llvm::dyn_cast<ISA::EnumType>(callee.getArgumentTypes().front());
+    if (!enumType)
+      return decision;
+    StringRef feature =
+        llvm::cast<StringAttr>(enumType.getLabels()[args[0]->getLabel()])
+            .getValue();
+    auto it = config.features.find(feature);
+    decision.kind = ConfiguredCall::Kind::Value;
+    decision.value = RuntimeValue::boolean(
+        it == config.features.end() ? config.defaultFeature : it->second);
+    return decision;
+  }
+  if (name.starts_with("ImpDef") && name != "ImpDef" && !args.empty() &&
+      args.back() && args.back()->getKind() == RuntimeValue::Kind::String) {
+    std::string choice = args.back()->getString().str();
+    Type result = callee.getResultTypes().empty()
+                      ? Type()
+                      : callee.getResultTypes().front();
+    auto it = config.impdef.find(choice);
+    if (it == config.impdef.end()) {
+      decision.kind = ConfiguredCall::Kind::Choice;
+      decision.choice = choice;
+      return decision;
+    }
+    if (std::optional<RuntimeValue> value = parseValue(it->second, result)) {
+      decision.kind = ConfiguredCall::Kind::Value;
+      decision.value = *value;
+    }
+    return decision;
+  }
+  auto override = callee->getAttrOfType<StringAttr>("isa.override");
+  if (override && override.getValue() == "impdef" &&
+      callee.getNumResults() == 1) {
+    auto it = config.impdef.find(name);
+    if (it != config.impdef.end())
+      if (std::optional<RuntimeValue> value =
+              parseValue(it->second, callee.getResultTypes().front())) {
+        decision.kind = ConfiguredCall::Kind::Value;
+        decision.value = *value;
+      }
+  }
+  return decision;
+}
+
+std::optional<StatePath> isakit::spec::resolvePath(ModuleOp module,
+                                                   StringRef text) {
+  size_t end = text.find_first_of(".[");
+  StringRef global = text.substr(0, end);
+  auto op = module.lookupSymbol<var::GlobalOp>(global);
+  if (!op)
+    return std::nullopt;
+  StatePath result{op.getSymNameAttr(), {}, op.getType()};
+  StringRef rest = end == StringRef::npos ? "" : text.substr(end);
+  while (!rest.empty()) {
+    if (rest.consume_front(".")) {
+      size_t next = rest.find_first_of(".[");
+      StringRef field = rest.substr(0, next);
+      rest = next == StringRef::npos ? "" : rest.substr(next);
+      auto structType = llvm::dyn_cast<circt::hw::StructType>(result.type);
+      if (!structType)
+        return std::nullopt;
+      std::optional<unsigned> index = structType.getFieldIndex(field);
+      if (!index)
+        return std::nullopt;
+      result.path.push_back(*index);
+      result.type = structType.getElements()[*index].type;
+    } else if (rest.consume_front("[")) {
+      size_t close = rest.find(']');
+      unsigned index = 0;
+      if (close == StringRef::npos ||
+          rest.substr(0, close).getAsInteger(10, index))
+        return std::nullopt;
+      rest = rest.substr(close + 1);
+      auto array = llvm::dyn_cast<ISA::ArrayType>(result.type);
+      if (!array)
+        return std::nullopt;
+      result.path.push_back(index);
+      result.type = array.getElementType();
+    } else {
+      return std::nullopt;
+    }
+  }
+  return result;
+}
+
+std::string isakit::spec::formatPath(ModuleOp module, const StatePath &path) {
+  std::string text = path.global.str();
+  auto op = module.lookupSymbol<var::GlobalOp>(path.global);
+  Type type = op ? op.getType() : Type();
+  for (unsigned index : path.path) {
+    if (auto structType = llvm::dyn_cast_or_null<circt::hw::StructType>(type)) {
+      text += "." + structType.getElements()[index].name.str();
+      type = structType.getElements()[index].type;
+    } else {
+      text += "[" + std::to_string(index) + "]";
+      auto array = llvm::dyn_cast_or_null<ISA::ArrayType>(type);
+      type = array ? array.getElementType() : Type();
+    }
+  }
+  return text;
+}

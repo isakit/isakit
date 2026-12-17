@@ -587,3 +587,35 @@ func.func @repeated_facts(%x: !ap.bits, %w: !ap.int, %n: !ap.int, %l: !ap.int, %
   %d = ap.int.assume %c in [%l to %h]
   return %b, %d : !ap.bits, !ap.int
 }
+
+// Shifts, rotations, extensions, and replication of constants fold, and a
+// shift by zero is the input.
+// CHECK-LABEL: func.func @builtins
+// CHECK-DAG: ap.bits.constant 8 : i4
+// CHECK-DAG: ap.bits.constant 15 : i4
+// CHECK-DAG: ap.bits.constant 9 : i4
+// CHECK-DAG: ap.bits.constant 249 : i8
+// CHECK-DAG: ap.bits.constant 153 : i8
+// CHECK-DAG: ap.int.constant -3
+// CHECK-NOT: ap.bits.shl
+// CHECK-NOT: ap.bits.ashr
+// CHECK-NOT: ap.bits.rotr
+// CHECK-NOT: ap.bits.sext
+// CHECK-NOT: ap.bits.replicate
+// CHECK-NOT: ap.int.min
+func.func @builtins(%x: !ap.bits) -> (!ap.bits, !ap.bits, !ap.bits, !ap.bits, !ap.bits, !ap.int, !ap.bits) {
+  %b = ap.bits.constant 9 : i4
+  %zero = ap.int.constant 0
+  %three = ap.int.constant 3
+  %seven = ap.int.constant 7
+  %eight = ap.int.constant 8
+  %m3 = ap.int.constant -3
+  %shl = ap.bits.shl %b, %three
+  %ashr = ap.bits.ashr %b, %seven
+  %rot = ap.bits.rotr %b, %eight
+  %sext = ap.bits.sext %b, %eight
+  %rep = ap.bits.replicate %b, %eight
+  %min = ap.int.min %three, %m3
+  %same = ap.bits.shl %x, %zero
+  return %shl, %ashr, %rot, %sext, %rep, %min, %same : !ap.bits, !ap.bits, !ap.bits, !ap.bits, !ap.bits, !ap.int, !ap.bits
+}

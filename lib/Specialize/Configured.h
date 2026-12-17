@@ -1,0 +1,70 @@
+//===- Configured.h - Calls decided by a configuration ----------*- C++ -*-===//
+//
+// The parts of a configuration that the partial evaluator and the checker
+// apply the same way: the values of features and implementation choices, the
+// pinned state, and the parsing of the values written in a configuration.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef ISAKIT_LIB_SPECIALIZE_CONFIGURED_H
+#define ISAKIT_LIB_SPECIALIZE_CONFIGURED_H
+
+#include "isakit/Specialize/Config.h"
+#include "isakit/Specialize/Value.h"
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/BuiltinOps.h"
+
+namespace isakit::spec {
+
+/// Returns the name of an ASL subprogram without the suffix the type checker
+/// gives overloads.
+llvm::StringRef baseName(llvm::StringRef symbol);
+
+/// Parses a value written in a configuration for a value of the given type.
+/// A bitvector takes its width from the number of digits, and `like` gives
+/// the width it must have when present.
+std::optional<RuntimeValue> parseValue(llvm::StringRef text, mlir::Type type,
+                                       const RuntimeValue *like = nullptr);
+
+/// How a call is decided by the configuration.
+struct ConfiguredCall {
+  enum class Kind {
+    /// The call is evaluated normally.
+    None,
+    /// The configuration gives the result.
+    Value,
+    /// An implementation choice without a value, which is an input.
+    Choice,
+    /// The callee is a cut.
+    Cut,
+  };
+  Kind kind = Kind::None;
+  RuntimeValue value;
+  /// The string naming the choice.
+  std::string choice;
+};
+
+/// Decides a call from its callee and its static arguments. An argument the
+/// decision needs that is not static is null.
+ConfiguredCall decideCall(const Config &config, mlir::func::FuncOp callee,
+                          llvm::ArrayRef<const RuntimeValue *> args);
+
+/// A global or a field of one, named by a path of element positions.
+struct StatePath {
+  mlir::StringAttr global;
+  llvm::SmallVector<unsigned> path;
+  mlir::Type type;
+};
+
+/// Resolves a path such as `PSTATE.EL` or `_R[3]` against the globals of a
+/// module.
+std::optional<StatePath> resolvePath(mlir::ModuleOp module,
+                                     llvm::StringRef text);
+
+/// Formats a path as written in a configuration.
+std::string formatPath(mlir::ModuleOp module, const StatePath &path);
+
+} // namespace isakit::spec
+
+#endif // ISAKIT_LIB_SPECIALIZE_CONFIGURED_H

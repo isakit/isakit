@@ -64,6 +64,25 @@ std::optional<APInt> extract(const APInt &bits, const APInt &lo,
                              const APInt &width);
 std::optional<APInt> insert(const APInt &bits, const APInt &lo,
                             const APInt &value);
+enum class Shift {
+  Left,
+  LogicalRight,
+  ArithmeticRight,
+  RotateRight,
+  RotateLeft
+};
+
+/// Shifts or rotates a bitvector by a non-negative amount.
+std::optional<APInt> shift(Shift kind, const APInt &bits, const APInt &amount);
+std::optional<APInt> zeroExtend(const APInt &bits, const APInt &width,
+                                unsigned limit);
+std::optional<APInt> signExtend(const APInt &bits, const APInt &width,
+                                unsigned limit);
+std::optional<APInt> replicate(const APInt &bits, const APInt &width,
+                               unsigned limit);
+APInt min(const APInt &a, const APInt &b);
+APInt max(const APInt &a, const APInt &b);
+
 APInt toUInt(const APInt &bits);
 std::optional<APInt> toSInt(const APInt &bits);
 

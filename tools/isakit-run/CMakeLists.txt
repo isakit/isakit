@@ -6,6 +6,7 @@ add_llvm_executable(isakit-run isakit-run.cpp)
 llvm_update_compile_flags(isakit-run)
 
 target_link_libraries(isakit-run PRIVATE
+  CIRCTComb
   CIRCTHW
   IsakitAP
   IsakitISA

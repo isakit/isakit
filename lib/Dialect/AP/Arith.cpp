@@ -199,6 +199,72 @@ std::optional<APInt> num::insert(const APInt &bits, const APInt &lo,
   return result;
 }
 
+std::optional<APInt> num::shift(Shift kind, const APInt &bits,
+                                const APInt &amount) {
+  if (amount.isNegative())
+    return std::nullopt;
+  unsigned width = bits.getBitWidth();
+  if (width == 0)
+    return bits;
+  std::optional<uint64_t> small = asSmall(amount, width);
+  uint64_t n = small ? *small : width;
+  switch (kind) {
+  case Shift::Left:
+    return n >= width ? APInt(width, 0) : bits.shl(n);
+  case Shift::LogicalRight:
+    return n >= width ? APInt(width, 0) : bits.lshr(n);
+  case Shift::ArithmeticRight:
+    return bits.ashr(std::min<uint64_t>(n, width - 1));
+  case Shift::RotateRight:
+  case Shift::RotateLeft: {
+    unsigned w = std::max(amount.getBitWidth(), 64u) + 1;
+    uint64_t r = amount.sext(w).urem(APInt(w, width)).getZExtValue();
+    return kind == Shift::RotateRight ? bits.rotr(r) : bits.rotl(r);
+  }
+  }
+  llvm_unreachable("unknown shift");
+}
+
+std::optional<APInt> num::zeroExtend(const APInt &bits, const APInt &width,
+                                     unsigned limit) {
+  std::optional<uint64_t> w = asSmall(width, limit);
+  if (!w || *w < bits.getBitWidth())
+    return std::nullopt;
+  return bits.zext(*w);
+}
+
+std::optional<APInt> num::signExtend(const APInt &bits, const APInt &width,
+                                     unsigned limit) {
+  std::optional<uint64_t> w = asSmall(width, limit);
+  if (!w || *w < bits.getBitWidth() || bits.getBitWidth() == 0)
+    return std::nullopt;
+  return bits.sext(*w);
+}
+
+std::optional<APInt> num::replicate(const APInt &bits, const APInt &width,
+                                    unsigned limit) {
+  std::optional<uint64_t> w = asSmall(width, limit);
+  unsigned m = bits.getBitWidth();
+  if (!w)
+    return std::nullopt;
+  if (*w == 0)
+    return APInt::getZeroWidth();
+  if (m == 0 || *w % m != 0)
+    return std::nullopt;
+  APInt result = bits;
+  for (uint64_t i = m; i < *w; i += m)
+    result = result.concat(bits);
+  return result;
+}
+
+APInt num::min(const APInt &a, const APInt &b) {
+  return compare(a, b) <= 0 ? a : b;
+}
+
+APInt num::max(const APInt &a, const APInt &b) {
+  return compare(a, b) >= 0 ? a : b;
+}
+
 APInt num::toUInt(const APInt &bits) {
   return normalize(bits.zext(bits.getBitWidth() + 1));
 }

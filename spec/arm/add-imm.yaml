@@ -1,0 +1,18 @@
+# ADD (immediate) at EL0 in AArch64, using SP_EL0 as the stack pointer.
+features:
+  default: false
+pinned:
+  PSTATE.nRW: '0'
+  PSTATE.EL: '00'
+  PSTATE.SP: '0'
+roots:
+  - name: add_imm_fixed
+    function: instr_add_addsub_imm
+    encoding: '1 0 0 100010 0 000000000101 00010 00011'
+  - name: add_imm_x
+    function: instr_add_addsub_imm
+    encoding: '1 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx'
+  - name: add_imm
+    function: instr_add_addsub_imm
+    encoding: 'x 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx'
+    splits: ['31']

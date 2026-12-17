@@ -11,6 +11,7 @@
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Specialize/Evaluator.h"
 
+#include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/HW/HWDialect.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
@@ -47,8 +48,9 @@ int main(int argc, char **argv) {
   mlir::MLIRContext context;
   context.loadDialect<mlir::arith::ArithDialect, mlir::cf::ControlFlowDialect,
                       mlir::func::FuncDialect, mlir::ub::UBDialect,
-                      circt::hw::HWDialect, isakit::ap::APDialect,
-                      isakit::isa::ISADialect, isakit::var::VarDialect>();
+                      circt::comb::CombDialect, circt::hw::HWDialect,
+                      isakit::ap::APDialect, isakit::isa::ISADialect,
+                      isakit::var::VarDialect>();
   SourceMgr sourceMgr;
   mlir::SourceMgrDiagnosticHandler diagnostics(sourceMgr, &context);
   mlir::OwningOpRef<mlir::ModuleOp> module =

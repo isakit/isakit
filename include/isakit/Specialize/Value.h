@@ -135,6 +135,10 @@ struct Cell {
   mlir::StringAttr global;
 };
 
+/// Returns whether two values are equal, comparing aggregates by their
+/// elements. Unspecified and poison values equal only themselves.
+bool equal(const RuntimeValue &a, const RuntimeValue &b);
+
 /// Prints a value of a printable type as the reference interpreter does. The
 /// type supplies the labels of an enumeration.
 void printValue(llvm::raw_ostream &os, const RuntimeValue &value,

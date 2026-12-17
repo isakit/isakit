@@ -1,0 +1,4 @@
+roots:
+  - name: short
+    function: instr_count
+    encoding: '0000 xxxx'

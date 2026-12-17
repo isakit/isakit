@@ -1,0 +1,40 @@
+; Cases that specializations once got wrong, each compared with interpreter
+; mode: refinement across a loop back edge, a split on a join argument, an
+; origin kept across a merge, a two-label enumeration made static by a
+; split, a split whose sources include a structure, and static IR that
+; canonicalization rewrites with integer extensions, a pinned integer
+; written with a narrower range, and ARBITRARY in static IR.
+;
+; RUN: %aslref --no-exec --serialize-bin %t.loop.msgpack %S/Inputs/regressions/loop.asl
+; RUN: isakit-import %t.loop.msgpack -o %t.loop.mlir
+; RUN: isakit-spec %t.loop.mlir --config %S/Inputs/regressions/loop.yaml --check 100 \
+; RUN:   -o %t.loop.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.chain.msgpack %S/Inputs/regressions/chain.asl
+; RUN: isakit-import %t.chain.msgpack -o %t.chain.mlir
+; RUN: isakit-spec %t.chain.mlir --config %S/Inputs/regressions/chain.yaml --check 100 \
+; RUN:   -o %t.chain.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.origin.msgpack %S/Inputs/regressions/origin.asl
+; RUN: isakit-import %t.origin.msgpack -o %t.origin.mlir
+; RUN: isakit-spec %t.origin.mlir --config %S/Inputs/regressions/origin.yaml --check 100 \
+; RUN:   -o %t.origin.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.label.msgpack %S/Inputs/regressions/label.asl
+; RUN: isakit-import %t.label.msgpack -o %t.label.mlir
+; RUN: isakit-spec %t.label.mlir --config %S/Inputs/regressions/label.yaml --check 100 \
+; RUN:   -o %t.label.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.cutstruct.msgpack %S/Inputs/regressions/cutstruct.asl
+; RUN: isakit-import %t.cutstruct.msgpack -o %t.cutstruct.mlir
+; RUN: isakit-spec %t.cutstruct.mlir --config %S/Inputs/regressions/cutstruct.yaml --check 100 \
+; RUN:   -o %t.cutstruct.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.extui.msgpack %S/Inputs/regressions/extui.asl
+; RUN: isakit-import %t.extui.msgpack -o %t.extui.mlir
+; RUN: isakit-spec %t.extui.mlir --config %S/Inputs/regressions/extui.yaml --check 100 \
+; RUN:   -o %t.extui.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.pinint.msgpack %S/Inputs/regressions/pinint.asl
+; RUN: isakit-import %t.pinint.msgpack -o %t.pinint.mlir
+; RUN: isakit-spec %t.pinint.mlir --config %S/Inputs/regressions/pinint.yaml --check 100 \
+; RUN:   -o %t.pinint.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.arb.msgpack %S/Inputs/regressions/arb.asl
+; RUN: isakit-import %t.arb.msgpack -o %t.arb.mlir
+; RUN: isakit-spec %t.arb.mlir --config %S/Inputs/regressions/arb.yaml --check 100 \
+; RUN:   -o %t.arb.out.mlir
+; REQUIRES: aslref
