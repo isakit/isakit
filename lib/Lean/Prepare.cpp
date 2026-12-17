@@ -20,6 +20,9 @@ using namespace mlir;
 namespace ISA = isakit::isa;
 
 LogicalResult isakit::lean::prepare(ModuleOp module) {
+  if (ISA::getStage(module) == ISA::Stage::Dynamic)
+    return module.emitError("the Lean backend requires static IR, but the "
+                            "module is dynamic IR");
   SmallVector<ISA::UnreachableOp> exits;
   module.walk([&](ISA::UnreachableOp op) { exits.push_back(op); });
   for (ISA::UnreachableOp op : exits) {

@@ -4465,6 +4465,7 @@ OwningOpRef<ModuleOp> Specializer::run() {
     pinned.push_back({*where, *value});
   }
   residual = ModuleOp::create(module.getLoc());
+  ISA::setStage(residual, ISA::Stage::Static);
   OwningOpRef<ModuleOp> owned(residual);
   for (const Root &root : config.roots)
     if (!specializeRoot(root))
@@ -4495,6 +4496,10 @@ OwningOpRef<ModuleOp> isakit::spec::specialize(ModuleOp module,
                                                const Config &config,
                                                const EvaluatorOptions &options,
                                                llvm::raw_ostream &err) {
+  if (ISA::getStage(module) == ISA::Stage::Static) {
+    err << "specialization error: the module is static IR\n";
+    return nullptr;
+  }
   OwningOpRef<ModuleOp> result;
   // Deep recursion over nested dynamic branches needs a large stack.
   llvm::thread worker(std::optional<unsigned>(1u << 30), [&] {

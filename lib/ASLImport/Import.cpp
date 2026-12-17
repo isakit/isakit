@@ -521,6 +521,7 @@ void ModuleImporter::importFunction(const asl::FuncDecl *d, func::FuncOp op) {
 
 asl::ImportResult ModuleImporter::run() {
   module = ModuleOp::create(UnknownLoc::get(context));
+  ISA::setStage(module, ISA::Stage::Dynamic);
   builder.setInsertionPointToEnd(module.getBody());
   declareTypes();
   // Only the overload of main that the reference interpreter runs is named

@@ -1,0 +1,18 @@
+; The importer marks its output as dynamic IR and the specializer marks its
+; output as static IR. The specializer rejects static IR and the Lean backend
+; rejects dynamic IR.
+;
+; RUN: %aslref --no-exec --serialize-bin %t.msgpack %S/spec-basic.asl
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: FileCheck %s --check-prefix=DYNAMIC < %t.mlir
+; RUN: isakit-spec %t.mlir --config %S/Inputs/basic.yaml -o %t.static.mlir
+; RUN: FileCheck %s --check-prefix=STATIC < %t.static.mlir
+; RUN: not isakit-spec %t.static.mlir --config %S/Inputs/basic.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SPEC-ERROR
+; RUN: not isakit-lean %t.mlir 2>&1 | FileCheck %s --check-prefix=LEAN-ERROR
+; REQUIRES: aslref
+
+; DYNAMIC: module attributes {isa.stage = "dynamic"}
+; STATIC: module attributes {isa.stage = "static"}
+; SPEC-ERROR: specialization error: the module is static IR
+; LEAN-ERROR: error: the Lean backend requires static IR, but the module is dynamic IR

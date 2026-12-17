@@ -80,6 +80,43 @@ void ISADialect::initialize() {
   addInterfaces<ISAInlinerInterface>();
 }
 
+static constexpr llvm::StringLiteral stageAttrName = "isa.stage";
+
+LogicalResult ISADialect::verifyOperationAttribute(Operation *op,
+                                                   NamedAttribute attr) {
+  if (attr.getName() != stageAttrName)
+    return success();
+  if (!llvm::isa<ModuleOp>(op))
+    return op->emitOpError("has 'isa.stage', which only a module may have");
+  auto value = dyn_cast<StringAttr>(attr.getValue());
+  if (!value || (value != "dynamic" && value != "static"))
+    return op->emitOpError(
+        "requires 'isa.stage' to be \"dynamic\" or \"static\"");
+  return success();
+}
+
+Stage isakit::isa::getStage(ModuleOp module) {
+  auto value = module->getAttrOfType<StringAttr>(stageAttrName);
+  if (!value)
+    return Stage::Unknown;
+  if (value == "dynamic")
+    return Stage::Dynamic;
+  if (value == "static")
+    return Stage::Static;
+  return Stage::Unknown;
+}
+
+void isakit::isa::setStage(ModuleOp module, Stage stage) {
+  if (stage == Stage::Unknown) {
+    module->removeAttr(stageAttrName);
+    return;
+  }
+  module->setAttr(stageAttrName,
+                  StringAttr::get(module.getContext(), stage == Stage::Dynamic
+                                                           ? "dynamic"
+                                                           : "static"));
+}
+
 Operation *ISADialect::materializeConstant(OpBuilder &builder, Attribute value,
                                            Type type, Location loc) {
   if (auto attr = dyn_cast<StringAttr>(value)) {

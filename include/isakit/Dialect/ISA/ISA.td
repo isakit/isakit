@@ -29,6 +29,7 @@ def ISA_Dialect : Dialect {
   let useDefaultTypePrinterParser = 1;
   let hasConstantMaterializer = 1;
   let hasCanonicalizer = 1;
+  let hasOperationAttrVerify = 1;
 }
 
 def ISA_APIntType : Type<CPred<"::llvm::isa<::isakit::ap::IntType>($_self)">,
