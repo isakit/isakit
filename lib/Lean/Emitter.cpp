@@ -141,7 +141,8 @@ std::string literal(const APInt &v) {
          std::to_string(width);
 }
 
-/// A field of the state.
+/// A field of the state, named by its access path from the state, such as
+/// PSTATE.N for the field N of the nested structure PSTATE.
 struct StateField {
   std::string name;
   Type type;
@@ -155,6 +156,8 @@ struct StateEntry {
   /// The path without the index of an element of an array.
   std::string base;
   std::optional<uint64_t> index;
+  /// The length of the array of an element, from isa.length.
+  std::optional<uint64_t> length;
   Type type;
   std::optional<std::pair<APInt, APInt>> range;
 };
@@ -177,6 +180,18 @@ bool takesInstruction(func::FuncOp func) {
       if (name.getValue().starts_with("encoding["))
         return true;
   return false;
+}
+
+/// Returns the name of the generated structure of a nested part of the state
+/// from its access path, without the quotes of keywords.
+std::string structureName(StringRef access) {
+  std::string name = "S_";
+  for (char c : access)
+    if (c == '.')
+      name += '_';
+    else if (llvm::isAlnum(c) || c == '_')
+      name += c;
+  return name;
 }
 
 /// Returns the literal of the index of an element of an array field.
@@ -224,8 +239,13 @@ private:
   std::vector<StateEntry> entries;
   std::vector<StateField> fields;
   llvm::StringMap<unsigned> fieldIndex;
-  /// The fields by the global path, or the element path, they hold.
+  /// The access paths of the parts of global paths, by those parts.
   llvm::StringMap<std::string> fieldOfKey;
+  /// The names used in each nested structure, by its access path.
+  llvm::StringMap<llvm::StringSet<>> namesAt;
+  /// The access paths of the nested structures.
+  std::vector<std::string> interiors;
+  llvm::StringSet<> interiorSet;
   llvm::StringMap<Place> places;
   llvm::MapVector<StringRef, Type> payloads;
   SmallVector<Method> methods;
@@ -245,8 +265,7 @@ private:
   const Place &placeOf(StringRef name);
   std::string methodFor(Operation *op);
   std::string addMethod(Method method, StringRef key);
-  std::string fieldName(StringRef path);
-  std::string fieldFor(StringRef key, StringRef name);
+  std::string fieldFor(ArrayRef<std::pair<std::string, std::string>> parts);
   LogicalResult assignFields();
   Type fieldType(const Place &place);
   std::string rootName(func::FuncOp func);
@@ -348,15 +367,6 @@ std::string Emitter::typeName(Type type) {
   return "Unit";
 }
 
-/// Returns the name of the field of a path before it becomes an identifier.
-std::string Emitter::fieldName(StringRef path) {
-  std::string name = path.ltrim('_').str();
-  for (char &c : name)
-    if (c == '.')
-      c = '_';
-  return name;
-}
-
 /// Returns where a global of an input or output name lives. The place
 /// stays valid until the next path is added.
 const Place &Emitter::placeOf(StringRef name) {
@@ -367,10 +377,14 @@ const Place &Emitter::placeOf(StringRef name) {
 }
 
 LogicalResult Emitter::collectState(func::FuncOp func) {
-  auto add = [&](StringRef name, Type type, ArrayAttr range) {
+  auto add = [&](StringRef name, Type type, ArrayAttr range,
+                 IntegerAttr length) {
     if (!name.consume_front("global:"))
       return;
-    StateEntry entry{name.str(), name.str(), std::nullopt, type, std::nullopt};
+    StateEntry entry{name.str(),   name.str(), std::nullopt,
+                     std::nullopt, type,       std::nullopt};
+    if (length)
+      entry.length = length.getInt();
     if (name.ends_with("]")) {
       size_t open = name.rfind('[');
       uint64_t k = 0;
@@ -394,10 +408,12 @@ LogicalResult Emitter::collectState(func::FuncOp func) {
   for (unsigned i = 0; i < func.getNumArguments(); ++i)
     if (auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input"))
       add(name.getValue(), func.getArgumentTypes()[i],
-          func.getArgAttrOfType<ArrayAttr>(i, "isa.range"));
+          func.getArgAttrOfType<ArrayAttr>(i, "isa.range"),
+          func.getArgAttrOfType<IntegerAttr>(i, "isa.length"));
   for (unsigned i = 0; i < func.getNumResults(); ++i)
     if (auto name = func.getResultAttrOfType<StringAttr>(i, "isa.output")) {
-      add(name.getValue(), func.getResultTypes()[i], {});
+      add(name.getValue(), func.getResultTypes()[i], {},
+          func.getResultAttrOfType<IntegerAttr>(i, "isa.length"));
       StringRef payload = name.getValue();
       if (payload.consume_front("payload:")) {
         auto [it, inserted] =
@@ -410,22 +426,41 @@ LogicalResult Emitter::collectState(func::FuncOp func) {
   return failure(hadError);
 }
 
-/// Returns the field for a key, giving it a name unique among the fields.
-std::string Emitter::fieldFor(StringRef key, StringRef name) {
-  auto it = fieldOfKey.find(key);
-  if (it != fieldOfKey.end())
-    return it->second;
-  // Valid and mk are declarations of State itself.
-  auto taken = [&](const std::string &n) {
-    return fieldIndex.count(n) || n == "Valid" || n == "mk";
-  };
-  std::string unique = identifier(name);
-  for (unsigned k = 1; taken(unique); ++k)
-    unique = identifier(name.str() + "_" + std::to_string(k));
-  fieldIndex[unique] = fields.size();
-  fields.push_back({unique, Type(), std::nullopt});
-  fieldOfKey[key] = unique;
-  return unique;
+/// Returns the access path of a global path given as its parts, each a key
+/// and the name it should have, nesting a structure for every part but the
+/// last. Each part gets a name unique in its structure.
+std::string
+Emitter::fieldFor(ArrayRef<std::pair<std::string, std::string>> parts) {
+  std::string key, access;
+  for (auto [i, part] : llvm::enumerate(parts)) {
+    key += (i ? "." : "") + part.first;
+    auto it = fieldOfKey.find(key);
+    if (it != fieldOfKey.end()) {
+      access = it->second;
+      continue;
+    }
+    // Valid is a declaration of State and mk the constructor of every
+    // structure.
+    llvm::StringSet<> &used = namesAt[access];
+    auto taken = [&](const std::string &n) {
+      return used.contains(n) || n == "mk" || (access.empty() && n == "Valid");
+    };
+    std::string unique = identifier(part.second);
+    for (unsigned k = 1; taken(unique); ++k)
+      unique = identifier(part.second + "_" + std::to_string(k));
+    used.insert(unique);
+    access = access.empty() ? unique : access + "." + unique;
+    fieldOfKey[key] = access;
+  }
+  for (size_t n = access.find('.'); n != std::string::npos;
+       n = access.find('.', n + 1))
+    if (interiorSet.insert(access.substr(0, n)).second)
+      interiors.push_back(access.substr(0, n));
+  if (!fieldIndex.count(access)) {
+    fieldIndex[access] = fields.size();
+    fields.push_back({access, Type(), std::nullopt});
+  }
+  return access;
 }
 
 Type Emitter::fieldType(const Place &place) {
@@ -435,15 +470,20 @@ Type Emitter::fieldType(const Place &place) {
   return llvm::cast<hw::ArrayType>(field.type).getElementType();
 }
 
-/// Assigns a field to every global path. An array that some root accesses
-/// whole is one field, and its elements in other roots are elements of that
-/// field. An element of any other array is a field of its own. A bounded
-/// integer that roots hold at different widths gets the widest.
+/// Assigns a field to every global path. The fields of a global structure
+/// nest in a structure of the state. An array whose length is known, or
+/// that some root accesses whole, is one field, and its elements are
+/// elements of that field. An element of any other array is a field of its
+/// own. A bounded integer that roots hold at different widths gets the
+/// widest.
 LogicalResult Emitter::assignFields() {
-  llvm::StringSet<> whole;
-  for (const StateEntry &entry : entries)
+  llvm::StringMap<Type> whole;
+  for (const StateEntry &entry : entries) {
     if (!entry.index && llvm::isa<hw::ArrayType>(entry.type))
-      whole.insert(entry.base);
+      whole[entry.base] = entry.type;
+    else if (entry.index && entry.length && !whole.count(entry.base))
+      whole[entry.base] = hw::ArrayType::get(entry.type, *entry.length);
+  }
   auto merge = [&](StateField &field, Type type,
                    const std::optional<std::pair<APInt, APInt>> &range,
                    StringRef path) {
@@ -464,23 +504,45 @@ LogicalResult Emitter::assignFields() {
                                      " has different types in different "
                                      "roots");
   };
+  // The parts of a path are the global, without leading underscores, and
+  // its fields. An element of an array without a field of its own adds its
+  // index to the last part.
+  auto partsOf = [&](const StateEntry &entry, bool element) {
+    SmallVector<std::pair<std::string, std::string>> parts;
+    SmallVector<StringRef> names;
+    StringRef(entry.base).split(names, '.');
+    for (auto [i, name] : llvm::enumerate(names))
+      parts.push_back({name.str(), i ? name.str() : name.ltrim('_').str()});
+    if (element) {
+      parts.back().first += "[" + std::to_string(*entry.index) + "]";
+      parts.back().second += "_" + std::to_string(*entry.index);
+    }
+    return parts;
+  };
   for (const StateEntry &entry : entries) {
-    if (entry.index && whole.contains(entry.base))
+    auto it = whole.find(entry.base);
+    bool ofWhole = it != whole.end();
+    if (entry.index && ofWhole) {
+      std::string field = fieldFor(partsOf(entry, false));
+      if (!merge(fields[fieldIndex[field]], it->second, std::nullopt,
+                 entry.base))
+        return failure();
       continue;
-    std::string key = entry.index ? entry.path : entry.base;
-    std::string name = fieldName(entry.base);
-    if (entry.index)
-      name += "_" + std::to_string(*entry.index);
-    std::string field = fieldFor(key, name);
+    }
+    std::string field = fieldFor(partsOf(entry, entry.index.has_value()));
     if (!merge(fields[fieldIndex[field]], entry.type, entry.range, entry.path))
       return failure();
     places[entry.path] = Place{field, std::nullopt, 0};
   }
   for (const StateEntry &entry : entries) {
-    if (!entry.index || !whole.contains(entry.base))
+    if (!entry.index || !whole.count(entry.base))
       continue;
-    std::string field = fieldOfKey.lookup(entry.base);
+    std::string field = fieldFor(partsOf(entry, false));
     auto array = llvm::cast<hw::ArrayType>(fields[fieldIndex[field]].type);
+    if (*entry.index >= array.getNumElements())
+      return fail(module.getLoc(),
+                  "the element " + entry.path + " lies outside its array"),
+             failure();
     if (array.getElementType() != entry.type)
       return fail(module.getLoc(), "the element " + entry.path +
                                        " has a different type than its array"),
@@ -488,6 +550,11 @@ LogicalResult Emitter::assignFields() {
     places[entry.path] =
         Place{field, entry.index, indexWidth(array.getNumElements())};
   }
+  for (const std::string &interior : interiors)
+    if (fieldIndex.count(interior))
+      return fail(module.getLoc(), "the state path " + interior +
+                                       " is both a value and a structure"),
+             failure();
   return failure(hadError);
 }
 
@@ -520,6 +587,8 @@ LogicalResult Emitter::collect() {
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
     reserved.insert(structNames[structType]);
+  for (const std::string &interior : interiors)
+    reserved.insert(structureName(interior));
   for (func::FuncOp func : roots)
     if (!reserved.insert(identifier(func.getSymName())).second)
       return fail(func.getLoc(), "the root " + func.getSymName() +
@@ -1070,6 +1139,9 @@ bool Emitter::emitFunction(func::FuncOp func) {
     return fail(func.getLoc(),
                 "unstructured control flow in " + func.getSymName());
   bool encoded = takesInstruction(func);
+  if (func->hasAttr("isa.fixed"))
+    line(0, "/-- This model takes zero for an ARBITRARY integer without a "
+            "range, so it\n  holds for that choice only. -/");
   line(0, "def " + identifier(func.getSymName()) +
               " {E : Type} [Env E] (s : State) (e : E)" +
               (encoded ? " (enc : BitVec 32)" : "") + " : Result E :=");
@@ -1160,12 +1232,62 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
     os << (function ? "  deriving Inhabited\n\n"
                     : "  deriving DecidableEq, Repr, Inhabited\n\n");
   }
-  os << "structure State where\n";
-  for (const StateField &field : fields)
-    os << "  " << field.name << " : " << typeName(field.type) << "\n";
-  if (fields.empty())
-    os << "  dummy : Unit := ()\n";
-  os << "  deriving Inhabited\n\n";
+  // The nested structures of the state, the deepest first, each named after
+  // its access path.
+  llvm::StringMap<std::string> typeOfInterior;
+  llvm::StringSet<> typeNames;
+  for (ISA::EnumType enumType : enums)
+    typeNames.insert(typeName(enumType));
+  for (hw::StructType structType : structs)
+    typeNames.insert(structNames[structType]);
+  SmallVector<std::string> order(interiors.begin(), interiors.end());
+  llvm::stable_sort(order, [](const std::string &a, const std::string &b) {
+    return llvm::count(a, '.') > llvm::count(b, '.');
+  });
+  for (const std::string &interior : order) {
+    std::string base = structureName(interior);
+    std::string name = base;
+    for (unsigned k = 1; typeNames.contains(name); ++k)
+      name = base + "_" + std::to_string(k);
+    typeNames.insert(name);
+    typeOfInterior[interior] = name;
+  }
+  // The members of each structure in order of first use, by its access path.
+  llvm::StringMap<SmallVector<std::string>> children;
+  for (const StateField &field : fields) {
+    StringRef path = field.name;
+    for (size_t end = path.find('.');; end = path.find('.', end + 1)) {
+      StringRef prefix = path.substr(0, end);
+      size_t dot = prefix.rfind('.');
+      StringRef up = dot == StringRef::npos ? "" : prefix.substr(0, dot);
+      SmallVector<std::string> &list = children[up];
+      if (!llvm::is_contained(list, prefix.str()))
+        list.push_back(prefix.str());
+      if (end == StringRef::npos)
+        break;
+    }
+  }
+  auto declare = [&](StringRef parent, StringRef name) {
+    os << "structure " << name << " where\n";
+    SmallVector<std::string> list = children.lookup(parent);
+    for (const std::string &path : list) {
+      StringRef leaf = StringRef(path).rsplit('.').second;
+      if (leaf.empty())
+        leaf = path;
+      auto it = typeOfInterior.find(path);
+      os << "  " << leaf << " : "
+         << (it != typeOfInterior.end()
+                 ? it->second
+                 : typeName(fields[fieldIndex.lookup(path)].type))
+         << "\n";
+    }
+    if (list.empty())
+      os << "  dummy : Unit := ()\n";
+    os << "  deriving Inhabited\n\n";
+  };
+  for (const std::string &interior : order)
+    declare(interior, typeOfInterior[interior]);
+  declare("", "State");
   os << "/-- The states for which the model is faithful. -/\n";
   os << "def State.Valid (s : State) : Prop :=\n  ";
   SmallVector<std::string> conjuncts;

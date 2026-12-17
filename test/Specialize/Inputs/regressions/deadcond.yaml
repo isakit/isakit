@@ -1,0 +1,4 @@
+roots:
+  - name: dc
+    function: instr_dc
+    encoding: '0000 0000 0000 0000 xxxx xxxx 000x xxxx'

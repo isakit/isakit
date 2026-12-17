@@ -1,0 +1,6 @@
+; The configuration of the userspace instructions is what spec/arm/generate.py
+; writes from the Arm ISA XML.
+; REQUIRES: arm-asl
+; RUN: %python -I %isakit_src/spec/arm/generate.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.yaml
+; RUN: diff %t.yaml %isakit_src/spec/arm/userspace.yaml

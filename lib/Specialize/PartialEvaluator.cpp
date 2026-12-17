@@ -119,7 +119,9 @@ public:
     return p;
   }
   static PValue aggregate(std::vector<PValue> elements) {
-    if (llvm::all_of(elements, [](const PValue &e) { return e.isStatic(); })) {
+    if (llvm::all_of(elements, [](const PValue &e) {
+          return e.isStatic() && !e.fixed;
+        })) {
       Elements values;
       for (PValue &e : elements)
         values.push_back(e.value);
@@ -168,6 +170,10 @@ public:
   RuntimeValue value;
   /// A residual value equal to a static value.
   Value origin;
+  /// Whether a value depends on an ARBITRARY integer without a range, which
+  /// the evaluator fixes to zero. It may be data but may not decide control
+  /// flow or a shape.
+  bool fixed = false;
   std::shared_ptr<const Dyn> dyn;
   std::shared_ptr<const std::vector<PValue>> elements;
   std::shared_ptr<const PValue> payload;
@@ -223,6 +229,19 @@ bool same(const PValue &a, const PValue &b) {
 bool isWhole(const PValue &v) {
   return v.kind == PValue::Kind::Dynamic && v.dyn->residual &&
          llvm::isa<hw::ArrayType>(v.dyn->residual.getType());
+}
+
+/// Returns whether an operand of an operation selects a value or decides a
+/// shape, which a fixed choice may not.
+bool decidesShape(Operation &op, unsigned operand) {
+  if (isa<arith::SelectOp, ISA::ArrayFillOp>(op))
+    return operand == 0;
+  if (isa<ap::BitsExtractOp, ap::IntExtractOp, ap::BitsZExtOp, ap::BitsSExtOp,
+          ap::BitsReplicateOp, ISA::ArrayGetOp, ISA::ArraySetOp>(op))
+    return operand >= 1;
+  if (isa<ap::BitsInsertOp>(op))
+    return operand == 1;
+  return false;
 }
 
 /// Returns the width of the index of an array of a length.
@@ -327,6 +346,8 @@ private:
   std::vector<Exit> exits;
   /// The encoding pattern of the root, with x for free bits.
   std::string encoding;
+  /// Whether the residual code holds a value of a fixed choice.
+  bool fixedUsed = false;
   /// The slices of function arguments, created once at the start of the
   /// function so that values depending on the same bits share them.
   DenseMap<std::tuple<Value, unsigned, unsigned>, Value> argSlices;
@@ -364,6 +385,11 @@ private:
                                     Block *join,
                                     std::vector<SmallVector<Value>> &incoming,
                                     Location loc);
+  std::optional<PValue> mergeValuesOf(ArrayRef<Path *> paths,
+                                      ArrayRef<PValue> vals, Type type,
+                                      Block *join,
+                                      std::vector<SmallVector<Value>> &incoming,
+                                      Location loc);
 
   // State.
   unsigned rootInput(StringAttr global);
@@ -402,7 +428,8 @@ private:
   PValue select(Path &p, Value condition, const PValue &t, const PValue &f,
                 Type type, Location loc);
   bool dynamicOp(Path &p, Operation &op, SmallVector<PValue> &operands);
-  bool needStatic(Path &p, Operation &op, unsigned operand, const PValue &v);
+  bool needStatic(Path &p, Operation &op, unsigned operand, const PValue &v,
+                  StringRef what = "width");
   SmallVector<Path> split(Path p, Operation &op, Operation *stop, size_t depth);
   void substitute(Path &p, const DenseMap<Value, RuntimeValue> &assignment);
   std::optional<RuntimeValue>
@@ -520,6 +547,10 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
     auto branch = dyn_cast<cf::CondBranchOp>(&op);
     if (branch) {
       PValue c = get(p, branch.getCondition());
+      if (c.fixed) {
+        fail(op.getLoc(), "branch on an ARBITRARY integer without a range");
+        return {};
+      }
       if (c.isStatic()) {
         if (c.value.isUnspecified()) {
           fail(op.getLoc(), "branch on an unspecified value");
@@ -594,8 +625,25 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
   Operation *def = condition.getDefiningOp();
   if (!def)
     return;
+  // A merge drops the values that are dead after the condition. A dropped
+  // constant is evaluated again, and another dropped value is not refined.
+  auto lookup = [&](Value v) -> std::optional<PValue> {
+    auto &values = p.frames.back()->values;
+    auto it = values.find(v);
+    if (it != values.end())
+      return it->second;
+    Operation *constant = v.getDefiningOp();
+    SmallVector<RuntimeValue> results;
+    if (constant && constant->hasTrait<OpTrait::ConstantLike>() &&
+        machine.evaluate(*constant, {}, results) && results.size() == 1)
+      return PValue::of(results.front());
+    return std::nullopt;
+  };
   if (auto x = dyn_cast<arith::XOrIOp>(def)) {
-    PValue rhs = get(p, x.getRhs());
+    std::optional<PValue> found = lookup(x.getRhs());
+    if (!found)
+      return;
+    PValue rhs = *found;
     if (rhs.isStatic() && !rhs.value.isUnspecified() && rhs.value.getBool())
       refine(p, x.getLhs(), !taken);
     return;
@@ -617,7 +665,10 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
   if (auto cmp = dyn_cast<ap::IntCmpOp>(def)) {
     Value lhs = cmp.getLhs(), rhs = cmp.getRhs();
     ap::Predicate pred = cmp.getPredicate();
-    PValue a = get(p, lhs), b = get(p, rhs);
+    std::optional<PValue> la = lookup(lhs), lb = lookup(rhs);
+    if (!la || !lb)
+      return;
+    PValue a = *la, b = *lb;
     if (a.isStatic() && !b.isStatic()) {
       std::swap(lhs, rhs);
       std::swap(a, b);
@@ -696,7 +747,10 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
   }
   if (auto cmp = dyn_cast<ap::BitsCmpOp>(def)) {
     Value lhs = cmp.getLhs(), rhs = cmp.getRhs();
-    PValue a = get(p, lhs), b = get(p, rhs);
+    std::optional<PValue> la = lookup(lhs), lb = lookup(rhs);
+    if (!la || !lb)
+      return;
+    PValue a = *la, b = *lb;
     if (a.isStatic() && !b.isStatic()) {
       std::swap(lhs, rhs);
       std::swap(a, b);
@@ -720,7 +774,10 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
   }
   if (auto eq = dyn_cast<ISA::EnumEqOp>(def)) {
     Value lhs = eq.getLhs(), rhs = eq.getRhs();
-    PValue a = get(p, lhs), b = get(p, rhs);
+    std::optional<PValue> la = lookup(lhs), lb = lookup(rhs);
+    if (!la || !lb)
+      return;
+    PValue a = *la, b = *lb;
     if (a.isStatic() && !b.isStatic()) {
       std::swap(lhs, rhs);
       std::swap(a, b);
@@ -821,6 +878,20 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
     for (auto [i, a] : llvm::enumerate(args)) {
       Type type = callee.getArgumentTypes()[i];
       if (callee.getArgAttr(i, "isa.parameter")) {
+        if (a.fixed) {
+          fail(op.getLoc(), "a parameter of the cut @" + baseName(calleeName) +
+                                " depends on an ARBITRARY integer without a "
+                                "range");
+          return Step::Failed;
+        }
+        // A dynamic parameter is split on, like a dynamic width.
+        if (!a.isStatic()) {
+          needStatic(
+              p, op, i,
+              scalar(p, a, ap::IntType::get(op.getContext()), op.getLoc()),
+              "a parameter of the cut @" + baseName(calleeName).str());
+          return splitRequest && !failed ? Step::Split : Step::Failed;
+        }
         std::optional<int64_t> value;
         if (a.isStatic() && a.value.getKind() == RuntimeValue::Kind::Int &&
             a.value.getInt().getSignificantBits() <= 64)
@@ -946,6 +1017,10 @@ Step Specializer::step(Path &p, Operation &op) {
   if (auto a = dyn_cast<ISA::AssertOp>(op)) {
     PValue c = get(p, a.getCondition());
     std::string outcome = "Error_" + ISA::stringifyErrorCode(a.getCode()).str();
+    if (c.fixed) {
+      fail(loc, "assertion of an ARBITRARY integer without a range");
+      return Step::Failed;
+    }
     if (c.isStatic()) {
       if (c.value.isUnspecified()) {
         fail(loc, "assertion of an unspecified value");
@@ -1000,8 +1075,11 @@ Step Specializer::step(Path &p, Operation &op) {
   }
   if (isa<ISA::PrintOp>(op))
     return Step::Continue;
-  if (auto a = dyn_cast<ISA::ArbitraryOp>(op))
-    return arbitrary(p, a) ? Step::Continue : Step::Failed;
+  if (auto a = dyn_cast<ISA::ArbitraryOp>(op)) {
+    if (arbitrary(p, a))
+      return Step::Continue;
+    return splitRequest && !failed ? Step::Split : Step::Failed;
+  }
   if (!isMemoryEffectFree(&op)) {
     fail(loc, "unsupported operation " + op.getName().getStringRef());
     return Step::Failed;
@@ -1012,7 +1090,38 @@ Step Specializer::step(Path &p, Operation &op) {
     ISA::UnreachableOp::create(b, loc, "infeasible path", ISA::ErrorCode::UNR);
     return Step::Terminated;
   }
-  if (llvm::all_of(operands, [](const PValue &v) { return v.isStatic(); })) {
+  // A fixed choice may be data, but may not select a value or decide a
+  // shape, and what it computes is a fixed choice too.
+  bool fixed = false;
+  for (auto [i, v] : llvm::enumerate(operands)) {
+    if (!v.fixed)
+      continue;
+    fixed = true;
+    if (decidesShape(op, i)) {
+      fail(loc, op.getName().getStringRef() +
+                    " depends on an ARBITRARY integer without a range");
+      return Step::Failed;
+    }
+  }
+  // Structures, arrays, exceptions, and selections keep the dependence of
+  // each element and of the selected value, so they are evaluated by their
+  // structure.
+  bool structural =
+      isa<hw::StructCreateOp, hw::StructExtractOp, hw::StructInjectOp,
+          hw::StructExplodeOp, ISA::ArrayFillOp, ISA::ArrayGetOp,
+          ISA::ArraySetOp, ISA::ExceptionCreateOp, ISA::ExceptionPayloadOp,
+          arith::SelectOp>(op);
+  auto markFixed = [&] {
+    if (!fixed || structural)
+      return;
+    for (Value r : op.getResults()) {
+      PValue v = get(p, r);
+      v.fixed = true;
+      set(p, r, v);
+    }
+  };
+  if (!(fixed && structural) &&
+      llvm::all_of(operands, [](const PValue &v) { return v.isStatic(); })) {
     SmallVector<RuntimeValue> statics, results;
     for (PValue &v : operands)
       statics.push_back(v.value);
@@ -1023,27 +1132,28 @@ Step Specializer::step(Path &p, Operation &op) {
     }
     for (auto [r, v] : llvm::zip(op.getResults(), results))
       set(p, r, PValue::of(v));
+    markFixed();
     return Step::Continue;
   }
-  if (dynamicOp(p, op, operands))
+  if (dynamicOp(p, op, operands)) {
+    markFixed();
     return Step::Continue;
+  }
   return splitRequest && !failed ? Step::Split : Step::Failed;
 }
 
-/// Requests a split when an operand an operation needs as a static width is
-/// a dynamic integer with a small range.
+/// Requests a split on every value in the range of an integer, so that each
+/// copy runs the operation with its value, including values the operation
+/// rejects.
 bool Specializer::needStatic(Path &p, Operation &op, unsigned operand,
-                             const PValue &v) {
+                             const PValue &v, StringRef what) {
   std::optional<Interval> r = rangeOf(v);
   if (!r || v.kind != PValue::Kind::Dynamic)
-    return fail(op.getLoc(), "width without a bounded range");
-  Interval clamped{maxOf(r->lo, num::integer(0)), r->hi};
-  if (num::compare(clamped.lo, clamped.hi) > 0)
-    return fail(op.getLoc(), "width that is always negative");
-  APInt count = num::sub(clamped.hi, clamped.lo);
+    return fail(op.getLoc(), what + " without a bounded range");
+  APInt count = num::sub(r->hi, r->lo);
   if (num::compare(count, num::integer(128)) >= 0)
-    return fail(op.getLoc(), "width with too many possible values to split");
-  splitRequest = {op.getOperand(operand), clamped};
+    return fail(op.getLoc(), what + " with too many possible values to split");
+  splitRequest = {op.getOperand(operand), *r};
   return false;
 }
 
@@ -1112,8 +1222,15 @@ void Specializer::collectSources(Value v, llvm::SetVector<Value> &sources,
 void Specializer::substitute(Path &p,
                              const DenseMap<Value, RuntimeValue> &assignment) {
   DenseMap<Value, std::optional<RuntimeValue>> memo;
+  std::function<PValue(const PValue &, Type)> replaceOne;
+  // A value keeps its dependence on a fixed choice.
   std::function<PValue(const PValue &, Type)> replace =
       [&](const PValue &v, Type type) -> PValue {
+    PValue r = replaceOne(v, type);
+    r.fixed |= v.fixed;
+    return r;
+  };
+  replaceOne = [&](const PValue &v, Type type) -> PValue {
     if (v.kind == PValue::Kind::Aggregate) {
       std::vector<PValue> elements;
       bool changed = false;
@@ -1706,7 +1823,20 @@ std::optional<Path> Specializer::mergeCluster(ArrayRef<Path *> paths,
   return result;
 }
 
+/// Merges the values of the copies, which depends on a fixed choice when one
+/// of them does.
 std::optional<PValue> Specializer::mergeValues(
+    ArrayRef<Path *> paths, ArrayRef<PValue> vals, Type type, Block *join,
+    std::vector<SmallVector<Value>> &incoming, Location loc) {
+  std::optional<PValue> merged =
+      mergeValuesOf(paths, vals, type, join, incoming, loc);
+  if (merged)
+    merged->fixed |=
+        llvm::any_of(vals, [](const PValue &v) { return v.fixed; });
+  return merged;
+}
+
+std::optional<PValue> Specializer::mergeValuesOf(
     ArrayRef<Path *> paths, ArrayRef<PValue> vals, Type type, Block *join,
     std::vector<SmallVector<Value>> &incoming, Location loc) {
   SmallVector<PValue> known;
@@ -2317,6 +2447,7 @@ Value Specializer::materialize(Path &p, const PValue &input, Type type,
   PValue v = scalar(p, input, type, loc);
   if (failed)
     return nullptr;
+  fixedUsed |= v.fixed;
   if (!target)
     target = typeOf(v, type);
   if (v.isStatic() && v.value.isUnspecified()) {
@@ -2597,10 +2728,18 @@ Type Specializer::cutResultType(Path &p, Value result, Type type,
 
 bool Specializer::arbitrary(Path &p, ISA::ArbitraryOp op) {
   SmallVector<RuntimeValue> shape;
-  for (Value v : op.getShape()) {
+  for (auto [i, v] : llvm::enumerate(op.getShape())) {
     PValue s = get(p, v);
+    if (s.fixed)
+      return fail(op.getLoc(),
+                  "the shape of ARBITRARY depends on an ARBITRARY integer "
+                  "without a range");
+    // A dynamic shape is split on, like a dynamic width.
     if (!s.isStatic())
-      return fail(op.getLoc(), "ARBITRARY of a type with a dynamic shape");
+      return needStatic(
+          p, *op, i,
+          scalar(p, s, ap::IntType::get(op.getContext()), op.getLoc()),
+          "the shape of ARBITRARY");
     shape.push_back(s.value);
   }
   SmallVector<int64_t> ranges;
@@ -2640,6 +2779,13 @@ Specializer::arbitraryValue(Path &p, Type type, ArrayRef<RuntimeValue> shape,
   }
   if (llvm::isa<ap::IntType>(type)) {
     int64_t count = ranges[integer++];
+    // An integer without a range has no residual form, and takes zero, the
+    // choice of the interpreter without a seed.
+    if (count == 0) {
+      PValue zero = PValue::of(RuntimeValue::integer(num::integer(0)));
+      zero.fixed = true;
+      return zero;
+    }
     SmallVector<Interval> nonEmpty;
     for (int64_t k = 0; k < count; ++k) {
       const APInt &lo = shape[operand++].getInt();
@@ -2789,7 +2935,8 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
   }
   if (auto fill = dyn_cast<ISA::ArrayFillOp>(op)) {
     if (!operands[0].isStatic())
-      return needStatic(p, op, 0, scalar(p, operands[0], intType, loc));
+      return needStatic(p, op, 0, scalar(p, operands[0], intType, loc),
+                        "the length of an array");
     const APInt &length = operands[0].value.getInt();
     std::optional<uint64_t> n = num::asSmall(length, options.maxLength);
     if (!n)
@@ -2990,7 +3137,7 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
   }
   if (isa<ap::IntPowOp>(op)) {
     if (!operands[1].isStatic())
-      return needStatic(p, op, 1, operands[1]);
+      return needStatic(p, op, 1, operands[1], "the exponent of a power");
     const APInt &exponent = operands[1].value.getInt();
     if (exponent.isNegative())
       return unspecified();
@@ -3868,6 +4015,7 @@ bool Specializer::specializeRoot(const Root &root) {
   exits.clear();
   argSlices.clear();
   encoding = root.encoding;
+  fixedUsed = false;
   OpBuilder b = OpBuilder::atBlockEnd(residual.getBody());
   function = func::FuncOp::create(b, loc, root.name, b.getFunctionType({}, {}));
   entry = function.addEntryBlock();
@@ -4255,8 +4403,36 @@ bool Specializer::finalize(Location loc) {
   for (unsigned i = 0; i < resultTypes.size(); ++i)
     function.setResultAttr(i, "isa.output",
                            builder.getStringAttr(resultNames[i]));
+  // An element of an array records the length of the array, which a backend
+  // needs to model the array as a whole.
+  auto length = [&](StringRef name) -> std::optional<uint64_t> {
+    if (!name.consume_front("global:") || !name.ends_with("]"))
+      return std::nullopt;
+    std::optional<StatePath> where = resolvePath(module, name);
+    Cell *cell = where ? machine.getGlobal(where->global) : nullptr;
+    if (!cell)
+      return std::nullopt;
+    RuntimeValue v = cell->value;
+    for (unsigned index : ArrayRef(where->path).drop_back()) {
+      if (v.getKind() != RuntimeValue::Kind::Aggregate ||
+          index >= v.getElements().size())
+        return std::nullopt;
+      v = v.getElements()[index];
+    }
+    if (v.getKind() != RuntimeValue::Kind::Aggregate)
+      return std::nullopt;
+    return v.getElements().size();
+  };
+  for (unsigned i = 0; i < argTypes.size(); ++i)
+    if (std::optional<uint64_t> n = length(argNames[i]))
+      function.setArgAttr(i, "isa.length", builder.getI64IntegerAttr(*n));
+  for (unsigned i = 0; i < resultTypes.size(); ++i)
+    if (std::optional<uint64_t> n = length(resultNames[i]))
+      function.setResultAttr(i, "isa.length", builder.getI64IntegerAttr(*n));
   if (!encoding.empty())
     function->setAttr("isa.encoding", builder.getStringAttr(encoding));
+  if (fixedUsed)
+    function->setAttr("isa.fixed", builder.getUnitAttr());
   return true;
 }
 

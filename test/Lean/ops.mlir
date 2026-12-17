@@ -21,7 +21,20 @@
 // CHECK-LABEL: structure S0 where
 // CHECK-NEXT: code : BitVec 3
 // CHECK-NEXT: flag : Bool
+// CHECK-LABEL: structure S_Ctl_Sub where
+// CHECK-NEXT: x : BitVec 8
+// CHECK-LABEL: structure S_Ctl_end where
+// CHECK-LABEL: structure S_Flags where
+// CHECK-NEXT: N : Bool
+// CHECK-NEXT: Z : Bool
+// CHECK-LABEL: structure S_Ctl where
+// CHECK-NEXT: Sub : S_Ctl_Sub
+// CHECK-NEXT: «end» : S_Ctl_end
+// CHECK-LABEL: structure S_at where
 // CHECK-LABEL: structure State where
+// CHECK-DAG: Flags : S_Flags
+// CHECK-DAG: Ctl : S_Ctl
+// CHECK-DAG: Rows : (BitVec 2 → BitVec 8)
 // CHECK-DAG: M : (BitVec 2 → BitVec 8)
 // CHECK-DAG: N_2 : BitVec 8
 // CHECK-DAG: Mode : Mode
@@ -282,6 +295,50 @@ func.func @default(%a: !hw.array<3xi8> {isa.input = "global:Three"},
   isa.cut @have(%k, %v) setter parameters [8] : (i4, i8) -> ()
   %r = isa.enum.constant "Retired" : !O
   return %r, %v : !O, i8
+}
+
+// Fields of a global structure nest in structures of the state, and an
+// array accessed per element with a known length is one field.
+// CHECK-LABEL: def nest
+// CHECK-DAG: s.Flags.N
+// CHECK-DAG: s.Ctl.Sub.x
+// CHECK-DAG: s.Rows (2#2)
+// CHECK-DAG: Flags.N := x{{[0-9]+}}
+// CHECK-DAG: Rows := (Isakit.update s.Rows (0#2) x{{[0-9]+}})
+func.func @nest(%n: i1 {isa.input = "global:Flags.N"},
+                %z: i1 {isa.input = "global:Flags.Z"},
+                %x: i8 {isa.input = "global:Ctl.Sub.x"},
+                %r2: i8 {isa.input = "global:Rows[2]", isa.length = 3 : i64})
+    -> (!O {isa.output = "outcome"}, i1 {isa.output = "global:Flags.N"},
+        i8 {isa.output = "global:Rows[0]", isa.length = 3 : i64}) {
+  %f = comb.xor %n, %z : i1
+  %v = comb.add %x, %r2 : i8
+  %r = isa.enum.constant "Retired" : !O
+  return %r, %f, %v : !O, i1, i8
+}
+
+// Parts of paths that are keywords give structures named without quotes.
+// CHECK-LABEL: def kw
+// CHECK-DAG: s.«at».x
+// CHECK-DAG: s.Ctl.«end».y
+func.func @kw(%x: i8 {isa.input = "global:at.x"},
+              %y: i8 {isa.input = "global:Ctl.end.y"})
+    -> (!O {isa.output = "outcome"}, i8 {isa.output = "global:at.x"}) {
+  %v = comb.add %x, %y : i8
+  %r = isa.enum.constant "Retired" : !O
+  return %r, %v : !O, i8
+}
+
+// A root that holds a fixed choice says so.
+// CHECK: This model takes zero for an ARBITRARY integer without a range
+// CHECK-NEXT: holds for that choice only. -/
+// CHECK-NEXT: def fixedchoice
+func.func @fixedchoice() -> (!O {isa.output = "outcome"},
+                             i8 {isa.output = "global:V"})
+    attributes {isa.fixed} {
+  %c0 = hw.constant 0 : i8
+  %r = isa.enum.constant "Retired" : !O
+  return %r, %c0 : !O, i8
 }
 
 // CHECK-LABEL: def step

@@ -16,6 +16,6 @@
 ; CHECK-NOT: {{ ap\.(int|bits|real)\.}}
 
 ; ADD X3, X2, #5 reads X2 and writes X3.
-; FIXED-LABEL: func.func @add_imm_fixed(%arg0: i64 {isa.input = "global:_R[2]"})
-; FIXED-SAME: i64 {isa.output = "global:_R[3]"})
+; FIXED-LABEL: func.func @add_imm_fixed(%arg0: i64 {isa.input = "global:_R[2]", isa.length = 31 : i64})
+; FIXED-SAME: i64 {isa.length = 31 : i64, isa.output = "global:_R[3]"})
 ; FIXED: comb.add %arg0, %c5_i64 : i64

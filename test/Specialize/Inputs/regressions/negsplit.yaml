@@ -1,0 +1,6 @@
+cuts:
+  - Get
+roots:
+  - name: negsplit
+    function: instr_negsplit
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

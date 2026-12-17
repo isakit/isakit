@@ -1,0 +1,9 @@
+cuts:
+  - Mem
+roots:
+  - name: arb
+    function: instr_arb
+    encoding: '0000 0000 0000 0000 0000 0000 0000 00xx'
+  - name: mem
+    function: instr_mem
+    encoding: '0000 0000 0000 0000 xxxx xxxx 0000 00xx'

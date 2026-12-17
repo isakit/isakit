@@ -7,8 +7,8 @@
 
 // With every operand fixed, the instruction reads one register and writes
 // another.
-// CHECK-LABEL: func.func @add_fixed(%arg0: i8 {isa.input = "global:R[1]"})
-// CHECK-SAME: {isa.output = "global:Mode.Z"}, i8 {isa.output = "global:R[2]"})
+// CHECK-LABEL: func.func @add_fixed(%arg0: i8 {isa.input = "global:R[1]", isa.length = 4 : i64})
+// CHECK-SAME: {isa.output = "global:Mode.Z"}, i8 {isa.length = 4 : i64, isa.output = "global:R[2]"})
 // CHECK: comb.add %arg0, %c5_i8 : i8
 
 // Register numbers left free read and write the register array as a whole.

@@ -10,7 +10,12 @@
 ; assertion the path passed, a pinned element of an array read whole keeps
 ; its value in the reference run, and an integer written as zero or made
 ; from one bit is not a one-bit value, and a split on the position of a set
-; bit skips the values outside the range an earlier fact gave it.
+; bit skips the values outside the range an earlier fact gave it. A branch on
+; a condition whose operands a merge dropped refines nothing, ARBITRARY of a
+; dynamic width and a cut with a dynamic parameter are split on, a split
+; covers the negative values of its integer, a dropped constant operand of a
+; condition still refines it, and an integer ARBITRARY without a range is
+; zero in every use as data and may not decide a branch.
 ;
 ; RUN: %aslref --no-exec --serialize-bin %t.loop.msgpack %S/Inputs/regressions/loop.asl
 ; RUN: isakit-import %t.loop.msgpack -o %t.loop.mlir
@@ -82,6 +87,37 @@
 ; RUN: isakit-import %t.lowestnz.msgpack -o %t.lowestnz.mlir
 ; RUN: isakit-spec %t.lowestnz.mlir --config %S/Inputs/regressions/lowestnz.yaml --check 300 \
 ; RUN:   -o %t.lowestnz.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.deadcond.msgpack %S/Inputs/regressions/deadcond.asl
+; RUN: isakit-import %t.deadcond.msgpack -o %t.deadcond.mlir
+; RUN: isakit-spec %t.deadcond.mlir --config %S/Inputs/regressions/deadcond.yaml --check 200 \
+; RUN:   -o %t.deadcond.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.dynshape.msgpack %S/Inputs/regressions/dynshape.asl
+; RUN: isakit-import %t.dynshape.msgpack -o %t.dynshape.mlir
+; RUN: isakit-spec %t.dynshape.mlir --config %S/Inputs/regressions/dynshape.yaml --check 200 \
+; RUN:   -o %t.dynshape.out.mlir
+; RUN: FileCheck %s --check-prefix=DYNSHAPE < %t.dynshape.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.anyint.msgpack %S/Inputs/regressions/anyint.asl
+; RUN: isakit-import %t.anyint.msgpack -o %t.anyint.mlir
+; RUN: isakit-spec %t.anyint.mlir --config %S/Inputs/regressions/anyint.yaml --check 200 \
+; RUN:   -o %t.anyint.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.anybranch.msgpack %S/Inputs/regressions/anybranch.asl
+; RUN: isakit-import %t.anybranch.msgpack -o %t.anybranch.mlir
+; RUN: not isakit-spec %t.anybranch.mlir --config %S/Inputs/regressions/anybranch.yaml \
+; RUN:   -o %t.anybranch.out.mlir 2>&1 | FileCheck %s --check-prefix=ANYBRANCH
+; RUN: %aslref --no-exec --serialize-bin %t.negsplit.msgpack %S/Inputs/regressions/negsplit.asl
+; RUN: isakit-import %t.negsplit.msgpack -o %t.negsplit.mlir
+; RUN: isakit-spec %t.negsplit.mlir --config %S/Inputs/regressions/negsplit.yaml --check 50 \
+; RUN:   -o %t.negsplit.out.mlir
+; RUN: FileCheck %s --check-prefix=NEGSPLIT < %t.negsplit.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.zeroint.msgpack %S/Inputs/regressions/zeroint.asl
+; RUN: isakit-import %t.zeroint.msgpack -o %t.zeroint.mlir
+; RUN: isakit-spec %t.zeroint.mlir --config %S/Inputs/regressions/zeroint.yaml --check 50 \
+; RUN:   -o %t.zeroint.out.mlir
+; RUN: FileCheck %s --check-prefix=ZEROINT < %t.zeroint.out.mlir
+; RUN: %aslref --no-exec --serialize-bin %t.refineconst.msgpack %S/Inputs/regressions/refineconst.asl
+; RUN: isakit-import %t.refineconst.msgpack -o %t.refineconst.mlir
+; RUN: isakit-spec %t.refineconst.mlir --config %S/Inputs/regressions/refineconst.yaml \
+; RUN:   --check 100 -o %t.refineconst.out.mlir
 ; REQUIRES: aslref
 
 ; ENUM: !isa.enum<"Mode", ["Off", "On", "Auto"]> {isa.input = "global:M"}
@@ -103,3 +139,20 @@
 ; INTWIDTH-SAME: i2 {isa.output = "global:N"}
 
 ; SINT: isa.cut @Note(%{{[0-9]+}}) : (i2) -> ()
+
+; DYNSHAPE-LABEL: func.func @arb(
+; DYNSHAPE-COUNT-4: isa.arbitrary : i{{8|16|32|64}}
+; DYNSHAPE-LABEL: func.func @mem(
+; DYNSHAPE-DAG: parameters [8]
+; DYNSHAPE-DAG: parameters [16]
+; DYNSHAPE-DAG: parameters [32]
+; DYNSHAPE-DAG: parameters [64]
+
+; ANYBRANCH: specialization error: branch on an ARBITRARY integer without a range
+
+; NEGSPLIT-DAG: comb.icmp eq %{{[0-9]+}}, %c-2_i8
+; NEGSPLIT-DAG: comb.icmp eq %{{[0-9]+}}, %c-1_i8
+
+; ZEROINT-DAG: isa.output = "global:Q"
+; ZEROINT-DAG: isa.fixed
+; ZEROINT-DAG: isa.output = "global:R"
