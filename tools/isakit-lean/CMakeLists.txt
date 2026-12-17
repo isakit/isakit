@@ -11,6 +11,7 @@ target_link_libraries(isakit-lean PRIVATE
   IsakitAP
   IsakitISA
   IsakitLean
+  IsakitModel
   IsakitVar
   MLIRArithDialect
   MLIRControlFlowDialect

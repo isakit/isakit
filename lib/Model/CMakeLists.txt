@@ -1,0 +1,18 @@
+add_llvm_library(IsakitModel
+  Interface.cpp
+  Prepare.cpp
+
+  LINK_COMPONENTS
+  Support
+
+  LINK_LIBS
+  CIRCTHW
+  IsakitAP
+  IsakitISA
+  MLIRControlFlowToSCF
+  MLIRFuncDialect
+  MLIRIR
+  MLIRPass
+  MLIRTransforms
+  MLIRUBDialect
+)

@@ -10,6 +10,7 @@
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Lean/Emitter.h"
+#include "isakit/Model/Model.h"
 
 #include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/HW/HWDialect.h"
@@ -63,7 +64,7 @@ int main(int argc, char **argv) {
   if (!original)
     return 1;
   mlir::OwningOpRef<mlir::ModuleOp> prepared(original->clone());
-  if (failed(isakit::lean::prepare(*prepared)))
+  if (failed(isakit::model::prepare(*prepared, "Lean")))
     return 1;
 
   std::error_code ec;

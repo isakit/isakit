@@ -1,0 +1,50 @@
+; The environment of effects passes through its cuts in order.
+(define-fun A () (_ BitVec 4) ((_ extract 3 0) enc0))
+(define-fun C () (_ BitVec 1) ((_ extract 4 4) enc0))
+(define-fun V0 () (_ BitVec 8) (cut.Load_8 e0 A))
+(define-fun E2 () Env
+  (cut.Load_set_8.env (cut.Load_8.env e0 A) A (bvadd V0 #x01)))
+(define-fun E6 () Env
+  (cut.Pair.env (cut.GetMode.env (cut.Load_8_1.env (cut.Load_8.env E2 A) V0))
+                C))
+; A load after the store sees the stored value when memory returns it.
+(push 1)
+(assert (= (cut.Load_8 E2 A) (bvadd V0 #x01)))
+(assert (not (= s1.W (bvadd s1.V #x01))))
+(check-sat)
+(pop 1)
+; Without that, the load is unconstrained.
+(push 1)
+(assert (not (= s1.W (bvadd s1.V #x01))))
+(check-sat)
+(pop 1)
+; The root retires after its cuts, or ends with the cut that does not return.
+(push 1)
+(assert (= C #b0))
+(assert (not (and (= outcome1 Outcome.Retired) (= e1 E6))))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (= C #b1))
+(assert (not (and (= outcome1 Outcome.Cut_Halt) (= e1 (cut.Halt.env E6 A)))))
+(check-sat)
+(pop 1)
+; Enumerations from cuts and choices hold labels.
+(push 1)
+(assert (or (= s1.Mode #b11) (= s1.Pair.mode #b11) (= s1.Z #b11)))
+(check-sat)
+(pop 1)
+; A choice is unconstrained.
+(push 1)
+(assert (= s1.Y #b0))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (= s1.Y #b1))
+(check-sat)
+(pop 1)
+; Two choices of one type are independent.
+(push 1)
+(assert (distinct s1.X2 arb0.effects.0))
+(check-sat)
+(pop 1)

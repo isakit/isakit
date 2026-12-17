@@ -12,6 +12,7 @@
 
 #include "isakit/Lean/Emitter.h"
 #include "isakit/Dialect/ISA/ISA.h"
+#include "isakit/Model/Model.h"
 #include "isakit/Specialize/Evaluator.h"
 #include "isakit/Support/Version.h"
 
@@ -28,6 +29,7 @@
 
 using namespace mlir;
 using namespace isakit::spec;
+using namespace isakit::model;
 namespace ISA = isakit::isa;
 namespace comb = circt::comb;
 namespace hw = circt::hw;
@@ -125,8 +127,6 @@ std::string stringLiteral(StringRef text) {
   return result + "\"";
 }
 
-unsigned indexWidth(uint64_t length) { return llvm::Log2_64_Ceil(length); }
-
 std::string natLiteral(const APInt &v) {
   return llvm::toString(v, 10, /*Signed=*/false);
 }
@@ -140,47 +140,6 @@ std::string literal(const APInt &v) {
     return natLiteral(v) + "#" + std::to_string(width);
   return "0x" + llvm::toString(v, 16, /*Signed=*/false) + "#" +
          std::to_string(width);
-}
-
-/// A field of the state, named by its access path from the state, such as
-/// PSTATE.N for the field N of the nested structure PSTATE.
-struct StateField {
-  std::string name;
-  Type type;
-  /// The range of a bounded integer, from isa.range.
-  std::optional<std::pair<APInt, APInt>> range;
-};
-
-/// A global of an input or output, before it is assigned a field.
-struct StateEntry {
-  std::string path;
-  /// The path without the index of an element of an array.
-  std::string base;
-  std::optional<uint64_t> index;
-  /// The length of the array of an element, from isa.length.
-  std::optional<uint64_t> length;
-  Type type;
-  std::optional<std::pair<APInt, APInt>> range;
-};
-
-/// Where a global of an input or output lives in the state.
-struct Place {
-  std::string field;
-  /// The index of an element of an array field.
-  std::optional<uint64_t> index;
-  unsigned indexWidth = 0;
-};
-
-/// Returns whether a root takes the instruction, which it does when it has
-/// an encoding or reads bits of one.
-bool takesInstruction(func::FuncOp func) {
-  if (func->hasAttr("isa.encoding"))
-    return true;
-  for (unsigned i = 0; i < func.getNumArguments(); ++i)
-    if (auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input"))
-      if (name.getValue().starts_with("encoding["))
-        return true;
-  return false;
 }
 
 /// Returns the name of the generated structure of a nested part of the state
@@ -236,22 +195,9 @@ private:
   llvm::StringMap<ISA::EnumType> enumsByName;
   SmallVector<hw::StructType> structs;
   DenseMap<Type, std::string> structNames;
-  SmallVector<std::string> outcomes;
-  std::vector<StateEntry> entries;
-  std::vector<StateField> fields;
-  llvm::StringMap<unsigned> fieldIndex;
-  /// The access paths of the parts of global paths, by those parts.
-  llvm::StringMap<std::string> fieldOfKey;
-  /// The names used in each nested structure, by its access path.
-  llvm::StringMap<llvm::StringSet<>> namesAt;
-  /// The access paths of the nested structures.
-  std::vector<std::string> interiors;
-  llvm::StringSet<> interiorSet;
-  llvm::StringMap<Place> places;
-  llvm::MapVector<StringRef, Type> payloads;
+  std::optional<Interface> iface;
   SmallVector<Method> methods;
   std::map<std::string, size_t> methodsByKey;
-  SmallVector<func::FuncOp> roots;
 
   /// The tail of a block that a definition of its own computes.
   struct Part {
@@ -282,13 +228,8 @@ private:
   void registerType(Type type);
   std::string typeName(Type type);
   LogicalResult collect();
-  LogicalResult collectState(func::FuncOp func);
-  const Place &placeOf(StringRef name);
   std::string methodFor(Operation *op);
   std::string addMethod(Method method, StringRef key);
-  std::string fieldFor(ArrayRef<std::pair<std::string, std::string>> parts);
-  LogicalResult assignFields();
-  Type fieldType(const Place &place);
   std::string rootName(func::FuncOp func);
 
   void line(unsigned indent, const Twine &text);
@@ -343,14 +284,8 @@ bool Emitter::fail(Location loc, const Twine &message) {
 
 void Emitter::registerType(Type type) {
   if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type)) {
-    if (enumType.getName().getValue() == "Outcome") {
-      for (Attribute label : enumType.getLabels()) {
-        std::string l = llvm::cast<StringAttr>(label).str();
-        if (!llvm::is_contained(outcomes, l))
-          outcomes.push_back(l);
-      }
+    if (enumType.getName().getValue() == "Outcome")
       return;
-    }
     auto it = enumsByName.find(enumType.getName().getValue());
     if (it == enumsByName.end()) {
       enumsByName[enumType.getName().getValue()] = enumType;
@@ -396,200 +331,8 @@ std::string Emitter::typeName(Type type) {
   return "Unit";
 }
 
-/// Returns where a global of an input or output name lives. The place
-/// stays valid until the next path is added.
-const Place &Emitter::placeOf(StringRef name) {
-  static const Place none;
-  name.consume_front("global:");
-  auto it = places.find(name);
-  return it == places.end() ? none : it->second;
-}
-
-LogicalResult Emitter::collectState(func::FuncOp func) {
-  auto add = [&](StringRef name, Type type, ArrayAttr range,
-                 IntegerAttr length) {
-    if (!name.consume_front("global:"))
-      return;
-    StateEntry entry{name.str(),   name.str(), std::nullopt,
-                     std::nullopt, type,       std::nullopt};
-    if (length)
-      entry.length = length.getInt();
-    if (name.ends_with("]")) {
-      size_t open = name.rfind('[');
-      uint64_t k = 0;
-      if (name.substr(open + 1).drop_back().getAsInteger(10, k)) {
-        fail(func.getLoc(), "unsupported path " + name);
-        return;
-      }
-      entry.base = name.substr(0, open).str();
-      entry.index = k;
-    }
-    if (StringRef(entry.base).contains('[')) {
-      fail(func.getLoc(),
-           "the path " + name + " has an array that is not its last part");
-      return;
-    }
-    if (range)
-      entry.range = {llvm::cast<isakit::ap::IntAttr>(range[0]).getValue(),
-                     llvm::cast<isakit::ap::IntAttr>(range[1]).getValue()};
-    entries.push_back(std::move(entry));
-  };
-  for (unsigned i = 0; i < func.getNumArguments(); ++i)
-    if (auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input"))
-      add(name.getValue(), func.getArgumentTypes()[i],
-          func.getArgAttrOfType<ArrayAttr>(i, "isa.range"),
-          func.getArgAttrOfType<IntegerAttr>(i, "isa.length"));
-  for (unsigned i = 0; i < func.getNumResults(); ++i)
-    if (auto name = func.getResultAttrOfType<StringAttr>(i, "isa.output")) {
-      add(name.getValue(), func.getResultTypes()[i], {},
-          func.getResultAttrOfType<IntegerAttr>(i, "isa.length"));
-      StringRef payload = name.getValue();
-      if (payload.consume_front("payload:")) {
-        auto [it, inserted] =
-            payloads.insert({payload, func.getResultTypes()[i]});
-        if (!inserted && it->second != func.getResultTypes()[i])
-          fail(func.getLoc(), "the payload of " + payload +
-                                  " has different types in different roots");
-      }
-    }
-  return failure(hadError);
-}
-
-/// Returns the access path of a global path given as its parts, each a key
-/// and the name it should have, nesting a structure for every part but the
-/// last. Each part gets a name unique in its structure.
-std::string
-Emitter::fieldFor(ArrayRef<std::pair<std::string, std::string>> parts) {
-  std::string key, access;
-  for (auto [i, part] : llvm::enumerate(parts)) {
-    key += (i ? "." : "") + part.first;
-    auto it = fieldOfKey.find(key);
-    if (it != fieldOfKey.end()) {
-      access = it->second;
-      continue;
-    }
-    // Valid is a declaration of State and mk the constructor of every
-    // structure.
-    llvm::StringSet<> &used = namesAt[access];
-    auto taken = [&](const std::string &n) {
-      return used.contains(n) || n == "mk" || (access.empty() && n == "Valid");
-    };
-    std::string unique = identifier(part.second);
-    for (unsigned k = 1; taken(unique); ++k)
-      unique = identifier(part.second + "_" + std::to_string(k));
-    used.insert(unique);
-    access = access.empty() ? unique : access + "." + unique;
-    fieldOfKey[key] = access;
-  }
-  for (size_t n = access.find('.'); n != std::string::npos;
-       n = access.find('.', n + 1))
-    if (interiorSet.insert(access.substr(0, n)).second)
-      interiors.push_back(access.substr(0, n));
-  if (!fieldIndex.count(access)) {
-    fieldIndex[access] = fields.size();
-    fields.push_back({access, Type(), std::nullopt});
-  }
-  return access;
-}
-
-Type Emitter::fieldType(const Place &place) {
-  StateField &field = fields[fieldIndex.lookup(place.field)];
-  if (!place.index)
-    return field.type;
-  return llvm::cast<hw::ArrayType>(field.type).getElementType();
-}
-
-/// Assigns a field to every global path. The fields of a global structure
-/// nest in a structure of the state. An array whose length is known, or
-/// that some root accesses whole, is one field, and its elements are
-/// elements of that field. An element of any other array is a field of its
-/// own. A bounded integer that roots hold at different widths gets the
-/// widest.
-LogicalResult Emitter::assignFields() {
-  llvm::StringMap<Type> whole;
-  for (const StateEntry &entry : entries) {
-    if (!entry.index && llvm::isa<hw::ArrayType>(entry.type))
-      whole[entry.base] = entry.type;
-    else if (entry.index && entry.length && !whole.count(entry.base))
-      whole[entry.base] = hw::ArrayType::get(entry.type, *entry.length);
-  }
-  auto merge = [&](StateField &field, Type type,
-                   const std::optional<std::pair<APInt, APInt>> &range,
-                   StringRef path) {
-    if (!field.range)
-      field.range = range;
-    if (!field.type || field.type == type) {
-      field.type = type;
-      return true;
-    }
-    auto a = llvm::dyn_cast<IntegerType>(field.type);
-    auto b = llvm::dyn_cast<IntegerType>(type);
-    if (a && b && a.getWidth() > 1 && b.getWidth() > 1) {
-      if (b.getWidth() > a.getWidth())
-        field.type = type;
-      return true;
-    }
-    return fail(module.getLoc(), "the global " + path +
-                                     " has different types in different "
-                                     "roots");
-  };
-  // The parts of a path are the global, without leading underscores, and
-  // its fields. An element of an array without a field of its own adds its
-  // index to the last part.
-  auto partsOf = [&](const StateEntry &entry, bool element) {
-    SmallVector<std::pair<std::string, std::string>> parts;
-    SmallVector<StringRef> names;
-    StringRef(entry.base).split(names, '.');
-    for (auto [i, name] : llvm::enumerate(names))
-      parts.push_back({name.str(), i ? name.str() : name.ltrim('_').str()});
-    if (element) {
-      parts.back().first += "[" + std::to_string(*entry.index) + "]";
-      parts.back().second += "_" + std::to_string(*entry.index);
-    }
-    return parts;
-  };
-  for (const StateEntry &entry : entries) {
-    auto it = whole.find(entry.base);
-    bool ofWhole = it != whole.end();
-    if (entry.index && ofWhole) {
-      std::string field = fieldFor(partsOf(entry, false));
-      if (!merge(fields[fieldIndex[field]], it->second, std::nullopt,
-                 entry.base))
-        return failure();
-      continue;
-    }
-    std::string field = fieldFor(partsOf(entry, entry.index.has_value()));
-    if (!merge(fields[fieldIndex[field]], entry.type, entry.range, entry.path))
-      return failure();
-    places[entry.path] = Place{field, std::nullopt, 0};
-  }
-  for (const StateEntry &entry : entries) {
-    if (!entry.index || !whole.count(entry.base))
-      continue;
-    std::string field = fieldFor(partsOf(entry, false));
-    auto array = llvm::cast<hw::ArrayType>(fields[fieldIndex[field]].type);
-    if (*entry.index >= array.getNumElements())
-      return fail(module.getLoc(),
-                  "the element " + entry.path + " lies outside its array"),
-             failure();
-    if (array.getElementType() != entry.type)
-      return fail(module.getLoc(), "the element " + entry.path +
-                                       " has a different type than its array"),
-             failure();
-    places[entry.path] =
-        Place{field, entry.index, indexWidth(array.getNumElements())};
-  }
-  for (const std::string &interior : interiors)
-    if (fieldIndex.count(interior))
-      return fail(module.getLoc(), "the state path " + interior +
-                                       " is both a value and a structure"),
-             failure();
-  return failure(hadError);
-}
-
 LogicalResult Emitter::collect() {
   for (auto func : module.getOps<func::FuncOp>()) {
-    roots.push_back(func);
     func.walk([&](Operation *op) {
       for (Type t : op->getResultTypes())
         registerType(t);
@@ -602,11 +345,21 @@ LogicalResult Emitter::collect() {
       registerType(t);
     for (Type t : func.getResultTypes())
       registerType(t);
-    if (failed(collectState(func)))
-      return failure();
   }
-  if (failed(assignFields()))
+  if (hadError)
     return failure();
+  // Valid is a declaration of State and mk the constructor of every
+  // structure.
+  Naming naming{identifier, [](StringRef access, StringRef name) {
+                  return name == "mk" || (access.empty() && name == "Valid");
+                }};
+  FailureOr<Interface> collected =
+      Interface::get(module, naming, [&](Location loc, const Twine &message) {
+        fail(loc, message);
+      });
+  if (failed(collected))
+    return failure();
+  iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
       "step",   "State", "Env",       "Result",    "Outcome", "Isakit",
@@ -616,9 +369,9 @@ LogicalResult Emitter::collect() {
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
     reserved.insert(structNames[structType]);
-  for (const std::string &interior : interiors)
+  for (const std::string &interior : iface->interiors)
     reserved.insert(structureName(interior));
-  for (func::FuncOp func : roots)
+  for (func::FuncOp func : iface->roots)
     if (!reserved.insert(identifier(func.getSymName())).second)
       return fail(func.getLoc(), "the root " + func.getSymName() +
                                      " has the name of a generated "
@@ -641,12 +394,7 @@ std::string Emitter::methodFor(Operation *op) {
   SmallVector<Type> operands, results;
   Method::Kind kind = Method::Kind::Cut;
   if (auto cut = dyn_cast<ISA::CutOp>(op)) {
-    name = cut.getCallee().str();
-    if (cut.getSetter())
-      name += "_set";
-    if (std::optional<ArrayRef<int64_t>> parameters = cut.getParameters())
-      for (int64_t p : *parameters)
-        name += p < 0 ? "_m" + std::to_string(-p) : "_" + std::to_string(p);
+    name = cutName(cut);
     operands.append(cut.getArgs().getTypes().begin(),
                     cut.getArgs().getTypes().end());
     results.append(cut.getResultTypes().begin(), cut.getResultTypes().end());
@@ -1207,10 +955,10 @@ bool Emitter::emitReturn(func::ReturnOp op, unsigned indent,
                       " := " + operand(v));
       continue;
     }
-    const Place &place = placeOf(name);
+    const Place &place = iface->placeOf(name);
     std::string value = operand(v);
     // A bounded integer narrower than its field is sign extended.
-    Type field = fieldType(place);
+    Type field = iface->typeAt(place);
     if (field != v.getType())
       value = "(" + value + ".signExtend " +
               std::to_string(field.getIntOrFloatBitWidth()) + ")";
@@ -1291,8 +1039,8 @@ bool Emitter::emitFunction(func::FuncOp func) {
       line(2, "let " + v + " : " + type + " := Env." + method + " e");
       continue;
     }
-    const Place &place = placeOf(name);
-    if (!place.index && fieldType(place) == arg.getType()) {
+    const Place &place = iface->placeOf(name);
+    if (!place.index && iface->typeAt(place) == arg.getType()) {
       names[arg] = "s." + place.field;
       continue;
     }
@@ -1349,10 +1097,8 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
          << "\n";
     os << "  deriving DecidableEq, Repr, Inhabited\n\n";
   }
-  llvm::sort(outcomes);
-  outcomes.push_back("Undecoded");
   os << "inductive Outcome where\n";
-  for (const std::string &o : outcomes)
+  for (const std::string &o : iface->outcomes)
     os << "  | " << identifier(o) << "\n";
   os << "  deriving DecidableEq, Repr, Inhabited\n\n";
   for (hw::StructType structType : structs) {
@@ -1374,7 +1120,8 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
     typeNames.insert(typeName(enumType));
   for (hw::StructType structType : structs)
     typeNames.insert(structNames[structType]);
-  SmallVector<std::string> order(interiors.begin(), interiors.end());
+  SmallVector<std::string> order(iface->interiors.begin(),
+                                 iface->interiors.end());
   llvm::stable_sort(order, [](const std::string &a, const std::string &b) {
     return llvm::count(a, '.') > llvm::count(b, '.');
   });
@@ -1388,7 +1135,7 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
   }
   // The members of each structure in order of first use, by its access path.
   llvm::StringMap<SmallVector<std::string>> children;
-  for (const StateField &field : fields) {
+  for (const StateField &field : iface->fields) {
     StringRef path = field.name;
     for (size_t end = path.find('.');; end = path.find('.', end + 1)) {
       StringRef prefix = path.substr(0, end);
@@ -1410,9 +1157,8 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
         leaf = path;
       auto it = typeOfInterior.find(path);
       os << "  " << leaf << " : "
-         << (it != typeOfInterior.end()
-                 ? it->second
-                 : typeName(fields[fieldIndex.lookup(path)].type))
+         << (it != typeOfInterior.end() ? it->second
+                                        : typeName(iface->field(path).type))
          << "\n";
     }
     if (list.empty())
@@ -1425,7 +1171,7 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
   os << "/-- The states for which the model is faithful. -/\n";
   os << "def State.Valid (s : State) : Prop :=\n  ";
   SmallVector<std::string> conjuncts;
-  for (const StateField &field : fields) {
+  for (const StateField &field : iface->fields) {
     if (!field.range)
       continue;
     std::string v = "s." + field.name + ".toInt";
@@ -1440,20 +1186,13 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
 void Emitter::emitStep(llvm::raw_ostream &os) {
   os << "def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) "
         ": Result E :=\n";
-  for (func::FuncOp func : roots) {
-    auto encoding = func->getAttrOfType<StringAttr>("isa.encoding");
+  for (func::FuncOp func : iface->roots) {
+    std::optional<Encoding> encoding = encodingOf(func);
     if (!encoding)
       continue;
-    APInt mask(32, 0), value(32, 0);
-    for (unsigned bit = 0; bit < 32; ++bit) {
-      char c = encoding.getValue()[31 - bit];
-      if (c != 'x')
-        mask.setBit(bit);
-      if (c == '1')
-        value.setBit(bit);
-    }
-    os << "  if instr &&& " << literal(mask) << " == " << literal(value)
-       << " then " << rootName(func) << " s e instr else\n";
+    os << "  if instr &&& " << literal(encoding->mask)
+       << " == " << literal(encoding->value) << " then " << rootName(func)
+       << " s e instr else\n";
   }
   os << "  { outcome := .Undecoded, state := s, env := e }\n\n";
 }
@@ -1462,7 +1201,7 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   if (failed(collect()))
     return failure();
   std::string body;
-  for (func::FuncOp func : roots) {
+  for (func::FuncOp func : iface->roots) {
     out.clear();
     if (!emitFunction(func))
       return failure();
@@ -1504,7 +1243,7 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
     os << "  unit : Unit := ()\n";
   os << "\nstructure Result (E : Type) where\n";
   os << "  outcome : Outcome\n  state : State\n  env : E\n";
-  for (auto &[name, type] : payloads)
+  for (auto &[name, type] : iface->payloads)
     os << "  " << identifier("payload_" + name.str()) << " : " << typeName(type)
        << " := Inhabited.default\n";
   os << "\n";
@@ -1666,7 +1405,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
   os << "def step (s : State) (t : Isakit.Tape) (instr : BitVec 32) : "
         "Result Isakit.Tape :=\n  "
      << "_root_." << ns << ".step s t instr\n\n";
-  for (func::FuncOp func : roots) {
+  for (func::FuncOp func : iface->roots) {
     bool encoded = takesInstruction(func);
     os << "set_option maxHeartbeats 0 in\n";
     os << "def " << identifier(func.getSymName())
@@ -1681,7 +1420,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
   EvaluatorOptions evaluatorOptions;
   Machine machine(original, evaluatorOptions, llvm::nulls(), err);
   SmallVector<func::FuncOp> functions;
-  for (func::FuncOp root : roots)
+  for (func::FuncOp root : iface->roots)
     if (auto func = original.lookupSymbol<func::FuncOp>(root.getSymName()))
       functions.push_back(func);
   if (functions.empty())
@@ -1713,13 +1452,10 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
 
   for (unsigned trial = 0; trial < options.tests; ++trial) {
     func::FuncOp func = functions[trial % functions.size()];
-    auto encoding = func->getAttrOfType<StringAttr>("isa.encoding");
     SmallVector<RuntimeValue> args;
     APInt instruction(32, 0);
-    if (encoding)
-      for (unsigned bit = 0; bit < 32; ++bit)
-        if (encoding.getValue()[31 - bit] == '1')
-          instruction.setBit(bit);
+    if (std::optional<Encoding> encoding = encodingOf(func))
+      instruction = encoding->value;
     llvm::MapVector<StringRef, std::string> state;
     SmallVector<std::string> impdefs;
     for (unsigned i = 0; i < func.getNumArguments(); ++i) {
@@ -1751,10 +1487,11 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
         impdefs.push_back("(" + stringLiteral(name) + ", [" +
                           llvm::join(numbers, ", ") + "])");
       } else {
-        const Place &place = placeOf(name);
+        const Place &place = iface->placeOf(name);
         std::string &field = state[place.field];
         if (!place.index) {
-          field = valueLiteral(widen(v, fieldType(place)), fieldType(place));
+          field = valueLiteral(widen(v, iface->typeAt(place)),
+                               iface->typeAt(place));
           continue;
         }
         if (field.empty())
@@ -1796,17 +1533,9 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
                        identifier(func.getSymName()) + " s t";
     if (takesInstruction(func)) {
       call += " " + literal(instruction);
-      for (func::FuncOp other : roots) {
-        auto pattern = other->getAttrOfType<StringAttr>("isa.encoding");
-        if (!pattern)
-          continue;
-        bool matches = true;
-        for (unsigned bit = 0; bit < 32; ++bit) {
-          char c = pattern.getValue()[31 - bit];
-          if (c != 'x' && (c == '1') != instruction[bit])
-            matches = false;
-        }
-        if (!matches)
+      for (func::FuncOp other : iface->roots) {
+        std::optional<Encoding> encoding = encodingOf(other);
+        if (!encoding || !encoding->matches(instruction))
           continue;
         if (other.getSymName() == func.getSymName())
           call = identifier(options.ns) + ".Checks.step s t " +
@@ -1844,7 +1573,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
               equals("r." + identifier("payload_" + name.str()), v, type));
         continue;
       }
-      const Place &place = placeOf(name);
+      const Place &place = iface->placeOf(name);
       if (place.index) {
         checks.push_back("r.state." + place.field + " " + indexLiteral(place) +
                          " == " + valueLiteral(v, type));
@@ -1856,7 +1585,8 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
                          "]");
       } else {
         checks.push_back(equals("r.state." + place.field,
-                                widen(v, fieldType(place)), fieldType(place)));
+                                widen(v, iface->typeAt(place)),
+                                iface->typeAt(place)));
       }
     }
     checks.push_back("r.env.log == #[" + llvm::join(log, ", ") + "]");

@@ -1,0 +1,58 @@
+; Z3 confirms the relations of the roots of ops.mlir on fixed inputs and the
+; order of their cuts, and rejects inputs outside the encodings, ranges, and
+; labels of the roots.
+; REQUIRES: z3
+; RUN: isakit-smt %S/ops.mlir --root bits -o %t.bits.smt2
+; RUN: cat %t.bits.smt2 %S/Inputs/bits.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=BITS --match-full-lines
+; RUN: isakit-smt %S/ops.mlir --root data -o %t.data.smt2
+; RUN: cat %t.data.smt2 %S/Inputs/data.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=DATA --match-full-lines
+; RUN: isakit-smt %S/ops.mlir --root control -o %t.control.smt2
+; RUN: cat %t.control.smt2 %S/Inputs/control.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=CONTROL --match-full-lines
+; RUN: isakit-smt %S/ops.mlir --root state -o %t.state.smt2
+; RUN: cat %t.state.smt2 %S/Inputs/state.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=STATE --match-full-lines
+; RUN: isakit-smt %S/ops.mlir --root effects -o %t.effects.smt2
+; RUN: cat %t.effects.smt2 %S/Inputs/effects.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=EFFECTS --match-full-lines
+; RUN: isakit-smt %S/ops.mlir --root paths -o %t.paths.smt2
+; RUN: cat %t.paths.smt2 %S/Inputs/paths.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=PATHS --match-full-lines
+; RUN: isakit-smt %S/ops.mlir --root switch -o %t.switch.smt2
+; RUN: cat %t.switch.smt2 %S/Inputs/switch.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=SWITCH --match-full-lines
+
+; BITS: unsat
+; BITS-NEXT: unsat
+; BITS-NEXT: unsat
+; DATA: unsat
+; DATA-NEXT: unsat
+; DATA-NEXT: unsat
+; CONTROL: unsat
+; CONTROL-NEXT: unsat
+; CONTROL-NEXT: unsat
+; CONTROL-NEXT: unsat
+; CONTROL-NEXT: unsat
+; STATE: unsat
+; EFFECTS: unsat
+; EFFECTS-NEXT: sat
+; EFFECTS-NEXT: unsat
+; EFFECTS-NEXT: unsat
+; EFFECTS-NEXT: unsat
+; EFFECTS-NEXT: sat
+; EFFECTS-NEXT: sat
+; EFFECTS-NEXT: sat
+; PATHS: unsat
+; PATHS-NEXT: unsat
+; PATHS-NEXT: unsat
+; PATHS-NEXT: unsat
+; PATHS-NEXT: unsat
+; SWITCH: unsat
+; SWITCH-NEXT: unsat
+; SWITCH-NEXT: unsat
+; SWITCH-NEXT: unsat
+; SWITCH-NEXT: unsat
+; SWITCH-NEXT: unsat
+; SWITCH-NEXT: unsat
