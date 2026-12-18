@@ -30,7 +30,11 @@
          "pattern": "0x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
          "exclude": []
         },
-        "class": "general"
+        "class": "general",
+        "title": "ADD",
+        "label": "32-bit",
+        "mnemonic": "ADD",
+        "assembly": "ADD <Wd>, <Wn>, #<imm>"
        },
        {
         "name": "ADD_64",
@@ -40,7 +44,11 @@
          "exclude": []
         },
         "class": "general",
-        "features": "FEAT_WIDE"
+        "features": "FEAT_WIDE",
+        "title": "ADD",
+        "label": "64-bit",
+        "mnemonic": "ADD",
+        "assembly": "ADD <Xd>, <Xn>, #<imm>"
        }
       ]
      }
@@ -88,7 +96,10 @@
           "0011xxxxxxxxxxxxxxxxxxxxxxx11110"
          ]
         },
-        "class": "general"
+        "class": "general",
+        "title": "LOAD",
+        "mnemonic": "LOAD",
+        "assembly": "LOAD <Rt>"
        },
        {
         "name": "UNALLOCATED_1_mem",

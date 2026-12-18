@@ -42,6 +42,14 @@ struct TreeEncoding {
   std::string function;
   std::string instructionClass;
   Condition condition;
+  /// The names of the groups of the tree that hold the encoding, outermost
+  /// first, followed by the name of its encoding class.
+  std::vector<std::string> path;
+  /// The title of its instruction, its label among the encodings of the
+  /// instruction, and its assembly syntax, which may be empty.
+  std::string title;
+  std::string label;
+  std::string assembly;
 };
 
 struct EncodingTree {
@@ -52,6 +60,12 @@ struct EncodingTree {
 llvm::Expected<EncodingTree> readEncodings(llvm::StringRef path);
 llvm::Expected<EncodingTree> parseEncodings(llvm::StringRef text,
                                             llvm::StringRef name = "<tree>");
+
+/// Returns the allocated encodings that a selector names. A pattern of 32
+/// bits selects the encodings whose conditions it intersects, and a name the
+/// encoding, the encoding class, or the group of the tree of that name.
+llvm::Expected<std::vector<const TreeEncoding *>>
+lookupEncodings(const EncodingTree &tree, llvm::StringRef selector);
 
 /// Returns whether a configuration needs an encoding tree, for a root without
 /// a function or for selecting encodings by class or name.

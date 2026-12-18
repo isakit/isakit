@@ -1,0 +1,43 @@
+; --encodings-of prints the encodings of a tree that a pattern selects, or
+; that an encoding, an encoding class, or a group names.
+;
+; RUN: isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of='xx01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx' \
+; RUN:   | FileCheck %s --check-prefix=PATTERN --match-full-lines
+; RUN: isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of=ADD_64 | FileCheck %s --check-prefix=NAME --match-full-lines
+; RUN: isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of=misc | FileCheck %s --check-prefix=GROUP --match-full-lines
+; RUN: isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of=MODE | FileCheck %s --check-prefix=REPEATED --match-full-lines
+; RUN: not isakit --encodings-of=ADD_64 2>&1 | FileCheck %s --check-prefix=NO-TREE
+; RUN: not isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of=ADD_64 --spec=spec.msgpack 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SPEC
+; RUN: not isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of=nope 2>&1 | FileCheck %s --check-prefix=UNKNOWN
+; RUN: not isakit --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   --encodings-of='0011 xxxx xxxx xxxx xxxx xxxx xxx1 111x' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NONE
+
+; PATTERN:      ADD_32  0x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx  ADD, 32-bit  ADD <Wd>, <Wn>, #<imm>
+; PATTERN-NEXT: ADD_64  1x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx  ADD, 64-bit  ADD <Xd>, <Xn>, #<imm>
+; PATTERN-NOT: {{.}}
+
+; NAME:      ADD_64  1x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx  ADD, 64-bit  ADD <Xd>, <Xn>, #<imm>
+; NAME-NOT: {{.}}
+
+; An encoding without a title prints its name and pattern, and the patterns
+; its condition excludes follow it.
+; GROUP:      SET_MODE  0010xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+; GROUP-NEXT: LOAD      0011xxxxxxxxxxxxxxxxxxxxxxxxxxxx  LOAD  LOAD <Rt>
+; GROUP-NEXT:           except 0011xxxxxxxxxxxxxxxxxxxxxxx11111
+; GROUP-NEXT:           except 0011xxxxxxxxxxxxxxxxxxxxxxx11110
+
+; REPEATED:      MODE_0  1110xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+; REPEATED-NEXT: MODE_1  1111xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+; NO-TREE: error: --encodings-of requires --encodings
+; SPEC: error: --encodings-of takes no input, --spec, or --config
+; UNKNOWN: error: the tree has no encoding, class, or group named nope
+; NONE: error: the pattern 0011xxxxxxxxxxxxxxxxxxxxxxx1111x selects no encoding of the tree

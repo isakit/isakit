@@ -103,6 +103,12 @@ static cl::opt<std::string>
                      "the configuration has one"),
             cl::init(""), cl::cat(category));
 
+static cl::opt<std::string> encodingsOf(
+    "encodings-of",
+    cl::desc("Print the encodings of the tree that a pattern selects, or the "
+             "encoding, encoding class, or group of a name, and exit"),
+    cl::value_desc("pattern or name"), cl::cat(category));
+
 static cl::opt<std::string>
     leanProject("lean-project",
                 cl::desc("Write the Lean model into a Lake project in this "
@@ -256,6 +262,42 @@ static void printShellArg(StringRef arg) {
       outs() << c;
   }
   outs() << "'";
+}
+
+/// Prints the encodings that --encodings-of selects, one per line with its
+/// pattern, the title and label of its instruction, and its assembly syntax,
+/// followed by the patterns its condition excludes.
+static int printEncodings() {
+  if (encodingsFilename.empty())
+    return error("--encodings-of requires --encodings");
+  if (!inputFilename.empty() || !specFilename.empty() ||
+      !configFilename.empty())
+    return error("--encodings-of takes no input, --spec, or --config");
+  Expected<isakit::spec::EncodingTree> tree =
+      isakit::spec::readEncodings(encodingsFilename);
+  if (!tree)
+    return error(toString(tree.takeError()));
+  Expected<std::vector<const isakit::spec::TreeEncoding *>> found =
+      isakit::spec::lookupEncodings(*tree, encodingsOf);
+  if (!found)
+    return error(toString(found.takeError()));
+  size_t width = 0;
+  for (const isakit::spec::TreeEncoding *e : *found)
+    width = std::max(width, e->rootName.size());
+  for (const isakit::spec::TreeEncoding *e : *found) {
+    std::string title = e->title;
+    if (!e->label.empty())
+      title += ", " + e->label;
+    outs() << left_justify(e->rootName, width) << "  " << e->condition.pattern;
+    if (!title.empty())
+      outs() << "  " << title;
+    if (!e->assembly.empty())
+      outs() << "  " << e->assembly;
+    outs() << "\n";
+    for (const std::string &x : e->condition.exclude)
+      outs().indent(width + 2) << "except " << x << "\n";
+  }
+  return 0;
 }
 
 /// Prints the developer tool commands that reproduce the run.
@@ -525,6 +567,9 @@ int main(int argc, char **argv) {
     outs() << resourceDir << "\n";
     return 0;
   }
+
+  if (!encodingsOf.empty())
+    return printEncodings();
 
   std::optional<EmitKind> kind = validate();
   if (!kind)

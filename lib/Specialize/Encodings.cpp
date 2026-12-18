@@ -8,6 +8,7 @@
 #include "isakit/Specialize/Encodings.h"
 
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/JSON.h"
@@ -72,7 +73,8 @@ class Reader {
 public:
   explicit Reader(llvm::StringRef name) : name(name) {}
 
-  llvm::Error node(const json::Object &object, EncodingTree &tree);
+  llvm::Error node(const json::Object &object, EncodingTree &tree,
+                   std::vector<std::string> &path);
 
 private:
   llvm::StringRef name;
@@ -101,13 +103,24 @@ llvm::Expected<Condition> Reader::condition(const json::Object &object) {
   return result;
 }
 
-llvm::Error Reader::node(const json::Object &object, EncodingTree &tree) {
+llvm::Error Reader::node(const json::Object &object, EncodingTree &tree,
+                         std::vector<std::string> &path) {
+  std::optional<llvm::StringRef> nodeName = object.getString("name");
+  if (!nodeName)
+    nodeName = object.getString("iclass");
+  bool named = nodeName && *nodeName != "root";
+  if (named)
+    path.push_back(nodeName->str());
+  llvm::scope_exit popped([&] {
+    if (named)
+      path.pop_back();
+  });
   if (const json::Array *children = object.getArray("children")) {
     for (const json::Value &child : *children) {
       const json::Object *c = child.getAsObject();
       if (!c)
         return error("a child is an object");
-      if (llvm::Error e = node(*c, tree))
+      if (llvm::Error e = node(*c, tree, path))
         return e;
     }
     return llvm::Error::success();
@@ -133,7 +146,10 @@ llvm::Error Reader::node(const json::Object &object, EncodingTree &tree) {
       return error("the class of an encoding is a string");
     tree.encodings.push_back(
         {encodingName->str(), encodingName->str(), function->str(),
-         e->getString("class").value_or("").str(), std::move(*c)});
+         e->getString("class").value_or("").str(), std::move(*c), path,
+         e->getString("title").value_or("").str(),
+         e->getString("label").value_or("").str(),
+         e->getString("assembly").value_or("").str()});
   }
   return llvm::Error::success();
 }
@@ -177,7 +193,8 @@ isakit::spec::parseEncodings(llvm::StringRef text, llvm::StringRef name) {
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
                                    name + ": not an encoding tree of format 1");
   EncodingTree tree;
-  if (llvm::Error e = Reader(name).node(*root, tree))
+  std::vector<std::string> path;
+  if (llvm::Error e = Reader(name).node(*root, tree, path))
     return std::move(e);
   llvm::StringMap<unsigned> counts, seen;
   for (const TreeEncoding &e : tree.encodings)
@@ -201,6 +218,36 @@ llvm::Expected<EncodingTree> isakit::spec::readEncodings(llvm::StringRef path) {
                                    "cannot read " + path + ": " +
                                        buffer.getError().message());
   return parseEncodings((*buffer)->getBuffer(), path);
+}
+
+llvm::Expected<std::vector<const TreeEncoding *>>
+isakit::spec::lookupEncodings(const EncodingTree &tree,
+                              llvm::StringRef selector) {
+  std::string pattern;
+  for (char c : selector)
+    if (c != ' ' && c != '_')
+      pattern.push_back(c);
+  std::vector<const TreeEncoding *> result;
+  if (isPattern(pattern)) {
+    for (const TreeEncoding &e : tree.encodings)
+      if (conjoin({pattern, {}}, e.condition))
+        result.push_back(&e);
+    if (result.empty())
+      return llvm::createStringError(llvm::inconvertibleErrorCode(),
+                                     "the pattern " + pattern +
+                                         " selects no encoding of the tree");
+    return result;
+  }
+  for (const TreeEncoding &e : tree.encodings)
+    if (e.name == selector || e.rootName == selector ||
+        llvm::is_contained(e.path, selector))
+      result.push_back(&e);
+  if (result.empty())
+    return llvm::createStringError(llvm::inconvertibleErrorCode(),
+                                   "the tree has no encoding, class, or "
+                                   "group named " +
+                                       selector);
+  return result;
 }
 
 bool isakit::spec::needsEncodings(const Config &config) {

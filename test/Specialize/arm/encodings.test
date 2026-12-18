@@ -5,6 +5,9 @@
 ; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
 ; RUN:   --asl %arm_asl/all_instructions.asl
 ; RUN: FileCheck %s --check-prefix=TREE < %t.json
+; RUN: isakit --encodings=%t.json \
+; RUN:   --encodings-of='1 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx' \
+; RUN:   | FileCheck %s --check-prefix=OF --match-full-lines
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
 ; RUN: isakit-import %t.msgpack -o %t.mlir
@@ -24,6 +27,15 @@
 ; TREE-NEXT: "condition": {
 ; TREE-NEXT: "pattern": "100100010xxxxxxxxxxxxxxxxxxxxxxx",
 ; TREE-NEXT: "exclude": []
+; TREE-NEXT: },
+; TREE-NEXT: "class": "general",
+; TREE-NEXT: "title": "ADD (immediate)",
+; TREE-NEXT: "label": "64-bit",
+; TREE-NEXT: "mnemonic": "ADD",
+; TREE-NEXT: "assembly": "ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}"
+
+; OF: ADD_64_addsub_imm  100100010xxxxxxxxxxxxxxxxxxxxxxx  ADD (immediate), 64-bit  ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}
+; OF-NOT: {{.}}
 
 ; The hint that the other hints leave excludes their patterns, and a hint
 ; whose feature the configuration does not implement ends its decode as a

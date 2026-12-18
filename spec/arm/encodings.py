@@ -336,6 +336,21 @@ class Extractor:
         }
         if variants and variants[0].get("feature"):
             result["features"] = variants[0].get("feature")
+        # The title of the instruction page, the label of the encoding on the
+        # page, its mnemonic, and its assembly syntax, for readers of the tree.
+        title = [td for td in row.findall("./td") if td.get("class") == "iformname"]
+        if title and (title[0].text or "").strip():
+            result["title"] = title[0].text.strip()
+        if enc.get("label"):
+            result["label"] = enc.get("label")
+        encdocvars = {
+            d.get("key"): d.get("value") for d in enc.findall("./docvars/docvar")
+        }
+        if encdocvars.get("mnemonic"):
+            result["mnemonic"] = encdocvars["mnemonic"]
+        template = enc.find("./asmtemplate")
+        if template is not None:
+            result["assembly"] = " ".join("".join(template.itertext()).split())
         return result
 
     def tree(self):
