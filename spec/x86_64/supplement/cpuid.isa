@@ -80,6 +80,68 @@ var CPUID_WAITPKG : Boolean;
 var CPUID_XGETBV1 : Boolean;
 var CPUID_XSAVE : Boolean;
 
+// Features that the cpuid groups of iforms name and the SDM code does not,
+// which the decoder tests. Their names follow the cpuid groups, where SSE4
+// is SSE4.1 and SSE42 is SSE4.2.
+var CPUID_AMX_BF16 : Boolean;
+var CPUID_AMX_BF16_MIRRORED : Boolean;
+var CPUID_AMX_COMPLEX_MIRRORED : Boolean;
+var CPUID_AMX_FP16 : Boolean;
+var CPUID_AMX_FP16_MIRRORED : Boolean;
+var CPUID_AMX_INT8 : Boolean;
+var CPUID_AMX_INT8_MIRRORED : Boolean;
+var CPUID_AVX10_1 : Boolean;
+var CPUID_AVX10_2 : Boolean;
+var CPUID_AVX10_BYTESHIFT : Boolean;
+var CPUID_AVX2 : Boolean;
+var CPUID_AVX512BW : Boolean;
+var CPUID_AVX512CD : Boolean;
+var CPUID_AVX512DQ : Boolean;
+var CPUID_AVX512F : Boolean;
+var CPUID_AVX512IFMA : Boolean;
+var CPUID_AVX512VBMI : Boolean;
+var CPUID_AVX512VL : Boolean;
+var CPUID_AVX512_BITALG : Boolean;
+var CPUID_AVX512_VBMI2 : Boolean;
+var CPUID_AVX512_VNNI : Boolean;
+var CPUID_AVX512_VPOPCNTDQ : Boolean;
+var CPUID_AVX_FP16 : Boolean;
+var CPUID_AVX_IFMA : Boolean;
+var CPUID_AVX_NE_CONVERT : Boolean;
+var CPUID_AVX_SUPP : Boolean;
+var CPUID_AVX_VNNI : Boolean;
+var CPUID_AVX_VNNI_INT16 : Boolean;
+var CPUID_AVX_VNNI_INT8 : Boolean;
+var CPUID_BF16 : Boolean;
+var CPUID_CLFLUSH : Boolean;
+var CPUID_CLFLUSHOPT : Boolean;
+var CPUID_CLWB : Boolean;
+var CPUID_CMOV : Boolean;
+var CPUID_CMPCCXADD : Boolean;
+var CPUID_CMPXCHG16B : Boolean;
+var CPUID_F16C : Boolean;
+var CPUID_FMA : Boolean;
+var CPUID_FPU : Boolean;
+var CPUID_FXSAVE : Boolean;
+var CPUID_ICACHE_PREFETCH : Boolean;
+var CPUID_INTELPT : Boolean;
+var CPUID_KLENABLED : Boolean;
+var CPUID_MOVDIR64B : Boolean;
+var CPUID_MOVDIRI : Boolean;
+var CPUID_MOVEBE : Boolean;
+var CPUID_MPX : Boolean;
+var CPUID_PCLMULQDQ : Boolean;
+var CPUID_POPCNT : Boolean;
+var CPUID_SEP : Boolean;
+var CPUID_SERIALIZE : Boolean;
+var CPUID_SSE2 : Boolean;
+var CPUID_SSE3 : Boolean;
+var CPUID_SSE4 : Boolean;
+var CPUID_SSE42 : Boolean;
+var CPUID_SSSE3 : Boolean;
+var CPUID_VPCLMULQDQ : Boolean;
+var CPUID_VPINSR_VPEXTR_YMM_ZMM : Boolean;
+
 // The state components of leaf 0DH that XCR0 can enable, and the offsets of
 // the state components in the standard format of XSAVE that leaf 0DH reports
 // in EBX, which XSAVE::Get_Block_Offset reads despite the COMP in their

@@ -22,31 +22,36 @@ the function is marked as throwing when its code calls a function marked with
 
 iforms.isa holds one function IForm::NAME for each iform valid in 64-bit mode,
 except those of the pages in INVALID_IN_64BIT, which the XML marks valid
-against their pages. It takes the address after the opcode and any ModRM byte, the decoded
-Instruction_Context, the last opcode byte, and the fields of the ModRM byte,
-and binds address_size, operand_size, and stack_address_size when the code
-reads them without binding them. The code sections follow in the order of the
+against their pages. It takes the address after the opcode and any ModRM
+byte, the decoded Instruction_Context, the last opcode byte, and the fields
+of the ModRM byte, and binds address_size, operand_size, and
+stack_address_size when the code reads them without binding them. The code sections follow in the order of the
 XML: decode arguments, operand reads, decode checks, then the exception checks
 of the iform, then the execution. An exception check names its condition and
 fault instead of giving code, and becomes a conditional call of the fault.
 CHECKS corrects the exception checks of iforms whose XML disagrees with their
-pages.
+pages, and DECODE_CHECKS adds the decode checks that the XML omits.
 EVAL(e) is the expression e, CPUID(X) is the absence of CPUID_X, the VMX forms
 hold in VMX non-root operation, and Eq_a_b compares the register numbers a_reg
 and b_reg that the iform binds. Every other condition is a predicate
 Exception_Condition::NAME that the supplement defines.
 
-iforms.json describes each extracted iform: its function, XED iform,
-instruction page, mnemonic, encoding, opcode, encoding sizes, and CPUID
-groups.
+iforms.json describes each extracted iform for the decoder: its function, XED
+iform, instruction page, mnemonic, encoding, opcode, encoding sizes, CPUID
+groups, how it uses the r/m field, its decode checks and exception checks,
+the variant kinds of the operations it calls, the fields of the context that
+it and those operations read, its operands, and digests of its function.
+The encodings of the pages of MANDATORY_66 have the prefix 66 where the XML
+writes NFx, and the encodings of ENCODINGS are corrected.
 
---iforms restricts the iforms to the names that REGEX matches in full. The extraction
-fails on any construct it does not understand, and on duplicate definitions
-that differ.
+--iforms restricts the iforms to the names that REGEX matches in full. The
+extraction fails on any construct it does not understand, and on duplicate
+definitions that differ.
 """
 
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -110,6 +115,27 @@ INPUT_TYPES = {
 # Pages whose iforms the XML marks valid in 64-bit mode although the page
 # lists them as invalid in 64-bit mode and raises #UD there.
 INVALID_IN_64BIT = {"BOUND", "POPA-POPAD", "PUSHA-PUSHAD"}
+
+# Pages whose legacy encodings the XML writes with the NFx prefix although
+# their opcode tables require the mandatory prefix 66.
+MANDATORY_66 = {"ADCX", "GF2P8AFFINEINVQB", "GF2P8AFFINEQB", "GF2P8MULB",
+                "MOVDIR64B", "PCMPESTRI", "PCMPESTRM", "PCMPISTRI",
+                "PCMPISTRM", "WRUSSD-WRUSSQ"}
+
+# Encodings that the XML writes without a constraint of the opcode table of
+# their page, with the published and the corrected encoding. TILEZERO
+# requires ModRM.mod = 11 and ModRM.rm = 000.
+ENCODINGS = {
+    "TILEZERO_TMMu32": ("VEX.L0.F2.0F38.W0 49 /r",
+                        "VEX.L0.F2.0F38.W0 49 11:rrr:000"),
+}
+
+# Decode checks that the XML of an iform omits, added after the published
+# ones. The moffs forms of MOV raise #UD with REX2, which the XML states for
+# each of them except MOV_OrAX_MEMv, whose opcode with REX2 encodes JMPABS.
+DECODE_CHECKS = {
+    "MOV_OrAX_MEMv": ["not context.rex2_prefix_present"],
+}
 
 # Exception checks that the XML of an iform omits or adds against its page,
 # as the checks to add after the published ones and the checks to remove.
@@ -365,7 +391,10 @@ def iform(element):
         s = code.find(section)
         if s is None:
             raise ExtractError(f"{name}: no section '{section}'")
-        body += code_of(s)
+        if section == "decode_checks":
+            body += decode_check_lines(element)
+        else:
+            body += code_of(s)
     for text, fault_text in exception_checks(name, code):
         body.append(f"if {condition(text)} then {fault(fault_text)}; endif;")
     for section in EXECUTE_SECTIONS:
@@ -380,23 +409,139 @@ def iform(element):
     return "\n".join([head, "begin"] + indent(prologue + body) + ["end"])
 
 
-def metadata(element, page):
-    """Returns the description of an iform that iforms.json lists."""
+DECODE_CHECK = re.compile(
+    r"if not \((.*)\) then Report_Invalid_Opcode!\(\); endif;")
+
+
+def decode_check_lines(element):
+    """Returns the code of the decode checks of an iform, corrected when
+    DECODE_CHECKS lists the iform."""
+    added = DECODE_CHECKS.get(element.get("name"), [])
+    return code_of(element.find("instr_code/decode_checks")) + [
+        f"if not ({c}) then Report_Invalid_Opcode!(); endif;" for c in added]
+
+
+def decode_checks(element):
+    """Returns the conditions that the decode checks of an iform require."""
+    conditions = []
+    for line in decode_check_lines(element):
+        m = DECODE_CHECK.fullmatch(line.strip())
+        if not m:
+            raise ExtractError(f"{element.get('name')}: unknown decode check "
+                               f"'{line}'")
+        conditions.append(m.group(1))
+    return conditions
+
+
+def rm_use(element):
+    """Returns how the code of an iform uses the r/m field of the ModRM
+    byte: to address memory, to name a register, or not at all."""
+    text = "\n".join(line for s in element.find("instr_code")
+                     for line in code_of(s))
+    if re.search(r"\b(Effective_Address|Read_VSIB|Read_SIB)\?\(", text):
+        return "memory"
+    if re.search(r"(?<![.\w])rm\b", text):
+        return "register"
+    return "unused"
+
+
+# The conditions of exception checks that test only the encoding, which the
+# decoder can use to choose between iforms.
+ENCODING_CONDITIONS = {"OSZ_Prefix", "REP_Not0", "VEX_W_0", "VEX_W_1",
+                       "VEX_L_1"}
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def core(name, function):
+    """Returns the function of an iform without its name, its decode checks,
+    and its exception checks of ENCODING_CONDITIONS. Iforms with equal cores
+    behave the same wherever both of their checks pass."""
+    lines = function.replace("IForm::" + name + "?", "", 1).split("\n")
+    drop = re.compile(r"\s*if (not \(|Exception_Condition::(" +
+                      "|".join(ENCODING_CONDITIONS) + r")\(context\))")
+    return "\n".join(l for l in lines if not drop.match(l))
+
+
+def encoding(element, page):
+    """Returns the encoding string of an iform, as ENCODINGS corrects it, and
+    with the prefix NFx replaced by 66 on the pages of MANDATORY_66."""
+    text = element.get("encoding")
+    name = element.get("name")
+    if name in ENCODINGS:
+        published, corrected = ENCODINGS[name]
+        if text != published:
+            raise ExtractError(f"{name}: encoding '{text}' instead of "
+                               f"'{published}'")
+        return corrected
+    if page in MANDATORY_66 and text.startswith("NFx "):
+        return "66 " + text[len("NFx "):]
+    return text
+
+
+def operands(element):
+    """Returns the operands of an iform as whether it reads them, their
+    encodings, and their labels."""
+    out = []
+    for o in element.findall("operand"):
+        label = o.find("label")
+        out.append([o.get("is_read") == "True", o.findtext("encoding") or "",
+                    "".join(label.itertext()) if label is not None else ""])
+    return out
+
+
+def operation_fields(function, operations):
+    """Returns the fields of the context that the operations an iform calls
+    read."""
+    called = set(re.findall(r"\bInstr_(\w+)[?!]?\(", function))
+    text = "\n".join("\n".join(code_of(operations[n][0]))
+                     for n in called if n in operations)
+    return sorted(set(re.findall(r"\bcontext\.(\w+)", text)))
+
+
+def variants(function, operations):
+    """Returns the variant kinds of the operations that an iform calls."""
+    called = set(re.findall(r"\bInstr_(\w+)[?!]?\(", function))
+    return sorted({operations[n][0].get("variant_kind")
+                   for n in called if n in operations})
+
+
+def metadata(element, page, function, operations):
+    """Returns the description of an iform that iforms.json lists. The body
+    is a digest of the function of the iform without its name, which is equal
+    for iforms that behave the same, and the core a digest of core()."""
     syntax = element.find("assembly-syntax")
     if syntax is None:
         raise ExtractError(f"{element.get('name')}: no assembly-syntax")
+    name = element.get("name")
+    body = function.replace("IForm::" + name + "?", "", 1)
+    checks = exception_checks(name, element.find("instr_code"))
     return {
         "name": element.get("name"),
         "function": "IForm::" + element.get("name"),
         "xed_iform": element.get("xed_iform"),
         "page": page,
         "mnemonic": syntax.get("mnemonic"),
-        "encoding": element.get("encoding"),
+        "encoding": encoding(element, page),
         "opcode": element.get("opcode"),
         "sizes": {s.get("name"): s.get("size")
                   for s in element.findall("encoding-size")},
         "cpuid": [[f.text for f in g.findall("cpuid-flag")]
                   for g in element.findall("cpuid-group")],
+        "rm": rm_use(element),
+        "decode_checks": decode_checks(element),
+        "exception_checks": [list(c) for c in checks],
+        "variants": variants(function, operations),
+        "context_fields": sorted(set(re.findall(r"\bcontext\.(\w+)",
+                                                function))),
+        "operation_context_fields": operation_fields(function, operations),
+        "operands": operands(element),
+        "vsib": any(o.findtext("encoding") == "vsib"
+                    for o in element.findall("operand")),
+        "body": digest(body),
+        "core": digest(core(name, function)),
     }
 
 
@@ -404,7 +549,7 @@ def canonical(element, page):
     """Returns the parts of an iform that its function and its description
     depend on."""
     return (ET.tostring(element.find("instr_code")),
-            json.dumps(dict(metadata(element, page), page=None)))
+            json.dumps(dict(metadata(element, page, "", {}), page=None)))
 
 
 def signature(op):
@@ -469,12 +614,19 @@ def extract(sdm, output, select):
     for key in sorted(set(INPUT_TYPES) - corrected):
         raise ExtractError(f"Instr_{key[0]}: no input {key[1]} to correct")
     if not select:
-        for name in sorted(set(CHECKS) - set(iforms)):
+        for page in sorted(MANDATORY_66):
+            if not any(stem == page and e.get("encoding").startswith("NFx ")
+                       for e, stem in iforms.values()):
+                raise ExtractError(f"{page}: no NFx encoding to correct")
+        for name in sorted((set(CHECKS) | set(DECODE_CHECKS) | set(ENCODINGS))
+                           - set(iforms)):
             raise ExtractError(f"{name}: no iform to correct")
         for page in sorted(INVALID_IN_64BIT - set(p[:-4] for p in pages)):
             raise ExtractError(f"{page}: no such page")
-    iforms_text = "\n\n".join(iform(e) for e, _ in iforms.values())
-    meta = [metadata(e, page) for e, page in iforms.values()]
+    functions = [iform(e) for e, _ in iforms.values()]
+    iforms_text = "\n\n".join(functions)
+    meta = [metadata(e, page, f, operations)
+            for (e, page), f in zip(iforms.values(), functions)]
 
     os.makedirs(output, exist_ok=True)
     for name, text in [("definitions.isa", defs_text),

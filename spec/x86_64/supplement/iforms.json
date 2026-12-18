@@ -1,0 +1,720 @@
+{
+ "comment": "Encodings of the instructions of instructions.isa, in the format of the iforms.json of extract.py with defaults for the fields that the decoder does not need. The decoder tries iforms of higher priority first. The reserved-NOP iforms have priority -1, so that they apply only where no iform of the SDM does, as when the CPUID feature of that iform is absent. The memory forms of the reserved-NOP iforms of 0F 1A and 0F 1B apply without MPX, whose BNDLDX and BNDSTX they encode otherwise.",
+ "iforms": [
+  {
+   "name": "NOP_90",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_90",
+   "mnemonic": "NOP",
+   "encoding": "90",
+   "rm": "unused",
+   "decode_checks": [
+    "context.rex_b3 == 0b0 and context.rex_b4 == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 1
+  },
+  {
+   "name": "PAUSE",
+   "function": "IForm::NOP",
+   "xed_iform": "PAUSE",
+   "mnemonic": "PAUSE",
+   "encoding": "F3 90",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 1
+  },
+  {
+   "name": "POPF",
+   "function": "IForm::POPF",
+   "xed_iform": "POPF",
+   "mnemonic": "POPF",
+   "encoding": "9D",
+   "rm": "unused",
+   "decode_checks": [
+    "context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "POPFQ",
+   "function": "IForm::POPFQ",
+   "xed_iform": "POPFQ",
+   "mnemonic": "POPFQ",
+   "encoding": "9D",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.osz_prefix_present or context.rex_w == 0b1"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "CMPSB",
+   "function": "IForm::CMPSB",
+   "xed_iform": "CMPSB",
+   "mnemonic": "CMPSB",
+   "encoding": "NFx A6",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "CMPSW",
+   "function": "IForm::CMPSW",
+   "xed_iform": "CMPSW",
+   "mnemonic": "CMPSW",
+   "encoding": "NFx A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "CMPSD",
+   "function": "IForm::CMPSD",
+   "xed_iform": "CMPSD",
+   "mnemonic": "CMPSD",
+   "encoding": "NFx A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "not context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "CMPSQ",
+   "function": "IForm::CMPSQ",
+   "xed_iform": "CMPSQ",
+   "mnemonic": "CMPSQ",
+   "encoding": "NFx A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "context.rex_w == 0b1"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPE_CMPSB",
+   "function": "IForm::REPE_CMPSB",
+   "xed_iform": "REPE_CMPSB",
+   "mnemonic": "CMPSB",
+   "encoding": "F3 A6",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPE_CMPSW",
+   "function": "IForm::REPE_CMPSW",
+   "xed_iform": "REPE_CMPSW",
+   "mnemonic": "CMPSW",
+   "encoding": "F3 A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPE_CMPSD",
+   "function": "IForm::REPE_CMPSD",
+   "xed_iform": "REPE_CMPSD",
+   "mnemonic": "CMPSD",
+   "encoding": "F3 A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "not context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPE_CMPSQ",
+   "function": "IForm::REPE_CMPSQ",
+   "xed_iform": "REPE_CMPSQ",
+   "mnemonic": "CMPSQ",
+   "encoding": "F3 A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "context.rex_w == 0b1"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPNE_CMPSB",
+   "function": "IForm::REPNE_CMPSB",
+   "xed_iform": "REPNE_CMPSB",
+   "mnemonic": "CMPSB",
+   "encoding": "F2 A6",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPNE_CMPSW",
+   "function": "IForm::REPNE_CMPSW",
+   "xed_iform": "REPNE_CMPSW",
+   "mnemonic": "CMPSW",
+   "encoding": "F2 A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPNE_CMPSD",
+   "function": "IForm::REPNE_CMPSD",
+   "xed_iform": "REPNE_CMPSD",
+   "mnemonic": "CMPSD",
+   "encoding": "F2 A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "not context.osz_prefix_present and context.rex_w == 0b0"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "REPNE_CMPSQ",
+   "function": "IForm::REPNE_CMPSQ",
+   "xed_iform": "REPNE_CMPSQ",
+   "mnemonic": "CMPSQ",
+   "encoding": "F2 A7",
+   "rm": "unused",
+   "decode_checks": [
+    "not context.rex2_prefix_present",
+    "context.rex_w == 0b1"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": 0
+  },
+  {
+   "name": "NOP_GPRv_0F18r0",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r0",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /0",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r1",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r1",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /1",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r2",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r2",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /2",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r3",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r3",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /3",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r4",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r4",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /4",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r5",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r5",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /5",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r6",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r6",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /6",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F18r7",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F18r7",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /7",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_0F18r4",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_0F18r4",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /4",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_0F18r5",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_0F18r5",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /5",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_0F18r6",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_0F18r6",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /6",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_0F18r7",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_0F18r7",
+   "mnemonic": "NOP",
+   "encoding": "0F 18 /7",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_GPRv_0F19",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_GPRv_0F19",
+   "mnemonic": "NOP",
+   "encoding": "0F 19 /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_GPRv_0F19",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_GPRv_0F19",
+   "mnemonic": "NOP",
+   "encoding": "0F 19 /r",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_GPRv_0F1A",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_GPRv_0F1A",
+   "mnemonic": "NOP",
+   "encoding": "0F 1A /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_MEMv_0F1A",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_GPRv_MEMv_0F1A",
+   "mnemonic": "NOP",
+   "encoding": "0F 1A /r",
+   "rm": "memory",
+   "decode_checks": [
+    "not CPUID_MPX"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_GPRv_0F1B",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_GPRv_0F1B",
+   "mnemonic": "NOP",
+   "encoding": "0F 1B /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_MEM_0F1B",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_GPRv_MEM_0F1B",
+   "mnemonic": "NOP",
+   "encoding": "0F 1B /r",
+   "rm": "memory",
+   "decode_checks": [
+    "not CPUID_MPX"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_GPRv_0F1C",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_GPRv_0F1C",
+   "mnemonic": "NOP",
+   "encoding": "0F 1C /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_GPRv_0F1C",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_GPRv_0F1C",
+   "mnemonic": "NOP",
+   "encoding": "0F 1C /r",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_GPRv_0F1D",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_GPRv_0F1D",
+   "mnemonic": "NOP",
+   "encoding": "0F 1D /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_GPRv_0F1D",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_GPRv_0F1D",
+   "mnemonic": "NOP",
+   "encoding": "0F 1D /r",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_GPRv_0F1E",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_GPRv_0F1E",
+   "mnemonic": "NOP",
+   "encoding": "0F 1E /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_GPRv_0F1E",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_GPRv_0F1E",
+   "mnemonic": "NOP",
+   "encoding": "0F 1E /r",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_GPRv_0F1F",
+   "function": "IForm::NOP",
+   "xed_iform": "NOP_GPRv_0F1F",
+   "mnemonic": "NOP",
+   "encoding": "0F 1F /r",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  },
+  {
+   "name": "NOP_MEMv_0F1F",
+   "function": "IForm::NOP_Memory",
+   "xed_iform": "NOP_MEMv_0F1F",
+   "mnemonic": "NOP",
+   "encoding": "0F 1F /r",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "priority": -1
+  }
+ ]
+}

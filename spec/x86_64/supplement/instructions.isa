@@ -1,0 +1,196 @@
+// Instructions that the SDM preview has no pages for, written after the
+// pages of the SDM and in the style of the published code of the nearest
+// instructions. iforms.json in this directory gives their encodings to the
+// decoder.
+
+// NOP, PAUSE, and the reserved-NOP opcodes 0F 18 to 0F 1F, which do nothing
+// beyond advancing the instruction pointer past their operands (SDM Vol. 2,
+// NOP and PAUSE).
+function IForm::NOP?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Next_IP := ip;
+end
+
+function IForm::NOP_Memory?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let address_size := context.address_size;
+    let (ea_offset, segment, next_ip0, is_rip_relative, base_uses_rsp) := Effective_Address?(address_size, context, mod, rm, 1, ip);
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Next_IP := next_ip0;
+end
+
+// POPF and POPFQ in 64-bit mode (SDM Vol. 2, POPF). Outside virtual-8086
+// mode, CPL 0 may change IOPL, a CPL no greater than IOPL may change IF, the
+// 64-bit form clears RF and may change AC and ID, and VIP, VIF, and VM keep
+// their values.
+function Supplement::POPF?(operand_size : Integer)
+begin
+    let (value, new_rsp) := Pop_Stack?(SS, RSP, operand_size, operand_size);
+    let popped : RFLAGS_Type := Zero_Extend(value, 64);
+    var flags := RFLAGS;
+    flags.CF := popped.CF;
+    flags.PF := popped.PF;
+    flags.AF := popped.AF;
+    flags.ZF := popped.ZF;
+    flags.SF := popped.SF;
+    flags.TF := popped.TF;
+    flags.DF := popped.DF;
+    flags.OF := popped.OF;
+    flags.NT := popped.NT;
+    if operand_size != 16 then
+        flags.AC := popped.AC;
+        flags.ID := popped.ID;
+        flags.RF := 0b0;
+    endif;
+    if CPL == 0 then
+        flags.IOPL := popped.IOPL;
+    endif;
+    if CPL <= Unsigned(RFLAGS.IOPL) then
+        flags.IF := popped.IF;
+    endif;
+    RFLAGS := flags;
+    RSP := new_rsp;
+end
+
+function IForm::POPF?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Next_IP := ip;
+    Supplement::POPF?(16);
+end
+
+function IForm::POPFQ?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Next_IP := ip;
+    Supplement::POPF?(64);
+end
+
+// CMPS compares the operand at RSI in DS, or the segment of a segment
+// override prefix, with the operand at RDI in ES, sets the status flags as
+// CMP does, and advances both by the operand size in the direction of
+// RFLAGS.DF (SDM Vol. 2, CMPS). The repeated forms follow the repeated forms
+// of SCAS of the SDM, with one iteration per Get_Repeat_String_Stride.
+function Supplement::Compare_String?(address_size : Integer, operand_size : Integer, context : Instruction_Context)
+begin
+    let source_segment := Get_Effective_Segment(context, DS);
+    let source_address := Zero_Extend(RSI[0 +: address_size], 64);
+    let destination_segment := if In_64Bit_Mode() then Null_Segment(ES) else ES;
+    let destination_address := Zero_Extend(RDI[0 +: address_size], 64);
+
+    let src1 := Logical_Mem_Read?(source_segment, source_address, operand_size);
+    let src2 := Logical_Mem_Read?(destination_segment, destination_address, operand_size);
+
+    let size_in_bytes := operand_size / 8;
+    let address_increment := if RFLAGS.DF == 0b0 then size_in_bytes else -size_in_bytes;
+    Write_RSI(RSI[0 +: address_size] + address_increment);
+    Write_RDI(RDI[0 +: address_size] + address_increment);
+
+    Instr_CMP(operand_size, src1, src2);
+end
+
+function Supplement::Repeat_Compare_String?(address_size : Integer, operand_size : Integer, context : Instruction_Context, while_equal : Boolean)
+begin
+    let old_rflags := RFLAGS;
+    try
+        let count := Unsigned(RCX[0 +: address_size]);
+        if count == 0 then
+            Repeat_String_Operation := False;
+        else
+            var stride := Get_Repeat_String_Stride(operand_size, count);
+            while stride > 0 do
+                Supplement::Compare_String?(address_size, operand_size, context);
+                Write_RCX(RCX[0 +: address_size] - 1);
+                Repeat_String_Operation := (RFLAGS.ZF == 0b1) == while_equal;
+                stride := stride - 1;
+                if not Repeat_String_Operation then stride := 0; endif;
+            end;
+        endif;
+        Repeat_String_Operation := not Is_Zero(RCX[0 +: address_size]) and (RFLAGS.ZF == 0b1) == while_equal;
+        if Repeat_String_Operation then
+            RFLAGS := old_rflags;
+        endif;
+    catch
+        when e : Exception_Info =>
+            RFLAGS := old_rflags;
+            throw Exception_Info{ vector=>e.vector,
+                linear_address=>e.linear_address, error_code=>e.error_code };
+    endtry;
+end
+
+function Supplement::CMPS?(ip : Bits(64), context : Instruction_Context, operand_size : Integer)
+begin
+    let address_size := context.address_size;
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Next_IP := ip;
+    Supplement::Compare_String?(address_size, operand_size, context);
+end
+
+function Supplement::REP_CMPS?(ip : Bits(64), context : Instruction_Context, operand_size : Integer, while_equal : Boolean)
+begin
+    let address_size := context.address_size;
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Next_IP := ip;
+    Supplement::Repeat_Compare_String?(address_size, operand_size, context, while_equal);
+end
+
+function IForm::CMPSB?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::CMPS?(ip, context, 8);
+end
+
+function IForm::CMPSW?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::CMPS?(ip, context, 16);
+end
+
+function IForm::CMPSD?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::CMPS?(ip, context, 32);
+end
+
+function IForm::CMPSQ?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::CMPS?(ip, context, 64);
+end
+
+function IForm::REPE_CMPSB?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 8, True);
+end
+
+function IForm::REPE_CMPSW?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 16, True);
+end
+
+function IForm::REPE_CMPSD?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 32, True);
+end
+
+function IForm::REPE_CMPSQ?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 64, True);
+end
+
+function IForm::REPNE_CMPSB?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 8, False);
+end
+
+function IForm::REPNE_CMPSW?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 16, False);
+end
+
+function IForm::REPNE_CMPSD?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 32, False);
+end
+
+function IForm::REPNE_CMPSQ?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::REP_CMPS?(ip, context, 64, False);
+end

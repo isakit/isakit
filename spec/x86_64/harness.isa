@@ -1,0 +1,94 @@
+// State for running the x86-64 specification in the isa-tools interpreter,
+// which run.py loads together with the specification. Physical memory is a
+// byte array indexed by the low 16 bits of the physical address, and the
+// setup puts the processor in 64-bit mode at CPL 3 with flat segments.
+
+var Test::Memory : array [65536] of Bits(8);
+
+function Test::Read(address : Bits(64), size : Integer) -> Bits(size)
+begin
+    var value : Bits(size);
+    for i := 0 to (size / 8) - 1 do
+        value[i *: 8] := Test::Memory[Unsigned((address + i)[15:0])];
+    endfor;
+    return value;
+end
+
+function Test::Write(address : Bits(64), size : Integer, value : Bits(size))
+begin
+    for i := 0 to (size / 8) - 1 do
+        Test::Memory[Unsigned((address + i)[15:0])] := value[i *: 8];
+    endfor;
+end
+
+function Test::Flat_Segment(is_code : Boolean) -> Segment
+begin
+    var segment : Segment;
+    segment.selector := Zero(16);
+    segment.selector.RPL := 0b11;
+    segment.descriptor := Zero(64);
+    segment.descriptor.Limit := All_Ones(20);
+    segment.descriptor.G := 0b1;
+    segment.descriptor.S := 0b1;
+    segment.descriptor.P := 0b1;
+    segment.descriptor.DPL := 0b11;
+    segment.descriptor.A := 0b1;
+    if is_code then
+        segment.descriptor.Code := 0b1;
+        segment.descriptor.R := 0b1;
+        segment.descriptor.L := 0b1;
+    else
+        segment.descriptor.W := 0b1;
+        segment.descriptor.Big := 0b1;
+    endif;
+    segment.descriptor_high := Zero(64);
+    segment.descriptor_valid := True;
+    segment.is_stack := not is_code;
+    segment.is_code := is_code;
+    segment.is_64bit_mode_data_segment := not is_code;
+    return segment;
+end
+
+function Test::Setup()
+begin
+    for i := 0 to 31 do
+        GPR[i] := Zero(64);
+    endfor;
+    RIP := Zero(64);
+    RFLAGS := Zero(64);
+    RFLAGS.RESERVED_ONE := 0b1;
+    CR0 := Zero(64);
+    CR0.PE := 0b1;
+    CR0.PG := 0b1;
+    CR0.MP := 0b1;
+    CR0.NE := 0b1;
+    CR4 := Zero(64);
+    CR4.PAE := 0b1;
+    CR4.OSFXSR := 0b1;
+    CR4.OSXMMEXCPT := 0b1;
+    CR4.OSXSAVE := 0b1;
+    IA32_EFER := Zero(64);
+    IA32_EFER.LME := 0b1;
+    IA32_EFER.LMA := 0b1;
+    XCR0 := Zero(64);
+    XCR0.X87 := 0b1;
+    XCR0.SSE := 0b1;
+    XCR0.AVX := 0b1;
+    MXCSR := 0x0000_1F80;
+    CPL := 3;
+    CS := Test::Flat_Segment(True);
+    SS := Test::Flat_Segment(False);
+    DS := Test::Flat_Segment(False);
+    ES := Test::Flat_Segment(False);
+    FS := Test::Flat_Segment(False);
+    GS := Test::Flat_Segment(False);
+    CPUID_SSE := True;
+    CPUID_SSE2 := True;
+    CPUID_CMOV := True;
+    CPUID_POPCNT := True;
+    CPUID_BMI1 := True;
+    CPUID_BMI2 := True;
+    CPUID_LZCNT := True;
+    CPUID_AVX := True;
+    CPUID_AVX2 := True;
+end
