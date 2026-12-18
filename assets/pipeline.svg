@@ -82,7 +82,7 @@
   <path class="head" d="M 780 81 L 771 76.5 L 771 85.5 z"/>
   <path class="edge" fill="none" d="M 695 150 L 772 150"/>
   <path class="head" d="M 780 150 L 771 145.5 L 771 154.5 z"/>
-  <path class="edge-planned" fill="none" d="M 695 150 C 738 150, 742 219, 772 219"/>
+  <path class="edge" fill="none" d="M 695 150 C 738 150, 742 219, 772 219"/>
   <path class="head" d="M 780 219 L 771 214.5 L 771 223.5 z"/>
 
   <rect class="backend" x="780" y="54" width="170" height="54" rx="8"/>
@@ -93,7 +93,7 @@
   <text class="title" x="865" y="146" text-anchor="middle">SMT-LIB</text>
   <text class="sub" x="865" y="165" text-anchor="middle">Automated proofs</text>
 
-  <rect class="planned" fill="none" x="780" y="192" width="170" height="54" rx="8"/>
-  <text class="planned-title" x="865" y="215" text-anchor="middle">C</text>
-  <text class="planned-sub" x="865" y="234" text-anchor="middle">Simulation</text>
+  <rect class="backend" x="780" y="192" width="170" height="54" rx="8"/>
+  <text class="title" x="865" y="215" text-anchor="middle">C</text>
+  <text class="sub" x="865" y="234" text-anchor="middle">Simulation</text>
 </svg>
