@@ -17,7 +17,8 @@ some caveats depending on the specification, see below for details.
 
 Now that formal verification is becoming widespread thanks to AI agents, we
 should be using a standardized set of semantics for our proofs that are derived
-from official vendor sources via optimized industrial-grade tools.
+from official vendor sources via optimized industrial-grade tools. The goal of
+ISAKit is to deliver such tools.
 
 ISAKit is currently heavily in development. Please use it and report your
 feedback.
@@ -40,12 +41,14 @@ source code takes ~3s.
 
 # Examples
 
+## AWS-LC Lean Proofs
+
 Beyond some simple examples listed below, we also have example proofs of the
 correctness of the AWS-LC cryptography library at
 [isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs). This demo
 displays ISAKit on production-grade software, and shows that ISAKit can get
 you farther than comparable efforts to build hand-written Lean semantics for
-these proofs (e.g., LNSym).
+these types of proofs.
 
 ## Lean Proof about Arm ADD
 
