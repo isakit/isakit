@@ -6,8 +6,7 @@ compiler for ISA specification languages that can convert semantics into Lean
 and SMT-LIB for use in interactive and automated proofs.
 
 ISAKit currently supports Arm ASL, the Intel ISA language, and Sail, and can
-process the official specifications for AArch64, x86-64, and RISC-V. There are
-some caveats depending on the specification, see below for details.
+process the official specifications for AArch64, x86-64, and RISC-V.
 
 ---
 
@@ -34,17 +33,16 @@ evaluate, including with arbitary bits marked symbolic, and ISAKit will
 generate the semantics based on partial evaluation of the ISA specification.
 
 * Fast compilation (within reason). Generating individual instruction semantics
-from the Arm specification takes ~1s. Generating combined semantics for 401
-userspace instructions from the full Arm specification takes ~20s (AMD Ryzen 9
-7950X). Generating the serialized Arm specification from the original ASL
-source code takes ~3s.
+from the Arm specification takes ~1s. Generating a user-level ISA simulator
+from the AArch64 spec takes ~1m15s. In general, ISAKit can process and optimize
+large ISA specifications much faster than comparable state-of-the-art tools.
 
 # Examples
 
 ## AWS-LC Lean Proofs
 
 Beyond some simple examples listed below, we also have example proofs of the
-correctness of the AWS-LC cryptography library at
+correctness of various routines from the AWS-LC cryptography library at
 [isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs). This demo
 displays ISAKit on production-grade software, and shows that ISAKit can get
 you farther than comparable efforts to build hand-written Lean semantics for
@@ -173,6 +171,11 @@ constructs in the specification language.
 ISAKit uses a sysroot to manage specifications. You can download a prebuilt
 ISAKit sysroot from the releases, which includes serialized specifications and
 encoding trees for AArch64, x86-64 and RISC-V.
+
+The AArch64 specification is ISAKit's most mature and best-supported
+specification. Support for x86-64 is limited by incomplete parts in Intel's
+official release (it is in preview), and support for RISC-V is not as extensive
+due to lack of demand (but we are not opposed to adding more support).
 
 ## AArch64
 
@@ -318,7 +321,7 @@ Not at the moment. ISAKit models one core running sequentially.
 
 # AI Assistance
 
-This project has been written with significant AI assistance and review. It may
-be more accurate to say this was created with human assistance rather than AI
-assistance, although it is hard to judge the importance of human vs. AI
-contributions in this new age of wonders and terrors.
+This project has been written with significant AI assistance and review. In
+fact, it may be more accurate to say this was created with human assistance
+rather than AI assistance, although it is hard to judge the importance of human
+vs. AI contributions in this new age of wonders and terrors.

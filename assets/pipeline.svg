@@ -65,7 +65,7 @@
 
   <path class="edge" fill="none" d="M 425 150 L 527 150"/>
   <path class="head" d="M 535 150 L 526 145.5 L 526 154.5 z"/>
-  <text class="label" x="480" y="141" text-anchor="middle">partial evaluation</text>
+  <text class="label" x="480" y="141" text-anchor="middle">Partial evaluation</text>
 
   <rect class="group" x="535" y="44" width="160" height="212" rx="10"/>
   <rect class="dialect" x="553" y="62" width="124" height="52" rx="6"/>
