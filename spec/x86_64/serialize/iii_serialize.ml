@@ -813,20 +813,407 @@ module Decode = struct
     | _ -> fail "header"
 end
 
+(** Prints declarations in OCaml constructor syntax, one declaration per
+    line, for comparison with the printer of a reader of the serialization.
+    The output follows the structure of the serialization: a constructor is
+    its name, or its name followed by its arguments in parentheses, with the
+    arguments of the serialization. Lists are their elements in brackets
+    separated by semicolons and spaces, options [None] or [Some (x)], tuples
+    [(a, b)], and function types records with the field names of isa_ast.ml.
+    Identifiers print as strings of their names with the tag after a dot,
+    strings with the escapes of OCaml, and a position as
+    [(file, line, column, offset)], with the file name of the serialization. *)
+module Dump = struct
+  open Printf
+
+  let file_name : (string -> string) ref = ref Fun.id
+  let add = Buffer.add_string
+
+  let ctor b name args =
+    add b name;
+    match args with
+    | [] -> ()
+    | first :: rest ->
+        add b " (";
+        first b;
+        List.iter
+          (fun f ->
+            add b ", ";
+            f b)
+          rest;
+        add b ")"
+
+  let list f xs b =
+    add b "[";
+    List.iteri
+      (fun i x ->
+        if i > 0 then add b "; ";
+        f x b)
+      xs;
+    add b "]"
+
+  let option f x b =
+    match x with
+    | None -> add b "None"
+    | Some x ->
+        add b "Some (";
+        f x b;
+        add b ")"
+
+  let tuple fs b =
+    add b "(";
+    List.iteri
+      (fun i f ->
+        if i > 0 then add b ", ";
+        f b)
+      fs;
+    add b ")"
+
+  let pair fa fb (x, y) = tuple [ fa x; fb y ]
+  let string s b = bprintf b "%S" s
+  let int i b = bprintf b "%d" i
+  let bool x b = bprintf b "%B" x
+  let bigint z b = add b (Z.to_string z)
+  let ident x b = string (Ident.to_string x) b
+
+  let pos (p : Lexing.position) =
+    tuple
+      [
+        string (!file_name p.pos_fname);
+        int p.pos_lnum;
+        int (p.pos_cnum - p.pos_bol);
+        int p.pos_cnum;
+      ]
+
+  let rec loc (l : Loc.t) b =
+    match l with
+    | Unknown -> ctor b "Unknown" []
+    | Int (s, l) -> ctor b "Int" [ string s; option loc l ]
+    | Generated l -> ctor b "Generated" [ loc l ]
+    | Range (p1, p2) -> ctor b "Range" [ pos p1; pos p2 ]
+
+  let rec value (v : Value.value) b =
+    match v with
+    | VBool x -> ctor b "VBool" [ bool x ]
+    | VEnum (e, i) -> ctor b "VEnum" [ ident e; int i ]
+    | VInt i -> ctor b "VInt" [ bigint i ]
+    | VBits x -> ctor b "VBits" [ int x.n; bigint x.v ]
+    | VIntN x -> ctor b "VIntN" [ int x.n; bigint x.v ]
+    | VMask m -> ctor b "VMask" [ int m.n; bigint m.v; bigint m.m ]
+    | VSlice (lo, wd) -> ctor b "VSlice" [ bigint lo; bigint wd ]
+    | VString s -> ctor b "VString" [ string s ]
+    | VTuple vs -> ctor b "VTuple" [ list value vs ]
+    | v ->
+        raise
+          (Serialize_error
+             ("value without a literal form: " ^ Value.string_of_value v))
+
+  let binop (op : binop) b =
+    add b
+      (match op with
+      | Binop_Eq -> "Binop_Eq"
+      | Binop_NtEq -> "Binop_NtEq"
+      | Binop_Gt -> "Binop_Gt"
+      | Binop_GtEq -> "Binop_GtEq"
+      | Binop_Lt -> "Binop_Lt"
+      | Binop_LtEq -> "Binop_LtEq"
+      | Binop_Plus -> "Binop_Plus"
+      | Binop_Minus -> "Binop_Minus"
+      | Binop_Multiply -> "Binop_Multiply"
+      | Binop_Divide -> "Binop_Divide"
+      | Binop_Remainder -> "Binop_Remainder"
+      | Binop_Power -> "Binop_Power"
+      | Binop_ShiftL -> "Binop_ShiftL"
+      | Binop_ShiftR -> "Binop_ShiftR"
+      | Binop_AndThen -> "Binop_AndThen"
+      | Binop_OrElse -> "Binop_OrElse"
+      | Binop_Or -> "Binop_Or"
+      | Binop_Xor -> "Binop_Xor"
+      | Binop_And -> "Binop_And"
+      | Binop_Append -> "Binop_Append"
+      | Binop_DUMMY -> "Binop_DUMMY"
+      | Binop_Quot -> "Binop_Quot"
+      | Binop_Rem -> "Binop_Rem"
+      | Binop_Div_exact -> "Binop_Div_exact"
+      | Binop_Divrm -> "Binop_Divrm"
+      | Binop_Mod -> "Binop_Mod"
+      | Binop_BoolImplies -> "Binop_BoolImplies")
+
+  let unop op b =
+    add b (match op with Unop_Negate -> "Unop_Negate" | Unop_Not -> "Unop_Not")
+
+  let can_throw ct b =
+    add b
+      (match ct with
+      | NoThrow -> "NoThrow"
+      | MayThrow -> "MayThrow"
+      | AlwaysThrow -> "AlwaysThrow")
+
+  let rec pattern p b =
+    match p with
+    | Pat_Lit v -> ctor b "Pat_Lit" [ value v ]
+    | Pat_Const c -> ctor b "Pat_Const" [ ident c ]
+    | Pat_Wildcard -> ctor b "Pat_Wildcard" []
+    | Pat_Tuple ps -> ctor b "Pat_Tuple" [ list pattern ps ]
+    | Pat_Set ps -> ctor b "Pat_Set" [ list pattern ps ]
+    | Pat_Range (lo, hi) -> ctor b "Pat_Range" [ expr lo; expr hi ]
+    | Pat_Single e -> ctor b "Pat_Single" [ expr e ]
+
+  and args xs = list (pair (option ident) expr) xs
+
+  and expr e b =
+    match e with
+    | Expr_If (els, e) -> ctor b "Expr_If" [ list (pair expr expr) els; expr e ]
+    | Expr_Let (v, t, e1, e2) ->
+        ctor b "Expr_Let" [ ident v; ty t; expr e1; expr e2 ]
+    | Expr_Assert (e1, e2, l) ->
+        ctor b "Expr_Assert" [ expr e1; expr e2; loc l ]
+    | Expr_Binop (x, op, y) -> ctor b "Expr_Binop" [ expr x; binop op; expr y ]
+    | Expr_Unop (op, e) -> ctor b "Expr_Unop" [ unop op; expr e ]
+    | Expr_Field (e, f) -> ctor b "Expr_Field" [ expr e; ident f ]
+    | Expr_Fields (e, fs) -> ctor b "Expr_Fields" [ expr e; list ident fs ]
+    | Expr_Slices (t, e, ss) ->
+        ctor b "Expr_Slices" [ ty t; expr e; list slice ss ]
+    | Expr_WithChanges (t, e, cs) ->
+        ctor b "Expr_WithChanges" [ ty t; expr e; list (pair change expr) cs ]
+    | Expr_Record (tc, tes, fas) ->
+        ctor b "Expr_Record"
+          [ ident tc; args tes; list (pair ident expr) fas ]
+    | Expr_ArrayInit (t, es) -> ctor b "Expr_ArrayInit" [ ty t; list expr es ]
+    | Expr_In (e, p) -> ctor b "Expr_In" [ expr e; pattern p ]
+    | Expr_Var v -> ctor b "Expr_Var" [ ident v ]
+    | Expr_Tuple es -> ctor b "Expr_Tuple" [ list expr es ]
+    | Expr_Unknown t -> ctor b "Expr_Unknown" [ ty t ]
+    | Expr_AsType (e, t) -> ctor b "Expr_AsType" [ expr e; ty t ]
+    | Expr_UApply (f, x, xs, ct) ->
+        ctor b "Expr_UApply" [ expr f; bool x; args xs; can_throw ct ]
+    | Expr_TApply (f, tes, es, ct) ->
+        ctor b "Expr_TApply"
+          [ ident f; list expr tes; list expr es; can_throw ct ]
+    | Expr_Concat (ws, es) ->
+        ctor b "Expr_Concat" [ list expr ws; list expr es ]
+    | Expr_Array (a, i) -> ctor b "Expr_Array" [ expr a; expr i ]
+    | Expr_Slice s -> ctor b "Expr_Slice" [ slice s ]
+    | Expr_Lit v -> ctor b "Expr_Lit" [ value v ]
+
+  and change c b =
+    match c with
+    | Change_Field f -> ctor b "Change_Field" [ ident f ]
+    | Change_Slices ss -> ctor b "Change_Slices" [ list slice ss ]
+
+  and slice s b =
+    match s with
+    | Slice_Single e -> ctor b "Slice_Single" [ expr e ]
+    | Slice_HiLo (x, y) -> ctor b "Slice_HiLo" [ expr x; expr y ]
+    | Slice_LoWd (x, y) -> ctor b "Slice_LoWd" [ expr x; expr y ]
+    | Slice_HiWd (x, y) -> ctor b "Slice_HiWd" [ expr x; expr y ]
+    | Slice_Element (x, y) -> ctor b "Slice_Element" [ expr x; expr y ]
+
+  and ixtype ix b =
+    match ix with
+    | Index_Enum e -> ctor b "Index_Enum" [ ident e ]
+    | Index_Int e -> ctor b "Index_Int" [ expr e ]
+
+  and ty t b =
+    match t with
+    | Type_Integer rs -> ctor b "Type_Integer" [ option (list set_range) rs ]
+    | Type_Bits (n, fs) ->
+        ctor b "Type_Bits" [ expr n; list (pair (list slice) ident) fs ]
+    | Type_Constructor (tc, es) ->
+        ctor b "Type_Constructor" [ ident tc; list expr es ]
+    | Type_OfExpr e -> ctor b "Type_OfExpr" [ expr e ]
+    | Type_Array (ix, t) -> ctor b "Type_Array" [ ixtype ix; ty t ]
+    | Type_Tuple ts -> ctor b "Type_Tuple" [ list ty ts ]
+
+  and set_range r b =
+    match r with
+    | Set_Single e -> ctor b "Set_Single" [ expr e ]
+    | Set_Range (lo, hi) ->
+        ctor b "Set_Range" [ option expr lo; option expr hi ]
+
+  let rec lexpr l b =
+    match l with
+    | LExpr_Wildcard -> ctor b "LExpr_Wildcard" []
+    | LExpr_Var v -> ctor b "LExpr_Var" [ ident v ]
+    | LExpr_Field (l, f) -> ctor b "LExpr_Field" [ lexpr l; ident f ]
+    | LExpr_Fields (l, fs) -> ctor b "LExpr_Fields" [ lexpr l; list ident fs ]
+    | LExpr_Slices (t, l, ss) ->
+        ctor b "LExpr_Slices" [ ty t; lexpr l; list slice ss ]
+    | LExpr_BitTuple (ws, ls) ->
+        ctor b "LExpr_BitTuple" [ list expr ws; list lexpr ls ]
+    | LExpr_Tuple ls -> ctor b "LExpr_Tuple" [ list lexpr ls ]
+    | LExpr_Array (l, i) -> ctor b "LExpr_Array" [ lexpr l; expr i ]
+    | LExpr_Write (f, tes, es, ct) ->
+        ctor b "LExpr_Write"
+          [ ident f; list expr tes; list expr es; can_throw ct ]
+    | LExpr_ReadWrite (f, g, tes, es, ct) ->
+        ctor b "LExpr_ReadWrite"
+          [ ident f; ident g; list expr tes; list expr es; can_throw ct ]
+
+  let rec decl_item d b =
+    match d with
+    | DeclItem_Var (v, t) -> ctor b "DeclItem_Var" [ ident v; option ty t ]
+    | DeclItem_Tuple ds -> ctor b "DeclItem_Tuple" [ list decl_item ds ]
+    | DeclItem_BitTuple fs ->
+        ctor b "DeclItem_BitTuple" [ list (pair (option ident) ty) fs ]
+    | DeclItem_Wildcard t -> ctor b "DeclItem_Wildcard" [ option ty t ]
+
+  let direction d b =
+    add b
+      (match d with
+      | Direction_Up -> "Direction_Up"
+      | Direction_Down -> "Direction_Down")
+
+  let rec stmts ss = list stmt ss
+  and block (ss, l) = tuple [ stmts ss; loc l ]
+
+  and catcher c b =
+    match c with
+    | Catcher_Guarded (v, tc, ss, l) ->
+        ctor b "Catcher_Guarded" [ ident v; ident tc; stmts ss; loc l ]
+
+  and stmt s b =
+    match s with
+    | Stmt_Block (ss, l) -> ctor b "Stmt_Block" [ stmts ss; loc l ]
+    | Stmt_VarDecl (c, d, e, l) ->
+        ctor b "Stmt_VarDecl" [ bool c; decl_item d; expr e; loc l ]
+    | Stmt_Assign (le, e, l) -> ctor b "Stmt_Assign" [ lexpr le; expr e; loc l ]
+    | Stmt_Return (e, l) -> ctor b "Stmt_Return" [ expr e; loc l ]
+    | Stmt_Assert (e, l) -> ctor b "Stmt_Assert" [ expr e; loc l ]
+    | Stmt_Throw (e, l) -> ctor b "Stmt_Throw" [ expr e; loc l ]
+    | Stmt_UCall (f, xs, ct, l) ->
+        ctor b "Stmt_UCall" [ ident f; args xs; can_throw ct; loc l ]
+    | Stmt_TCall (f, tes, es, ct, l) ->
+        ctor b "Stmt_TCall"
+          [ ident f; list expr tes; list expr es; can_throw ct; loc l ]
+    | Stmt_VarDeclsNoInit (vs, t, l) ->
+        ctor b "Stmt_VarDeclsNoInit" [ list ident vs; ty t; loc l ]
+    | Stmt_If (els, e, l) ->
+        ctor b "Stmt_If" [ list s_elsif els; block e; loc l ]
+    | Stmt_Case (e, t, alts, d, l) ->
+        ctor b "Stmt_Case"
+          [ expr e; option ty t; list alt alts; option block d; loc l ]
+    | Stmt_For (v, t, start, dir, stop, ss, l) ->
+        ctor b "Stmt_For"
+          [
+            ident v;
+            ty t;
+            expr start;
+            direction dir;
+            expr stop;
+            stmts ss;
+            loc l;
+          ]
+    | Stmt_While (c, ss, l) -> ctor b "Stmt_While" [ expr c; stmts ss; loc l ]
+    | Stmt_Repeat (ss, c, p, l) ->
+        ctor b "Stmt_Repeat" [ stmts ss; expr c; pos p; loc l ]
+    | Stmt_Try (ss, p, cs, d, l) ->
+        ctor b "Stmt_Try"
+          [ stmts ss; pos p; list catcher cs; option block d; loc l ]
+
+  and s_elsif (c, ss, l) = tuple [ expr c; stmts ss; loc l ]
+
+  and alt a b =
+    match a with
+    | Alt_Alt (ps, g, ss, l) ->
+        ctor b "Alt_Alt" [ list pattern ps; option expr g; stmts ss; loc l ]
+
+  let function_type (f : function_type) b =
+    let field name print first =
+      if not first then add b "; ";
+      add b name;
+      add b " = ";
+      print b
+    in
+    add b "{";
+    field "parameters" (list (pair ident (option ty)) f.parameters) true;
+    field "args"
+      (list (fun (v, t, d) -> tuple [ ident v; ty t; option expr d ]) f.args)
+      false;
+    field "setter_arg" (option (pair ident ty) f.setter_arg) false;
+    field "rty" (ty f.rty) false;
+    field "use_array_syntax" (bool f.use_array_syntax) false;
+    field "is_getter_setter" (bool f.is_getter_setter) false;
+    field "throws" (can_throw f.throws) false;
+    field "is_builtin" (bool f.is_builtin) false;
+    add b "}"
+
+  let declaration d b =
+    match d with
+    | Decl_BuiltinType (tc, l) -> ctor b "Decl_BuiltinType" [ ident tc; loc l ]
+    | Decl_Forward (tc, l) -> ctor b "Decl_Forward" [ ident tc; loc l ]
+    | Decl_Record (tc, ps, fs, l) ->
+        ctor b "Decl_Record"
+          [ ident tc; list ident ps; list (pair ident ty) fs; loc l ]
+    | Decl_Exception (tc, fs, l) ->
+        ctor b "Decl_Exception" [ ident tc; list (pair ident ty) fs; loc l ]
+    | Decl_Typedef (tc, ps, t, l) ->
+        ctor b "Decl_Typedef" [ ident tc; list ident ps; ty t; loc l ]
+    | Decl_Enum (tc, es, l) ->
+        ctor b "Decl_Enum" [ ident tc; list ident es; loc l ]
+    | Decl_Var (v, t, l) -> ctor b "Decl_Var" [ ident v; ty t; loc l ]
+    | Decl_Const (v, t, e, l) ->
+        ctor b "Decl_Const" [ ident v; option ty t; expr e; loc l ]
+    | Decl_FunType (f, fty, l) ->
+        ctor b "Decl_FunType" [ ident f; function_type fty; loc l ]
+    | Decl_FunDefn (f, fty, ss, l) ->
+        ctor b "Decl_FunDefn" [ ident f; function_type fty; stmts ss; loc l ]
+    | Decl_FunInstance (f, ps, l) ->
+        ctor b "Decl_FunInstance"
+          [ ident f; list (pair ident (option value)) ps; loc l ]
+    | Decl_FunFFI (s, x, f, ps, l) ->
+        ctor b "Decl_FunFFI"
+          [ string s; bool x; ident f; list (pair ident value) ps; loc l ]
+    | Decl_VarFFI (s, x, v, l) ->
+        ctor b "Decl_VarFFI" [ string s; bool x; ident v; loc l ]
+    | Decl_TypeFFI (s, x, tc, l) ->
+        ctor b "Decl_TypeFFI" [ string s; bool x; ident tc; loc l ]
+    | Decl_Operator1 (op, fs, l) ->
+        ctor b "Decl_Operator1" [ unop op; list ident fs; loc l ]
+    | Decl_Operator2 (op, fs, l) ->
+        ctor b "Decl_Operator2" [ binop op; list ident fs; loc l ]
+    | Decl_Config (v, t, e, l) ->
+        ctor b "Decl_Config" [ ident v; ty t; expr e; loc l ]
+    | Decl_Use (x, y, l) -> ctor b "Decl_Use" [ ident x; ident y; loc l ]
+
+  (** Writes the dump of declarations to a channel, with each file name of a
+      position as [names] maps it. *)
+  let output ?(names = Fun.id) oc ds =
+    file_name := names;
+    let b = Buffer.create 65536 in
+    List.iter
+      (fun d ->
+        declaration d b;
+        Buffer.add_char b '\n';
+        Buffer.output_buffer oc b;
+        Buffer.clear b)
+      ds
+end
+
 let usage =
-  "usage: iii-serialize [options] -o OUTPUT FILE...\n\n\
+  "usage: iii-serialize [options] -o OUTPUT FILE...\n\
+  \       iii-serialize --decode INPUT --dump FILE\n\n\
    Loads stdlib.isa and the files from the directories of ISA_PATH, as iii \
-   does, and writes the serialized typed AST to OUTPUT.\n"
+   does, and writes the serialized typed AST to OUTPUT. With --decode, reads \
+   a serialization instead and writes its dump.\n"
 
 let () =
   let output = ref "" in
   let verify = ref false in
+  let dump = ref "" in
+  let decode = ref "" in
   let legacy_prelude = ref false in
   let filenames = ref [] in
   let options =
     Arg.align
       [
         ("-o", Arg.Set_string output, "FILE Write the serialization to FILE");
+        ( "--dump",
+          Arg.Set_string dump,
+          "FILE Write the declarations in OCaml constructor syntax to FILE" );
+        ( "--decode",
+          Arg.Set_string decode,
+          "FILE Read the serialization FILE instead of loading files" );
         ( "--verify",
           Arg.Set verify,
           " Decode the serialization and check that it equals the AST" );
@@ -857,6 +1244,21 @@ let () =
       ]
   in
   Arg.parse options (fun f -> filenames := !filenames @ [ f ]) usage;
+  if !decode <> "" then (
+    if !dump = "" || !output <> "" || !filenames <> [] then (
+      prerr_string (Arg.usage_string options usage);
+      exit 2);
+    try
+      let data = In_channel.with_open_bin !decode In_channel.input_all in
+      let _, values = Msgpck.String.read_all data in
+      let ds = Decode.decode values in
+      Out_channel.with_open_bin !dump (fun oc -> Dump.output oc ds);
+      exit 0
+    with
+    | Serialize_error msg | Failure msg | Invalid_argument msg | Sys_error msg
+    ->
+      prerr_endline ("iii-serialize: " ^ msg);
+      exit 1);
   if !output = "" then (
     prerr_string (Arg.usage_string options usage);
     exit 2);
@@ -911,6 +1313,9 @@ let () =
       if Decode.decode ~file_name values <> ds then (
         prerr_endline "iii-serialize: the AST read from the output differs";
         fail ()));
+    if !dump <> "" then
+      Out_channel.with_open_bin !dump (fun oc ->
+          Dump.output ~names:file_name oc ds);
     Sys.rename temp !output
   with
   | Serialize_error msg ->

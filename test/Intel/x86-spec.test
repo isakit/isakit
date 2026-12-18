@@ -1,0 +1,6 @@
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec > /dev/null
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack --verify --dump %t/expected
+; RUN: isakit-ast %t/x86.msgpack | cmp %t/expected -
+; REQUIRES: iii-serialize, intel-sdm

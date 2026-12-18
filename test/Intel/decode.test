@@ -1,0 +1,4 @@
+; RUN: %python %S/Inputs/craft.py constructs > %t.bin
+; RUN: %iii_serialize --decode %t.bin --dump %t.expected
+; RUN: cmp %S/Inputs/constructs.dump %t.expected
+; REQUIRES: iii-serialize

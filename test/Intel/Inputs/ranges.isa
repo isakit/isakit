@@ -1,0 +1,7 @@
+// The type checker infers an integer range without either bound for c.
+function F(a : {0..}, b : {..10}) -> Integer
+begin
+    let c := a + b;
+    let d : Integer := c * 2;
+    return d;
+end

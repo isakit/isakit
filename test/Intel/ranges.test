@@ -1,0 +1,4 @@
+; RUN: env ISA_PATH=%S/Inputs:%isa_tools %iii_serialize -o %t.msgpack --dump %t.expected ranges.isa
+; RUN: grep -q "Set_Range (None, None)" %t.expected
+; RUN: isakit-ast %t.msgpack | cmp %t.expected -
+; REQUIRES: iii-serialize

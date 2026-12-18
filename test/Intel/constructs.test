@@ -1,0 +1,2 @@
+; RUN: %python %S/Inputs/craft.py constructs > %t.bin
+; RUN: isakit-ast %t.bin | diff %S/Inputs/constructs.dump -

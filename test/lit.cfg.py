@@ -76,6 +76,41 @@ if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
     config.substitutions.append(("%arm_asl", arm_asl))
     config.substitutions.append(("%arm_files", " ".join(arm_files)))
 
+# Tests of the Intel ISA reader against iii-serialize run when isa-tools is in
+# external/isa-tools and spec/x86_64/serialize/build.sh has built the
+# serializer at its default location. The x86-64 specification test also needs
+# the Intel SDM in external/SDM.
+isa_tools = os.path.join(config.isakit_src_root, "external", "isa-tools")
+iii_serialize = os.path.join(
+    config.isakit_src_root,
+    "build",
+    "iii-serialize",
+    "_build",
+    "default",
+    "serialize",
+    "iii_serialize.exe",
+)
+
+
+# A serializer built before --decode existed cannot run the tests.
+def supports_decode(serializer):
+    if not os.path.exists(serializer):
+        return False
+    usage = subprocess.run([serializer, "--help"], capture_output=True)
+    return b"--decode" in usage.stdout
+
+
+if os.path.exists(os.path.join(isa_tools, "stdlib.isa")) and supports_decode(
+    iii_serialize
+):
+    config.available_features.add("iii-serialize")
+    config.substitutions.append(("%iii_serialize", iii_serialize))
+    config.substitutions.append(("%isa_tools", isa_tools))
+intel_sdm = os.path.join(config.isakit_src_root, "external", "SDM")
+if os.path.exists(os.path.join(intel_sdm, "data", "versions.json")):
+    config.available_features.add("intel-sdm")
+    config.substitutions.append(("%intel_sdm", intel_sdm))
+
 # Generated C models compile with a compiler that supports C23 bit-precise
 # integers.
 cc = shutil.which("clang")
