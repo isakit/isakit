@@ -1,6 +1,6 @@
 //===- Encodings.cpp - Encoding trees -------------------------------------===//
 //
-// Reads the encoding tree that spec/arm/encodings.py writes and expands the
+// Reads the encoding tree that spec/aarch64/encodings.py writes and expands the
 // roots of a configuration that select instructions by encoding alone.
 //
 //===----------------------------------------------------------------------===//

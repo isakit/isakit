@@ -5,7 +5,7 @@
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
 ; RUN: isakit-import %t.msgpack -o %t.mlir
-; RUN: isakit-spec %t.mlir --config %isakit_src/spec/arm/integer.yaml \
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/integer.yaml \
 ; RUN:   -o %t.static.mlir
 ; RUN: isakit-lean %t.static.mlir --namespace A64 --tests 40 -o %t.lean
 ; RUN: FileCheck %s < %t.lean

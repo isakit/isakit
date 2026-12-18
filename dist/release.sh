@@ -15,9 +15,10 @@
 #                   WORK_DIR/toolchain by default
 #   CIRCT_SOURCE_DIR  checkout of CIRCT with its LLVM submodule, circt by
 #                   default
-#   ISAKIT_ARM_AST  serialized Arm specification to bundle, required by the
-#                   isakit step
-#   ISAKIT_ARM_ENCODINGS  encoding tree of the Arm specification to bundle
+#   ISAKIT_AARCH64_AST  serialized AArch64 specification to bundle, required
+#                   by the isakit step
+#   ISAKIT_AARCH64_ENCODINGS  encoding tree of the AArch64 specification to
+#                   bundle
 #   ASSERTIONS      ON or OFF, ON by default
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
@@ -89,8 +90,9 @@ build_toolchain() {
 }
 
 build_isakit() {
-    if [ -z "${ISAKIT_ARM_AST:-}" ] || [ ! -f "$ISAKIT_ARM_AST" ]; then
-        echo "error: set ISAKIT_ARM_AST to the serialized Arm specification" >&2
+    if [ -z "${ISAKIT_AARCH64_AST:-}" ] || [ ! -f "$ISAKIT_AARCH64_AST" ]; then
+        echo "error: set ISAKIT_AARCH64_AST to the serialized AArch64" \
+            "specification" >&2
         exit 1
     fi
     rm -rf "$STAGE_DIR"
@@ -101,8 +103,8 @@ build_isakit() {
         -DCMAKE_EXE_LINKER_FLAGS="$LINK_FLAGS" \
         -DMLIR_DIR="$TOOLCHAIN_DIR/lib/cmake/mlir" \
         -DCIRCT_DIR="$TOOLCHAIN_DIR/lib/cmake/circt" \
-        -DISAKIT_ARM_AST="$ISAKIT_ARM_AST" \
-        -DISAKIT_ARM_ENCODINGS="${ISAKIT_ARM_ENCODINGS:-}"
+        -DISAKIT_AARCH64_AST="$ISAKIT_AARCH64_AST" \
+        -DISAKIT_AARCH64_ENCODINGS="${ISAKIT_AARCH64_ENCODINGS:-}"
     cmake --build "$WORK_DIR/isakit" --target install-distribution-stripped \
         -j "$JOBS"
 }

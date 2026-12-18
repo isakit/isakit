@@ -171,7 +171,7 @@ def main():
     for root in roots:
         features |= root["features"]
 
-    command = "spec/arm/generate.py"
+    command = "spec/aarch64/generate.py"
     if args.set != "userspace":
         command += f" --set {args.set}"
     summary = (

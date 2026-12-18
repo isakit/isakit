@@ -1,13 +1,15 @@
 # The resource directory of the build tree has the layout of share/isakit in
-# an installation, so that the driver finds its resources in both.
+# an installation, so that the driver finds its resources in both. The
+# default sysroot is the sysroot directory inside it, with one directory per
+# architecture that holds its specifications and configurations.
 set(ISAKIT_RESOURCE_DIR ${ISAKIT_BINARY_DIR}/share/isakit)
 
-set(ISAKIT_ARM_RELEASE "2026-06" CACHE STRING
-    "Release of the Arm specification in the resource directory")
-set(ISAKIT_ARM_AST "" CACHE FILEPATH
-    "Serialized AST of the Arm specification to install instead of running aslref")
-set(ISAKIT_ARM_ENCODINGS "" CACHE FILEPATH
-    "Encoding tree of the Arm specification to install instead of extracting it")
+set(ISAKIT_AARCH64_RELEASE "2026-06" CACHE STRING
+    "Release of the AArch64 specification in the default sysroot")
+set(ISAKIT_AARCH64_AST "" CACHE FILEPATH
+    "Serialized AST of the AArch64 specification to install instead of running aslref")
+set(ISAKIT_AARCH64_ENCODINGS "" CACHE FILEPATH
+    "Encoding tree of the AArch64 specification to install instead of extracting it")
 set(ISAKIT_HERDTOOLS7_DIR "${ISAKIT_SOURCE_DIR}/external/herdtools7" CACHE PATH
     "herdtools7 checkout with aslref and the extracted Arm specification")
 
@@ -38,13 +40,15 @@ foreach(file Isakit.lean lakefile.toml lake-manifest.json lean-toolchain
   isakit_copy_resource(${ISAKIT_SOURCE_DIR}/lean/${file} lean/${file})
 endforeach()
 
-file(GLOB_RECURSE config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec
-     CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/*.yaml)
+set(aarch64_dir sysroot/aarch64)
+file(GLOB config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/aarch64
+     CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/aarch64/*.yaml)
 foreach(file ${config_files})
-  isakit_copy_resource(${ISAKIT_SOURCE_DIR}/spec/${file} configs/${file})
+  isakit_copy_resource(${ISAKIT_SOURCE_DIR}/spec/aarch64/${file}
+                       ${aarch64_dir}/configs/${file})
 endforeach()
 
-set(arm_ast spec/arm-${ISAKIT_ARM_RELEASE}.msgpack)
+set(aarch64_ast ${aarch64_dir}/aarch64-${ISAKIT_AARCH64_RELEASE}.msgpack)
 set(aslref ${ISAKIT_HERDTOOLS7_DIR}/_build/default/asllib/aslref.exe)
 set(arm_asl ${ISAKIT_HERDTOOLS7_DIR}/herd/libdir/asl-pseudocode)
 set(arm_files
@@ -56,43 +60,47 @@ set(arm_files
   pmu_event_types.asl
   trbmpam_el1.asl
 )
-if(ISAKIT_ARM_AST)
-  isakit_copy_resource(${ISAKIT_ARM_AST} ${arm_ast})
+if(ISAKIT_AARCH64_AST)
+  isakit_copy_resource(${ISAKIT_AARCH64_AST} ${aarch64_ast})
 elseif(EXISTS ${aslref} AND EXISTS ${arm_asl}/all_instructions.asl)
   list(TRANSFORM arm_files PREPEND ${arm_asl}/ OUTPUT_VARIABLE arm_paths)
-  add_custom_command(OUTPUT ${ISAKIT_RESOURCE_DIR}/${arm_ast}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${ISAKIT_RESOURCE_DIR}/spec
+  add_custom_command(OUTPUT ${ISAKIT_RESOURCE_DIR}/${aarch64_ast}
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            ${ISAKIT_RESOURCE_DIR}/${aarch64_dir}
     COMMAND ${aslref} --no-exec --version-eac1 --serialize-bin
-            ${ISAKIT_RESOURCE_DIR}/${arm_ast} ${arm_files}
+            ${ISAKIT_RESOURCE_DIR}/${aarch64_ast} ${arm_files}
     WORKING_DIRECTORY ${arm_asl}
     DEPENDS ${aslref} ${arm_paths}
-    COMMENT "Serializing the Arm specification")
-  isakit_add_resource(${arm_ast})
+    COMMENT "Serializing the AArch64 specification")
+  isakit_add_resource(${aarch64_ast})
 else()
-  message(STATUS "The Arm specification is not in the resource directory: "
-                 "set ISAKIT_ARM_AST or run setup.sh")
+  message(STATUS "The AArch64 specification is not in the default sysroot: "
+                 "set ISAKIT_AARCH64_AST or run setup.sh")
 endif()
 
-set(arm_tree spec/arm-${ISAKIT_ARM_RELEASE}-encodings.json)
-set(arm_xml ${arm_asl}/ISA_A64_xml_A_profile-${ISAKIT_ARM_RELEASE})
+set(aarch64_tree
+    ${aarch64_dir}/aarch64-${ISAKIT_AARCH64_RELEASE}-encodings.json)
+set(arm_xml ${arm_asl}/ISA_A64_xml_A_profile-${ISAKIT_AARCH64_RELEASE})
 find_package(Python3 COMPONENTS Interpreter QUIET)
-if(ISAKIT_ARM_ENCODINGS)
-  isakit_copy_resource(${ISAKIT_ARM_ENCODINGS} ${arm_tree})
+if(ISAKIT_AARCH64_ENCODINGS)
+  isakit_copy_resource(${ISAKIT_AARCH64_ENCODINGS} ${aarch64_tree})
 elseif(Python3_FOUND AND EXISTS ${arm_xml}/encodingindex.xml AND
        EXISTS ${arm_asl}/all_instructions.asl)
   file(GLOB arm_xml_files CONFIGURE_DEPENDS ${arm_xml}/*.xml)
-  add_custom_command(OUTPUT ${ISAKIT_RESOURCE_DIR}/${arm_tree}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${ISAKIT_RESOURCE_DIR}/spec
-    COMMAND ${Python3_EXECUTABLE} -I ${ISAKIT_SOURCE_DIR}/spec/arm/encodings.py
-            ${arm_xml} ${ISAKIT_RESOURCE_DIR}/${arm_tree}
+  add_custom_command(OUTPUT ${ISAKIT_RESOURCE_DIR}/${aarch64_tree}
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            ${ISAKIT_RESOURCE_DIR}/${aarch64_dir}
+    COMMAND ${Python3_EXECUTABLE} -I
+            ${ISAKIT_SOURCE_DIR}/spec/aarch64/encodings.py
+            ${arm_xml} ${ISAKIT_RESOURCE_DIR}/${aarch64_tree}
             --asl ${arm_asl}/all_instructions.asl
-    DEPENDS ${ISAKIT_SOURCE_DIR}/spec/arm/encodings.py ${arm_xml_files}
+    DEPENDS ${ISAKIT_SOURCE_DIR}/spec/aarch64/encodings.py ${arm_xml_files}
             ${arm_asl}/all_instructions.asl
-    COMMENT "Extracting the encoding tree of the Arm specification")
-  isakit_add_resource(${arm_tree})
+    COMMENT "Extracting the encoding tree of the AArch64 specification")
+  isakit_add_resource(${aarch64_tree})
 else()
-  message(STATUS "The Arm encoding tree is not in the resource directory: "
-                 "set ISAKIT_ARM_ENCODINGS or run setup.sh")
+  message(STATUS "The AArch64 encoding tree is not in the default sysroot: "
+                 "set ISAKIT_AARCH64_ENCODINGS or run setup.sh")
 endif()
 
 add_custom_target(isakit-resources ALL DEPENDS ${resources})

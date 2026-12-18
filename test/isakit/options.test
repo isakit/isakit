@@ -28,11 +28,11 @@
 ; RUN: isakit --print-resource-dir --resource-dir=%t \
 ; RUN:   | FileCheck %s --check-prefix=RESOURCE -DDIR=%t
 
-; NO-INPUT: error: no input, pass static IR or --spec
+; NO-INPUT: error: no input, pass static IR, --spec, or --target
 ; BOTH: error: pass either static IR or --spec, not both
 ; NOT-STATIC: error: a.msgpack is not static IR (.mlir, .mlirbc), pass a specification with --spec
-; CONFIG: error: --config requires --spec
-; CHECK-OPT: error: --check requires --spec
+; CONFIG: error: --config requires --spec or --target
+; CHECK-OPT: error: --check requires --spec or --target
 ; MLIR: error: the input is already static IR
 ; NO-CONFIG: error: --spec requires --config
 ; RUN-OPT: error: --run takes no --config, --emit, --lean-project, --root, or -o

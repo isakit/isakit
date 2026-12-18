@@ -1,7 +1,7 @@
 ; The encoding tree of the Arm XML names the function of every encoding, and
 ; roots by encoding specialize like roots by function.
 ;
-; RUN: %python -I %isakit_src/spec/arm/encodings.py \
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
 ; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
 ; RUN:   --asl %arm_asl/all_instructions.asl
 ; RUN: FileCheck %s --check-prefix=TREE < %t.json

@@ -1,5 +1,5 @@
-; The driver takes the encoding tree only from --encodings, and passes it on
-; in the commands of -###.
+; With --spec, the driver takes the encoding tree only from --encodings, and
+; passes it on in the commands of -###.
 ;
 ; RUN: rm -rf %t && mkdir -p %t && cd %t
 ; RUN: %aslref --no-exec --serialize-bin spec.msgpack %S/../Specialize/spec-basic.asl

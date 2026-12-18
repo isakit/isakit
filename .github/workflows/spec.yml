@@ -1,7 +1,7 @@
 # Builds aslref from the herdtools7 fork, extracts and type-checks the Arm
 # specification with setup.sh, serializes it, and extracts its encoding tree.
 # The herdtools7 checkout is cached by its revision, and the serialized
-# specification and the encoding tree are uploaded as the artifact arm-spec.
+# specification and the encoding tree are uploaded as the artifact aarch64-spec.
 name: Arm specification
 
 on:
@@ -51,7 +51,7 @@ jobs:
         working-directory: external/herdtools7/herd/libdir/asl-pseudocode
         run: |
           ../../../_build/default/asllib/aslref.exe --no-exec --version-eac1 \
-            --serialize-bin "$GITHUB_WORKSPACE/arm.msgpack" \
+            --serialize-bin "$GITHUB_WORKSPACE/aarch64.msgpack" \
             features.asl all_system_registers.asl all_instructions.asl \
             shared_pseudocode.asl type-checking-implementations.asl \
             pmu_event_types.asl trbmpam_el1.asl
@@ -59,12 +59,12 @@ jobs:
       - name: Extract the encoding tree
         run: |
           asl=external/herdtools7/herd/libdir/asl-pseudocode
-          python3 -I spec/arm/encodings.py "$asl/ISA_A64_xml_A_profile-2026-06" \
-            arm-encodings.json --asl "$asl/all_instructions.asl"
+          python3 -I spec/aarch64/encodings.py "$asl/ISA_A64_xml_A_profile-2026-06" \
+            aarch64-encodings.json --asl "$asl/all_instructions.asl"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: arm-spec
+          name: aarch64-spec
           path: |
-            arm.msgpack
-            arm-encodings.json
+            aarch64.msgpack
+            aarch64-encodings.json

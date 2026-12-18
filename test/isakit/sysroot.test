@@ -1,0 +1,63 @@
+; --target finds a specification and its encoding tree in the sysroot, which is
+; the sysroot directory of the resource directory unless --sysroot or
+; ISAKIT_SYSROOT names another.
+;
+; RUN: rm -rf %t && mkdir -p %t/root/toy && cd %t
+; RUN: %aslref --no-exec --serialize-bin root/toy/toy-2026-01.msgpack \
+; RUN:   %S/../Specialize/spec-basic.asl
+; RUN: cp root/toy/toy-2026-01.msgpack root/toy/toy-2026-06.msgpack
+; RUN: cp %S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   root/toy/toy-2026-06-encodings.json
+; RUN: isakit-import root/toy/toy-2026-06.msgpack -o spec.mlir
+; RUN: isakit-spec spec.mlir --config %S/../Specialize/Inputs/encodings/enc.yaml \
+; RUN:   --encodings root/toy/toy-2026-06-encodings.json -o expected.mlir
+;
+; RUN: isakit --print-sysroot --resource-dir=%t/res \
+; RUN:   | FileCheck %s --check-prefix=DEFAULT -DDIR=%t
+; RUN: isakit --print-sysroot --sysroot=%t/root \
+; RUN:   | FileCheck %s --check-prefix=GIVEN -DDIR=%t
+; RUN: env ISAKIT_SYSROOT=%t/root isakit --print-sysroot \
+; RUN:   | FileCheck %s --check-prefix=GIVEN -DDIR=%t
+;
+; An architecture alone selects its newest release.
+; RUN: isakit --sysroot=root --target=toy \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o enc.mlir -### \
+; RUN:   | FileCheck %s --check-prefix=NEWEST
+; RUN: isakit --sysroot=root --target=toy \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o enc.mlir
+; RUN: diff expected.mlir enc.mlir
+; RUN: env ISAKIT_SYSROOT=root isakit --target=toy-2026-06 \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o release.mlir
+; RUN: diff expected.mlir release.mlir
+; RUN: isakit --sysroot=root --target=toy --encodings-of=ADD_64 \
+; RUN:   | FileCheck %s --check-prefix=ENCODINGS
+;
+; RUN: not isakit --sysroot=root --target=toy-2026-01 \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o x.mlir 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NO-TREE
+; RUN: not isakit --sysroot=root --target=toy-2026-01 --encodings-of=ADD_64 \
+; RUN:   2>&1 | FileCheck %s --check-prefix=NO-TREE-OF
+; RUN: not isakit --sysroot=root --target=toy-2025-01 --config=c.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NO-RELEASE
+; RUN: not isakit --sysroot=root --target=other --config=c.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NO-ARCH
+; RUN: not isakit --sysroot=root --target=toy --spec=s.msgpack --config=c.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=BOTH
+; RUN: not isakit --sysroot=root --target=toy 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NO-CONFIG
+; RUN: not isakit a.mlir --sysroot=root --target=toy 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=STATIC
+; REQUIRES: aslref
+
+; DEFAULT: [[DIR]]/res/sysroot
+; GIVEN: [[DIR]]/root
+; NEWEST: isakit-import root/toy/toy-2026-06.msgpack
+; NEWEST: isakit-spec {{.*}} --encodings root/toy/toy-2026-06-encodings.json
+; ENCODINGS: ADD_64
+; NO-TREE: error: the configuration needs an encoding tree, which the target toy-2026-01 does not have
+; NO-TREE-OF: error: the target toy-2026-01 has no encoding tree
+; NO-RELEASE: error: the sysroot root has no target toy-2025-01
+; NO-ARCH: error: the sysroot root has no release of other
+; BOTH: error: pass either --spec or --target, not both
+; NO-CONFIG: error: --target requires --config
+; STATIC: error: pass either static IR or --target, not both

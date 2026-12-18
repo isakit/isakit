@@ -42,13 +42,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: arm-spec
+          name: aarch64-spec
 
       - name: Build the release
         run: |
           WORK_DIR="$PWD/build/release" TOOLCHAIN_DIR="$PWD/toolchain" \
-            ISAKIT_ARM_AST="$PWD/arm.msgpack" \
-            ISAKIT_ARM_ENCODINGS="$PWD/arm-encodings.json" \
+            ISAKIT_AARCH64_AST="$PWD/aarch64.msgpack" \
+            ISAKIT_AARCH64_ENCODINGS="$PWD/aarch64-encodings.json" \
             dist/release.sh isakit package
 
       - name: Install Lean

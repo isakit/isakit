@@ -3,8 +3,10 @@
 // Runs the pipeline from a specification to a model in one process. A
 // specification given with --spec is a typed ASL AST serialized by aslref or a
 // module of dynamic IR, and is specialized under the configuration given with
-// --config. An input given without a flag is a module of static IR. The
-// backend is chosen with --emit or from the extension of the output.
+// --config. A specification given with --target is found in the sysroot
+// together with its encoding tree. An input given without a flag is a module
+// of static IR. The backend is chosen with --emit or from the extension of the
+// output.
 //
 //===----------------------------------------------------------------------===//
 
@@ -64,6 +66,13 @@ static cl::opt<std::string>
                  cl::desc("Specification to specialize, as a serialized ASL "
                           "AST (.msgpack) or dynamic IR (.mlir, .mlirbc)"),
                  cl::value_desc("file"), cl::cat(category));
+
+static cl::opt<std::string>
+    target("target",
+           cl::desc("Specification in the sysroot, as an architecture with an "
+                    "optional release, which selects the newest release when "
+                    "omitted"),
+           cl::value_desc("arch[-release]"), cl::cat(category));
 
 static cl::opt<std::string> configFilename("config",
                                            cl::desc("Configuration file"),
@@ -159,6 +168,18 @@ static cl::opt<bool>
                      cl::desc("Print the directory of the installed resources"),
                      cl::cat(category));
 
+static cl::opt<std::string>
+    sysrootOption("sysroot",
+                  cl::desc("Directory of the specifications that --target "
+                           "selects"),
+                  cl::value_desc("dir"), cl::cat(category));
+
+static cl::opt<bool>
+    printSysroot("print-sysroot",
+                 cl::desc("Print the directory of the specifications that "
+                          "--target selects"),
+                 cl::cat(category));
+
 static int error(const Twine &message) {
   WithColor::error(errs(), "isakit") << message << "\n";
   return 1;
@@ -182,6 +203,66 @@ static std::string getResourceDir(StringRef executable) {
       sys::path::parent_path(sys::path::parent_path(executable)));
   sys::path::append(path, "share", "isakit");
   return std::string(path);
+}
+
+/// Returns the sysroot, which is the sysroot directory of the resource
+/// directory unless --sysroot or ISAKIT_SYSROOT names another.
+static std::string getSysroot(StringRef resourceDir) {
+  if (!sysrootOption.empty())
+    return sysrootOption;
+  std::optional<std::string> dir = sys::Process::GetEnv("ISAKIT_SYSROOT");
+  if (dir && !dir->empty())
+    return *dir;
+  SmallString<256> path(resourceDir);
+  sys::path::append(path, "sysroot");
+  return std::string(path);
+}
+
+namespace {
+/// The files of a target in the sysroot. The tree is empty when the target
+/// has no encoding tree.
+struct TargetFiles {
+  std::string name;
+  std::string spec;
+  std::string tree;
+};
+} // namespace
+
+/// Finds the files of --target in the directory of its architecture in the
+/// sysroot. The specification of release R of architecture A is A-R.msgpack
+/// and its encoding tree is A-R-encodings.json. Releases sort by name, so that
+/// an architecture alone selects its newest release.
+static std::optional<TargetFiles> findTarget(StringRef sysroot) {
+  StringRef arch = StringRef(target).split('-').first;
+  SmallString<256> dir(sysroot);
+  sys::path::append(dir, arch);
+  TargetFiles files;
+  files.name = target;
+  if (arch == target) {
+    std::error_code ec;
+    for (sys::fs::directory_iterator it(dir, ec), end; it != end && !ec;
+         it.increment(ec)) {
+      StringRef name = sys::path::filename(it->path());
+      if (name.consume_front(arch) && name.starts_with("-") &&
+          name.consume_back(".msgpack") && name.size() > 1)
+        files.name = std::max(files.name, (arch + name).str());
+    }
+    if (files.name == arch) {
+      error("the sysroot " + sysroot + " has no release of " + arch);
+      return std::nullopt;
+    }
+  }
+  SmallString<256> spec(dir), tree(dir);
+  sys::path::append(spec, files.name + ".msgpack");
+  sys::path::append(tree, files.name + "-encodings.json");
+  if (!sys::fs::exists(spec)) {
+    error("the sysroot " + sysroot + " has no target " + files.name);
+    return std::nullopt;
+  }
+  files.spec = std::string(spec);
+  if (sys::fs::exists(tree))
+    files.tree = std::string(tree);
+  return files;
 }
 
 static bool isBytecodeFile(StringRef path) {
@@ -269,7 +350,9 @@ static void printShellArg(StringRef arg) {
 /// followed by the patterns its condition excludes.
 static int printEncodings() {
   if (encodingsFilename.empty())
-    return error("--encodings-of requires --encodings");
+    return error(target.empty()
+                     ? "--encodings-of requires --encodings"
+                     : "the target " + target + " has no encoding tree");
   if (!inputFilename.empty() || !specFilename.empty() ||
       !configFilename.empty())
     return error("--encodings-of takes no input, --spec, or --config");
@@ -485,11 +568,15 @@ static int runSpec(mlir::ModuleOp module) {
   return 3;
 }
 
+/// Returns the option that gave the specification.
+static std::string specFlag() { return target.empty() ? "--spec" : "--target"; }
+
 /// Checks the combination of options and returns the backend to run.
 static std::optional<EmitKind> validate() {
   if (inputFilename.empty() == specFilename.empty()) {
-    error(inputFilename.empty() ? "no input, pass static IR or --spec"
-                                : "pass either static IR or --spec, not both");
+    error(inputFilename.empty()
+              ? "no input, pass static IR, --spec, or --target"
+              : "pass either static IR or " + specFlag() + ", not both");
     return std::nullopt;
   }
   if (!inputFilename.empty()) {
@@ -504,7 +591,7 @@ static std::optional<EmitKind> validate() {
           {run, "--run"},
           {noSimplify, "--no-simplify"}})
       if (given) {
-        error(name + " requires --spec");
+        error(name + " requires --spec or --target");
         return std::nullopt;
       }
   }
@@ -517,7 +604,7 @@ static std::optional<EmitKind> validate() {
     return EmitKind::Default;
   }
   if (!specFilename.empty() && configFilename.empty()) {
-    error("--spec requires --config");
+    error(specFlag() + " requires --config");
     return std::nullopt;
   }
   EmitKind kind = emit;
@@ -563,9 +650,23 @@ int main(int argc, char **argv) {
   std::string executable =
       sys::fs::getMainExecutable(argv[0], reinterpret_cast<void *>(&main));
   std::string resourceDir = getResourceDir(executable);
-  if (printResourceDir) {
-    outs() << resourceDir << "\n";
+  std::string sysroot = getSysroot(resourceDir);
+  if (printResourceDir || printSysroot) {
+    outs() << (printResourceDir ? resourceDir : sysroot) << "\n";
     return 0;
+  }
+
+  std::optional<TargetFiles> targetFiles;
+  if (!target.empty()) {
+    if (!specFilename.empty())
+      return error("pass either --spec or --target, not both");
+    targetFiles = findTarget(sysroot);
+    if (!targetFiles)
+      return 1;
+    if (encodingsFilename.empty())
+      encodingsFilename = targetFiles->tree;
+    if (encodingsOf.empty())
+      specFilename = targetFiles->spec;
   }
 
   if (!encodingsOf.empty())
@@ -586,9 +687,14 @@ int main(int argc, char **argv) {
     config = std::move(*read);
   }
   bool needsTree = config && isakit::spec::needsEncodings(*config);
-  if (needsTree && encodingsFilename.empty())
+  if (needsTree && encodingsFilename.empty()) {
+    if (targetFiles)
+      return error("the configuration needs an encoding tree, which the "
+                   "target " +
+                   targetFiles->name + " does not have");
     return error("the configuration needs an encoding tree, given with "
                  "--encodings");
+  }
 
   if (printCommands) {
     printToolCommands(sys::path::parent_path(executable), *kind, needsTree);
@@ -606,6 +712,9 @@ int main(int argc, char **argv) {
   if (verbose) {
     isakit::printVersion(errs());
     errs() << "resource dir: " << resourceDir << "\n";
+    errs() << "sysroot: " << sysroot << "\n";
+    if (targetFiles)
+      errs() << "target: " << targetFiles->name << "\n";
   }
 
   if (!saveTemps.empty())
