@@ -1,0 +1,3 @@
+; RUN: cd %isakit_src/sail-plugin/test && %sail --memo-z3-path %t.z3 --isakit --isakit-check --isakit-dump %t.expected -o %t.msgpack constructs.sail
+; RUN: isakit-sail-ast %t.msgpack | cmp %t.expected -
+; REQUIRES: sail

@@ -1,0 +1,120 @@
+; RUN: %python %S/Inputs/craft.py magic > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=MAGIC
+; RUN: %python %S/Inputs/craft.py version > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=VERSION
+; RUN: %python %S/Inputs/craft.py unknown-entry > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ENTRY
+; RUN: %python %S/Inputs/craft.py undefined-type > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=TYPE
+; RUN: %python %S/Inputs/craft.py undefined-file > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=FILE
+; RUN: %python %S/Inputs/craft.py constant-list > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=CONSTANT
+; RUN: %python %S/Inputs/craft.py small-string > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=SMALL
+; RUN: %python %S/Inputs/craft.py empty-list > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=EMPTY
+; RUN: %python %S/Inputs/craft.py arm-body > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ARM
+; RUN: %python %S/Inputs/craft.py chain-end > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=CHAIN
+; RUN: %python %S/Inputs/craft.py arity > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ARITY
+; RUN: %python %S/Inputs/craft.py unknown-tag > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=TAG
+; RUN: %python %S/Inputs/craft.py bad-hex > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=HEX
+; RUN: %python %S/Inputs/craft.py deep > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=DEEP
+; RUN: %python %S/Inputs/craft.py truncated > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=TRUNCATED
+; RUN: %python %S/Inputs/craft.py malformed-integer > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=INTEGER
+; RUN: %python %S/Inputs/craft.py leading-zero > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ZERO
+; RUN: %python %S/Inputs/craft.py precedence > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=PRECEDENCE
+; RUN: %python %S/Inputs/craft.py negative-position > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=NEGATIVE
+; RUN: %python %S/Inputs/craft.py link-body > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=LINK
+; RUN: %python %S/Inputs/craft.py chain-arms > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=ARMS
+; RUN: %python %S/Inputs/craft.py unflattened > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=UNFLATTENED
+; RUN: %python %S/Inputs/craft.py chain-final > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=FINAL
+; RUN: %python %S/Inputs/craft.py deep-chain > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=DEEPCHAIN
+; RUN: %python %S/Inputs/craft.py deep-type > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=DEEPTYPE
+; RUN: %python %S/Inputs/craft.py deep-value > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=DEEPVALUE
+; RUN: %python %S/Inputs/craft.py deep-reference > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=REFERENCE
+; RUN: %python %S/Inputs/craft.py exp-over > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=EXPOVER
+; RUN: %python %S/Inputs/craft.py chain-over > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=CHAINOVER
+; RUN: %python %S/Inputs/craft.py bad-bin > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=BIN
+; RUN: %python %S/Inputs/craft.py int-range > %t.bin
+; RUN: not isakit-sail-ast %t.bin 2>&1 | FileCheck %s --check-prefix=RANGE
+; RUN: %python %S/Inputs/craft.py exp-limit > %t.bin
+; RUN: isakit-sail-ast %t.bin > %t.out
+; RUN: %python %S/Inputs/craft.py chain-limit > %t.bin
+; RUN: isakit-sail-ast %t.bin > %t.out
+; RUN: %python %S/Inputs/craft.py type-limit > %t.bin
+; RUN: isakit-sail-ast %t.bin > %t.out
+; RUN: %python %S/Inputs/craft.py reference-limit > %t.bin
+; RUN: isakit-sail-ast %t.bin > %t.out
+; RUN: %python %S/Inputs/craft.py empty-literals > %t.bin
+; RUN: isakit-sail-ast %t.bin | FileCheck %s --check-prefix=EMPTYLIT
+; RUN: %python %S/Inputs/craft.py links > %t.bin
+; RUN: isakit-sail-ast %t.bin | FileCheck %s --check-prefix=LINKS
+; RUN: %python %S/Inputs/craft.py definitions > %t.bin
+; RUN: isakit-sail-ast %t.bin | FileCheck %s --check-prefix=DEFS
+; RUN: %python %S/Inputs/craft.py valid > %t.bin
+; RUN: isakit-sail-ast %t.bin | FileCheck %s --check-prefix=VALID
+
+; MAGIC: error: entry 0: not a serialized Sail AST
+; VERSION: error: entry 0: unsupported serialization version 2, expected 1
+; ENTRY: error: entry 1: unknown entry kind 7
+; TYPE: error: entry 1: undefined type index 5
+; FILE: error: entry 2: undefined file index 3
+; CONSTANT: error: entry 1: expected a constant constructor as an integer
+; SMALL: error: entry 1: integer 5 written as a string
+; EMPTY: error: entry 2: expected nil for an empty list
+; ARM: error: entry 1: expected a match arm with a body
+; CHAIN: error: entry 1: expected a match at the end of a chain of matches
+; ARITY: error: entry 1: expected 1 fields in definition 0, found 2
+; TAG: error: entry 1: unknown definition tag 18
+; HEX: error: entry 1: malformed hexadecimal literal 0x1
+; DEEP: error: entry 1: nesting deeper than 1000
+; TRUNCATED: error: entry 1: unexpected end of input
+; INTEGER: error: entry 1: malformed integer 12a
+; ZERO: error: entry 1: malformed integer 0099999999999999999999
+; PRECEDENCE: error: entry 1: invalid precedence 5
+; NEGATIVE: error: entry 3: negative position
+; LINK: error: entry 1: expected a match arm without a body
+; ARMS: error: entry 1: expected arms in a chain of matches
+; UNFLATTENED: error: entry 1: expected a chain for a match whose last arm is a match
+; FINAL: error: entry 1: expected a chain for a match whose last arm is a match
+; DEEPCHAIN: error: entry 1: nesting deeper than 1000
+; DEEPTYPE: error: entry 1001: nesting deeper than 1000
+; DEEPVALUE: error: entry 1: nesting deeper than 1000
+; REFERENCE: error: entry 21: nesting deeper than 1000
+; EXPOVER: error: entry 1: nesting deeper than 1000
+; CHAINOVER: error: entry 1: nesting deeper than 1000
+; BIN: error: entry 1: malformed binary literal 102
+; RANGE: error: entry 1: integer 4611686018427387904 out of range
+; EMPTYLIT: {} (DEF_let (P_wild) (E_tuple [(E_lit (L_hex "")) (E_lit (L_bin ""))]))
+; LINKS: {} (DEF_let (P_wild) (E_match (E_lit (L_num 0)) [(Pat_exp (P_wild) (E_match (E_lit (L_num 1)) [(Pat_exp (P_wild) (E_match (E_lit (L_num 2)) [(Pat_exp (P_wild) (E_match (E_lit (L_num 3)) [(Pat_exp (P_wild) (E_lit L_unit))]))]))]))]))
+; DEFS: {} (DEF_mapdef m _ [(MCL_bidir {} (MPat_pat (MP_lit L_unit)) (MPat_pat (MP_id y)))])
+; DEFS-NEXT: {} (DEF_scattered (SD_function f _))
+; DEFS-NEXT: {} (DEF_scattered (SD_funcl (FCL_funcl {} f (Pat_exp (P_wild) (E_lit L_unit)))))
+; DEFS-NEXT: {} (DEF_outcome o (scheme [] unit) [] [({} (DEF_default dec))])
+; DEFS-NEXT: {} (DEF_instantiation o [(IS_typ 'a (type unit)) (IS_id x y)])
+; DEFS-NEXT: {} (DEF_internal_mutrec [(FD_function rec (scheme [] unit) [(FCL_funcl {} f (Pat_exp (P_wild) (E_lit L_unit)))])])
+; VALID: sail-ast 1 "test"
+; VALID-NEXT: {} (DEF_let (P_wild) (E_match (E_lit L_unit) [(Pat_exp (P_wild) (E_match (E_lit L_unit) [(Pat_exp (P_wild) (E_lit (L_bin "1_0")))]))]))

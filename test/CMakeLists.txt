@@ -18,6 +18,7 @@ set(ISAKIT_TEST_DEPENDS
   isakit-lean
   isakit-opt
   isakit-run
+  isakit-sail-ast
   isakit-smt
   isakit-spec
   isakit-resources

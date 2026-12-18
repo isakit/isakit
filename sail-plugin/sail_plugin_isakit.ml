@@ -3,19 +3,25 @@
    The target runs without a configuration file and supports runtime
    configuration and abstract types, so that configuration values stay
    symbolic. It applies the rewrites below and writes the result with
-   [Encode]. With --isakit-check it compares the decoded output with the
-   original AST using [Check]. *)
+   [Encode]. With --isakit-dump it also writes the AST in the dump format of
+   isakit-sail-ast, and with --isakit-check it compares the decoded output with
+   the original AST using [Check]. *)
 
 open Libsail
 open Interactive.State
 
 let opt_check = ref false
+let opt_dump = ref None
 
 let options =
   [
     ( Flag.create ~prefix:["isakit"] "check",
       Arg.Set opt_check,
       "decode the output and compare it with the serialized AST"
+    );
+    ( Flag.create ~prefix:["isakit"] ~arg:"file" "dump",
+      Arg.String (fun f -> opt_dump := Some f),
+      "write the serialized AST in the dump format of isakit-sail-ast"
     );
   ]
 
@@ -49,6 +55,13 @@ let isakit_target out_file { ast; default_sail_dir; _ } =
   let sail_dir = Reporting.get_sail_dir default_sail_dir in
   Encode.emit_ast ~sail_dir oc ast;
   close_out oc;
+  Option.iter
+    (fun f ->
+      let oc = open_out_bin f in
+      Dump.write oc ast;
+      close_out oc
+    )
+    !opt_dump;
   if !opt_check then Check.run ~sail_dir out ast
 
 let () =

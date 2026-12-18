@@ -1,4 +1,6 @@
 import os
+import shutil
+import subprocess
 import sys
 
 import lit.formats
@@ -6,7 +8,7 @@ from lit.llvm import llvm_config
 
 config.name = "isakit"
 config.test_format = lit.formats.ShTest()
-config.suffixes = [".mlir", ".asl", ".test"]
+config.suffixes = [".mlir", ".asl", ".sail", ".test"]
 config.excludes = ["Inputs"]
 
 config.test_source_root = os.path.dirname(__file__)
@@ -26,6 +28,7 @@ llvm_config.add_tool_substitutions(
         "isakit-lean",
         "isakit-opt",
         "isakit-run",
+        "isakit-sail-ast",
         "isakit-smt",
         "isakit-spec",
     ],
@@ -75,9 +78,6 @@ if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
 
 # Generated C models compile with a compiler that supports C23 bit-precise
 # integers.
-import shutil
-import subprocess
-
 cc = shutil.which("clang")
 if cc:
     probe = subprocess.run(
@@ -95,3 +95,30 @@ aarch64_cc = shutil.which("aarch64-linux-gnu-gcc")
 if aarch64_cc:
     config.available_features.add("aarch64-cc")
     config.substitutions.append(("%aarch64_cc", aarch64_cc))
+
+# Tests that need Sail and the isakit Sail plugin run only after setup-sail.sh
+# has built the plugin in its opam switch. The substitutions for sail-riscv
+# come first because %sail is a prefix of their names.
+sail_riscv = os.path.join(config.isakit_src_root, "external", "sail-riscv")
+if os.path.exists(os.path.join(sail_riscv, "model", "riscv.sail_project")):
+    config.available_features.add("sail-riscv")
+    config.substitutions.append(
+        (
+            "%sail_riscv_z3",
+            os.path.join(config.isakit_src_root, "external", "sail-riscv-z3-cache"),
+        )
+    )
+    config.substitutions.append(("%sail_riscv", sail_riscv))
+sail_plugin = os.path.join(
+    config.isakit_src_root, "build", "sail-plugin", "default", "sail_plugin_isakit.cmxs"
+)
+opam = shutil.which("opam")
+if opam and os.path.exists(sail_plugin):
+    switches = subprocess.run(
+        [opam, "switch", "list", "--short"], capture_output=True, text=True
+    ).stdout.split()
+    if "isakit-sail" in switches:
+        config.available_features.add("sail")
+        config.substitutions.append(
+            ("%sail", "%s exec --switch=isakit-sail -- sail -plugin %s" % (opam, sail_plugin))
+        )

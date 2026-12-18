@@ -1,0 +1,3 @@
+; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit --isakit-dump %t.expected -o %t.msgpack --all-modules riscv.sail_project
+; RUN: isakit-sail-ast %t.msgpack | cmp %t.expected -
+; REQUIRES: sail, sail-riscv
