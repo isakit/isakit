@@ -5,10 +5,9 @@ formal methods work with modern ISA specifications. It is an MLIR-based
 compiler for ISA specification languages that can convert semantics into Lean
 and SMT-LIB for use in interactive and automated proofs.
 
-ISAKit currently supports Arm's ASL language, Intel's ISA language, and the
-Sail language, and can process the official specifications for AArch64, x86-64,
-and RISC-V. There are some caveats depending on the specification, see below
-for details.
+ISAKit currently supports Arm ASL, the Intel ISA language, and Sail, and can
+process the official specifications for AArch64, x86-64, and RISC-V. There are
+some caveats depending on the specification, see below for details.
 
 ---
 
