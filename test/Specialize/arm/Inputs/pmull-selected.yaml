@@ -1,0 +1,5 @@
+# PMULL V0.1Q, V20.1D, V3.1D with the features of its encoding, which include
+# FEAT_PMULL since its decode checks it for the size of the instruction.
+include: pmull.yaml
+features:
+  selected: true

@@ -1,0 +1,22 @@
+; A root that never retires is reported, as PMULL of doublewords is without
+; FEAT_PMULL, which selected features implement from the checks of the
+; decode that apply to the selected instruction.
+;
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: isakit-spec %t.mlir --config %S/Inputs/pmull.yaml --encodings %t.json \
+; RUN:   -o %t.undefined.mlir 2>&1 | FileCheck %s --check-prefix=UNDEFINED
+; RUN: isakit-spec %t.mlir --config %S/Inputs/pmull-selected.yaml \
+; RUN:   --encodings %t.json --check 20 -o %t.selected.mlir 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SELECTED --allow-empty
+; RUN: FileCheck %s --check-prefix=RETIRED < %t.selected.mlir
+; REQUIRES: aslref, arm-asl
+
+; UNDEFINED: specialization warning: the root pmull_1q never retires, its outcomes are Cut_AArch64_TakeException
+; SELECTED-NOT: warning
+; RETIRED: func.func @pmull_1q
+; RETIRED-SAME: !isa.enum<"Outcome", ["Retired"]>

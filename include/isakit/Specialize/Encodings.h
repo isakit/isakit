@@ -47,6 +47,9 @@ struct TreeEncoding {
   std::vector<std::string> path;
   /// The expression of the features it needs, or empty.
   std::string features;
+  /// The features whose absence its decode makes undefined, each with the
+  /// pattern of the words for which that check applies.
+  std::vector<std::pair<std::string, std::string>> decodeFeatures;
   /// The title of its instruction, its label among the encodings of the
   /// instruction, and its assembly syntax, which may be empty.
   std::string title;
@@ -78,7 +81,8 @@ bool needsEncodings(const Config &config);
 /// pattern selects the encodings whose conditions it intersects and a name
 /// those it names. The features of an encoding do not affect the selection,
 /// since its decode checks them, and with `selectedFeatures` the
-/// configuration implements every feature a selected encoding names.
+/// configuration implements every feature a selected encoding names, and
+/// every feature of its decode whose check applies to a selected word.
 llvm::Error expandRoots(Config &config, const EncodingTree &tree);
 
 /// Expands the roots of a configuration with the tree at a path, which may

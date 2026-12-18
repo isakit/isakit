@@ -9,7 +9,8 @@ patterns a word must not match. docs/Encodings.md describes the format.
     python3 encodings.py ISA_XML_DIR OUTPUT.json [--asl ALL_INSTRUCTIONS.asl]
 
 With --asl, every function is checked against the functions the extracted
-ASL defines. The extraction fails on any construct it does not understand,
+ASL defines, and each encoding lists the features whose absence its decode
+makes undefined. The extraction fails on any construct it does not understand,
 and on siblings that overlap, leave a gap, or lie outside their parent.
 """
 
@@ -201,6 +202,165 @@ def expression_condition(text, fields, where):
     return condition
 
 
+# A condition of the decode section of a function under which the encoding
+# is undefined.
+UNDEF_CHECK = re.compile(
+    r"\bif\s+((?:(?!\bthen\b).)*?)\s+then\s+EndOfDecode\(Decode_UNDEF\)", re.S
+)
+# A field of the instruction that the binary unpacking of a function binds.
+UNPACK = re.compile(
+    r"let\s+(\w+)\s*=\s*instruction\[\s*(\d+)\s*(?::\s*([\d\s()+-]+))?\]\s*;"
+)
+FEATURE = re.compile(r"IsFeatureImplemented\((FEAT_\w+)\)")
+FIELD_TEST = re.compile(r"^\(?\s*(\w+)\s*(==|!=)\s*'([01x]+)'\s*\)?$")
+
+
+def arithmetic(text):
+    """Evaluates the sums and differences of constants of a bit range."""
+    if not re.fullmatch(r"[\d\s()+-]+", text):
+        raise ExtractError(f"unknown bit position {text!r}")
+    return eval(text, {"__builtins__": {}})
+
+
+def negated_features(text, where):
+    """Returns the features of a condition of undefined behavior, each tested
+    under a negation, either directly or around a parenthesized expression,
+    so that its absence can make the condition true. A feature tested
+    without a negation is an error."""
+    negated = []
+    for match in re.finditer(r"!\s*\(", text):
+        depth = 0
+        for end in range(match.end() - 1, len(text)):
+            depth += text[end] == "("
+            depth -= text[end] == ")"
+            if depth == 0:
+                break
+        negated.append((match.start(), end))
+    features = []
+    for match in FEATURE.finditer(text):
+        direct = re.search(r"!\s*$", text[: match.start()])
+        if not direct and not any(a < match.start() < b for a, b in negated):
+            raise ExtractError(f"{where}: {match.group(0)} without a negation")
+        features.append(match.group(1))
+    return features
+
+
+def top_level(text, separator):
+    """Splits an expression at the separators outside parentheses."""
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(text):
+        depth += c == "("
+        depth -= c == ")"
+        if depth == 0 and text.startswith(separator, i):
+            parts.append(text[start:i])
+            start = i + len(separator)
+    return [p.strip() for p in parts + [text[start:]]]
+
+
+def fields_pattern(fields, names, value):
+    """Returns the pattern of the words whose concatenation of fields matches
+    a value, or nothing when the fields or the value are not understood."""
+    value = value.replace(" ", "")
+    if any(n not in fields for n in names):
+        return None
+    if sum(fields[n][1] for n in names) != len(value):
+        return None
+    pattern = list("x" * 32)
+    for name in names:
+        hibit, width = fields[name]
+        pattern[31 - hibit : 31 - hibit + width] = value[:width]
+        value = value[width:]
+    return "".join(pattern)
+
+
+def conjoin_patterns(a, b):
+    """Returns the conjunction of two patterns, or nothing if they disagree."""
+    if a is None or b is None:
+        return None
+    return merge(a, b)
+
+
+def decode_checks(asl):
+    """Returns, by function of the extracted ASL, the fields that its binary
+    unpacking binds as (high bit, width) and each condition under which its
+    decode section makes the encoding undefined, with the pattern of the
+    words that reach the condition through the arms of case statements."""
+    checks = {}
+    for match in re.finditer(r"^func\s+(instr_\w+)\b(.*?)^end;", asl, re.S | re.M):
+        body = match.group(2)
+        fields = {}
+        for name, high, low in UNPACK.findall(body):
+            low = arithmetic(low) if low else int(high)
+            fields[name] = (int(high), int(high) - low + 1)
+        start = body.find("// beginning of decode section")
+        end = body.find("// end of decode section")
+        conditions = []
+        if 0 <= start < end:
+            section = body[start:end]
+            # The pattern of the words that reach each line, from the arms of
+            # the case statements around it.
+            reach = []
+            stack = []
+            for line in section.split("\n"):
+                text = line.strip()
+                indent = len(line) - len(line.lstrip())
+                if text:
+                    while stack and stack[-1][0] == "arm" and stack[-1][1] >= indent:
+                        stack.pop()
+                    if text.startswith("end;") and stack and stack[-1][:2] == (
+                        "case",
+                        indent,
+                    ):
+                        stack.pop()
+                    elif m := re.match(r"case\s+(.+?)\s+of$", text):
+                        names = [n.strip() for n in m.group(1).split("::")]
+                        stack.append(("case", indent, names))
+                    elif m := re.match(r"when\s+'([01x ]+)'\s*=>", text):
+                        names = stack[-1][2] if stack and stack[-1][0] == "case" else []
+                        arm = fields_pattern(fields, names, m.group(1))
+                        stack.append(("arm", indent, arm or "x" * 32))
+                    elif text.startswith("when ") or text.startswith("otherwise"):
+                        stack.append(("arm", indent, "x" * 32))
+                pattern = "x" * 32
+                for entry in stack:
+                    if entry[0] == "arm":
+                        pattern = conjoin_patterns(pattern, entry[2]) or pattern
+                reach.append(pattern)
+            for check in UNDEF_CHECK.finditer(section):
+                line = section.count("\n", 0, check.start())
+                conditions.append((check.group(1), reach[line]))
+        checks[match.group(1)] = (fields, conditions)
+    return checks
+
+
+def undefined_without(checks, condition, where):
+    """Returns the features whose absence makes the decode undefined for some
+    word of a condition, each with the pattern of the words for which its
+    check applies: those that reach the check and pass the tests of fields
+    against values among its conjuncts."""
+    fields, conditions = checks
+    found = []
+    for text, reach in conditions:
+        pattern = reach
+        for conjunct in top_level(" ".join(text.split()), "&&"):
+            test = FIELD_TEST.match(conjunct)
+            if test and test.group(2) == "==" and test.group(1) in fields:
+                own = fields_pattern(fields, [test.group(1)], test.group(3))
+                pattern = conjoin_patterns(pattern, own) if own else pattern
+        if pattern is None:
+            continue
+        merged = condition.conjoin(Condition(pattern))
+        if merged is None or any(
+            contains(e, merged.pattern) for e in merged.exclude
+        ):
+            continue
+        for feature in negated_features(text, where):
+            entry = {"feature": feature, "pattern": pattern}
+            if entry not in found:
+                found.append(entry)
+    return sorted(found, key=lambda e: (e["feature"], e["pattern"]))
+
+
 class Extractor:
     def __init__(self, xml_dir, functions):
         self.xml_dir = xml_dir
@@ -336,6 +496,12 @@ class Extractor:
         }
         if variants and variants[0].get("feature"):
             result["features"] = variants[0].get("feature")
+        if self.functions is not None:
+            features = undefined_without(
+                self.functions[function], condition, f"{function} {name}"
+            )
+            if features:
+                result["decode_features"] = features
         # The title of the instruction page, the label of the encoding on the
         # page, its mnemonic, and its assembly syntax, for readers of the tree.
         title = [td for td in row.findall("./td") if td.get("class") == "iformname"]
@@ -430,7 +596,7 @@ def to_json(node):
         if isinstance(value, Condition):
             out[key] = value.to_json()
         elif isinstance(value, list):
-            out[key] = [to_json(v) for v in value]
+            out[key] = [to_json(v) if isinstance(v, dict) else v for v in value]
         else:
             out[key] = value
     return out
@@ -446,7 +612,7 @@ def main():
     functions = None
     if args.asl:
         with open(args.asl) as f:
-            functions = set(re.findall(r"\bfunc\s+(instr_\w+)", f.read()))
+            functions = decode_checks(f.read())
     match = re.search(r"(\d{4}-\d{2})$", os.path.normpath(args.xml_dir))
     try:
         extractor = Extractor(args.xml_dir, functions)

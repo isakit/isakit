@@ -1,0 +1,16 @@
+# A64 at EL0 with floating point and Advanced SIMD but not FEAT_PMULL, with
+# exception entry left abstract.
+features:
+  default: false
+  FEAT_AA64EL0: true
+  FEAT_AA64EL1: true
+  FEAT_FP: true
+  FEAT_AdvSIMD: true
+pinned:
+  PSTATE.nRW: '0'
+  PSTATE.EL: '00'
+  PSTATE.SP: '0'
+  _FPCR: '0000000000000000000000000000000000000000000000000000000000000000'
+  _CPACR_EL1: '0000000000000000000000000000000000000000001100000000000000000000'
+cuts:
+  - AArch64_TakeException

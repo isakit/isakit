@@ -145,10 +145,27 @@ llvm::Error Reader::node(const json::Object &object, EncodingTree &tree,
     const json::Value *instructionClass = e->get("class");
     if (instructionClass && !instructionClass->getAsString())
       return error("the class of an encoding is a string");
+    std::vector<std::pair<std::string, std::string>> decodeFeatures;
+    if (const json::Value *list = e->get("decode_features")) {
+      const json::Array *entries = list->getAsArray();
+      if (!entries)
+        return error("the decode features of an encoding are an array");
+      for (const json::Value &entry : *entries) {
+        const json::Object *o = entry.getAsObject();
+        std::optional<llvm::StringRef> feature =
+            o ? o->getString("feature") : std::nullopt;
+        std::optional<llvm::StringRef> pattern =
+            o ? o->getString("pattern") : std::nullopt;
+        if (!feature || !pattern || !isPattern(*pattern))
+          return error("a decode feature has a feature and a pattern of 32 "
+                       "bits");
+        decodeFeatures.emplace_back(feature->str(), pattern->str());
+      }
+    }
     tree.encodings.push_back(
         {encodingName->str(), encodingName->str(), function->str(),
          e->getString("class").value_or("").str(), std::move(*c), path,
-         e->getString("features").value_or("").str(),
+         e->getString("features").value_or("").str(), std::move(decodeFeatures),
          e->getString("title").value_or("").str(),
          e->getString("label").value_or("").str(),
          e->getString("assembly").value_or("").str()});
@@ -351,6 +368,10 @@ llvm::Error isakit::spec::expandRoots(Config &config,
           config.features.try_emplace(rest.take_front(end), true);
           rest = rest.drop_front(end);
         }
+      if (config.selectedFeatures)
+        for (const auto &[feature, pattern] : encoding.decodeFeatures)
+          if (conjoin(*condition, {pattern, {}}))
+            config.features.try_emplace(feature, true);
       Root r;
       r.name = encoding.rootName;
       r.function = encoding.function;

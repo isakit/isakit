@@ -1,0 +1,5 @@
+# PMULL V0.1Q, V20.1D, V3.1D on the machine of pmull-machine.yaml.
+include: pmull-machine.yaml
+encodings:
+  - encoding: '0000 1110 1110 0011 1110 0010 1000 0000'
+    name: pmull_1q

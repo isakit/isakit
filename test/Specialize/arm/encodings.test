@@ -34,6 +34,29 @@
 ; TREE-NEXT: "mnemonic": "ADD",
 ; TREE-NEXT: "assembly": "ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}"
 
+; The features that the decode of an encoding checks come with the words
+; for which each check applies, from the cases and the tests of fields
+; around it.
+; TREE: "name": "MSR_SI_pstate",
+; TREE: "decode_features": [
+; TREE-NEXT: {
+; TREE-NEXT: "feature": "FEAT_UAO",
+; TREE-NEXT: "pattern": "xxxxxxxxxxxxx000xxxxxxxx011xxxxx"
+; TREE-NEXT: }
+; TREE-NEXT: ],
+; TREE: "name": "PMULL_asimddiff_L",
+; TREE: "features": "FEAT_AdvSIMD",
+; TREE-NEXT: "decode_features": [
+; TREE-NEXT: {
+; TREE-NEXT: "feature": "FEAT_AdvSIMD",
+; TREE-NEXT: "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+; TREE-NEXT: },
+; TREE-NEXT: {
+; TREE-NEXT: "feature": "FEAT_PMULL",
+; TREE-NEXT: "pattern": "xxxxxxxx11xxxxxxxxxxxxxxxxxxxxxx"
+; TREE-NEXT: }
+; TREE-NEXT: ],
+
 ; OF: ADD_64_addsub_imm  100100010xxxxxxxxxxxxxxxxxxxxxxx  ADD (immediate), 64-bit  ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}
 ; OF-NOT: {{.}}
 
