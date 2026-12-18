@@ -1,6 +1,6 @@
 cuts:
   - Read
-roots:
+functions:
   - name: cs
     function: instr_cs
     encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

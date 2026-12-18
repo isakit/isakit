@@ -5,8 +5,11 @@
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
 ; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
 ; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/integer.yaml \
-; RUN:   -o %t.static.mlir
+; RUN:   --encodings %t.json -o %t.static.mlir
 ; RUN: isakit-lean %t.static.mlir --namespace A64 --tests 40 -o %t.lean
 ; RUN: FileCheck %s < %t.lean
 ; RUN: cat %t.lean %S/Inputs/add_imm.lean %S/Inputs/clz.lean > %t.full.lean
@@ -20,11 +23,11 @@
 ; CHECK-DAG: AArch64_TakeException : E →
 ; CHECK-DAG: Mem_64 : E → BitVec 64 → S{{[0-9]+}} → E × BitVec 64
 ; CHECK-DAG: Mem_set_64 : E → BitVec 64 → BitVec 64 → S{{[0-9]+}} → E
-; CHECK-LABEL: def madd {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
+; CHECK-LABEL: def MADD_64A_dp_3src {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
 ; CHECK: s.R
 ; CHECK: Isakit.update s.R
 ; CHECK: { outcome := Outcome.Retired, state := { s with R := x{{[0-9]+}} }, env := e }
 ; CHECK-LABEL: def step
-; CHECK: then A64.madd s e instr else
+; CHECK: then A64.MADD_64A_dp_3src s e instr else
 ; CHECK: { outcome := .Undecoded, state := s, env := e }
 ; CHECK: #guard

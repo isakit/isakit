@@ -9,6 +9,7 @@
 
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/JSON.h"
@@ -147,6 +148,7 @@ llvm::Error Reader::node(const json::Object &object, EncodingTree &tree,
     tree.encodings.push_back(
         {encodingName->str(), encodingName->str(), function->str(),
          e->getString("class").value_or("").str(), std::move(*c), path,
+         e->getString("features").value_or("").str(),
          e->getString("title").value_or("").str(),
          e->getString("label").value_or("").str(),
          e->getString("assembly").value_or("").str()});
@@ -220,27 +222,41 @@ llvm::Expected<EncodingTree> isakit::spec::readEncodings(llvm::StringRef path) {
   return parseEncodings((*buffer)->getBuffer(), path);
 }
 
-llvm::Expected<std::vector<const TreeEncoding *>>
-isakit::spec::lookupEncodings(const EncodingTree &tree,
-                              llvm::StringRef selector) {
+/// Returns the pattern a selector writes, with its spaces and underscores
+/// removed, or nothing when the selector is a name.
+static std::optional<std::string> patternOf(llvm::StringRef selector) {
   std::string pattern;
   for (char c : selector)
     if (c != ' ' && c != '_')
       pattern.push_back(c);
+  if (!isPattern(pattern))
+    return std::nullopt;
+  return pattern;
+}
+
+/// Returns whether a name names an encoding, its encoding class, or a group
+/// that holds it.
+static bool isNamed(const TreeEncoding &e, llvm::StringRef name) {
+  return e.name == name || e.rootName == name ||
+         llvm::is_contained(e.path, name);
+}
+
+llvm::Expected<std::vector<const TreeEncoding *>>
+isakit::spec::lookupEncodings(const EncodingTree &tree,
+                              llvm::StringRef selector) {
   std::vector<const TreeEncoding *> result;
-  if (isPattern(pattern)) {
+  if (std::optional<std::string> pattern = patternOf(selector)) {
     for (const TreeEncoding &e : tree.encodings)
-      if (conjoin({pattern, {}}, e.condition))
+      if (conjoin({*pattern, {}}, e.condition))
         result.push_back(&e);
     if (result.empty())
       return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                     "the pattern " + pattern +
+                                     "the pattern " + *pattern +
                                          " selects no encoding of the tree");
     return result;
   }
   for (const TreeEncoding &e : tree.encodings)
-    if (e.name == selector || e.rootName == selector ||
-        llvm::is_contained(e.path, selector))
+    if (isNamed(e, selector))
       result.push_back(&e);
   if (result.empty())
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
@@ -251,9 +267,8 @@ isakit::spec::lookupEncodings(const EncodingTree &tree,
 }
 
 bool isakit::spec::needsEncodings(const Config &config) {
-  return !config.classes.empty() || !config.excludedEncodings.empty() ||
-         llvm::any_of(config.roots,
-                      [](const Root &r) { return r.function.empty(); });
+  return !config.selections.empty() || !config.classes.empty() ||
+         !config.excluded.empty();
 }
 
 llvm::Error isakit::spec::expandRoots(Config &config,
@@ -275,80 +290,91 @@ llvm::Error isakit::spec::expandRoots(Config &config,
   auto error = [](const llvm::Twine &message) {
     return llvm::createStringError(llvm::inconvertibleErrorCode(), message);
   };
-  llvm::StringSet<> classes, names;
-  for (const TreeEncoding &encoding : tree.encodings) {
+  llvm::StringSet<> classes;
+  for (const TreeEncoding &encoding : tree.encodings)
     classes.insert(encoding.instructionClass);
-    names.insert(encoding.name);
-  }
   for (const std::string &c : config.classes)
     if (!classes.contains(c))
       return error("the tree has no class " + c);
-  for (const std::string &n : config.excludedEncodings)
-    if (!names.contains(n))
-      return error("the tree has no allocated encoding " + n);
-  std::vector<Root> roots;
-  // The conditions of the roots that select each encoding.
-  llvm::StringMap<std::vector<Condition>> selected;
-  for (Root &root : config.roots) {
-    if (!root.function.empty()) {
-      roots.push_back(std::move(root));
+  // An excluded pattern becomes an exclusion of every condition, and an
+  // excluded name leaves out the encodings it names.
+  Condition outside{std::string(32, 'x'), {}};
+  std::vector<std::string> excludedNames;
+  for (const std::string &x : config.excluded) {
+    if (std::optional<std::string> pattern = patternOf(x)) {
+      outside.exclude.push_back(*pattern);
       continue;
     }
+    if (llvm::none_of(tree.encodings,
+                      [&](const TreeEncoding &e) { return isNamed(e, x); }))
+      return error("the tree has no encoding, class, or group named " + x);
+    excludedNames.push_back(x);
+  }
+  // The conditions of the roots of each encoding.
+  llvm::StringMap<std::vector<Condition>> selected;
+  for (const Selection &selection : config.selections) {
+    std::optional<std::string> pattern = patternOf(selection.selector);
     std::vector<Root> expanded;
     for (const TreeEncoding &encoding : tree.encodings) {
+      if (!pattern && !isNamed(encoding, selection.selector))
+        continue;
       if (!config.classes.empty() &&
           !llvm::is_contained(config.classes, encoding.instructionClass))
         continue;
-      if (llvm::is_contained(config.excludedEncodings, encoding.name))
+      if (llvm::any_of(excludedNames, [&](const std::string &x) {
+            return isNamed(encoding, x);
+          }))
         continue;
-      std::optional<Condition> condition =
-          conjoin({root.encoding, {}}, encoding.condition);
+      std::optional<Condition> condition = conjoin(
+          {pattern.value_or(std::string(32, 'x')), {}}, encoding.condition);
+      if (condition)
+        condition = conjoin(*condition, outside);
       if (!condition)
         continue;
+      std::vector<Condition> &others = selected[encoding.rootName];
+      for (const Condition &other : others)
+        if (conjoin(other, *condition))
+          return error("two selections select overlapping parts of the "
+                       "encoding " +
+                       encoding.rootName);
+      others.push_back(*condition);
+      if (config.selectedFeatures)
+        for (llvm::StringRef rest = encoding.features; !rest.empty();) {
+          size_t start = rest.find("FEAT_");
+          if (start == llvm::StringRef::npos)
+            break;
+          rest = rest.drop_front(start);
+          size_t end = 0;
+          while (end < rest.size() &&
+                 (llvm::isAlnum(rest[end]) || rest[end] == '_'))
+            ++end;
+          config.features.try_emplace(rest.take_front(end), true);
+          rest = rest.drop_front(end);
+        }
       Root r;
       r.name = encoding.rootName;
       r.function = encoding.function;
       r.encoding = condition->pattern;
       r.exclude = condition->exclude;
-      // A split keeps the runs of its bits that the condition leaves free.
-      for (auto [high, low] : root.splits) {
-        for (unsigned bit = low; bit <= high;) {
-          if (r.encoding[31 - bit] != 'x') {
-            ++bit;
-            continue;
-          }
-          unsigned end = bit;
-          while (end + 1 <= high && r.encoding[31 - (end + 1)] == 'x')
-            ++end;
-          r.splits.push_back({end, bit});
-          bit = end + 1;
-        }
-      }
-      std::vector<Condition> &others = selected[encoding.rootName];
-      for (const Condition &other : others)
-        if (conjoin(other, *condition))
-          return error("two roots select overlapping parts of the encoding " +
-                       encoding.rootName);
-      others.push_back(*condition);
+      r.encodingName = encoding.rootName;
       expanded.push_back(std::move(r));
     }
     if (expanded.empty())
-      return error("the root " + root.encoding +
+      return error("the selection " + selection.selector +
                    " selects no encoding of the tree");
-    if (!root.name.empty()) {
+    if (!selection.name.empty()) {
       if (expanded.size() != 1)
-        return error("the root " + root.name + " selects " +
+        return error("the selection " + selection.selector + " selects " +
                      llvm::Twine(expanded.size()) +
                      " encodings, and a name needs one");
-      expanded.front().name = root.name;
+      expanded.front().name = selection.name;
     }
     for (Root &r : expanded)
-      roots.push_back(std::move(r));
+      config.roots.push_back(std::move(r));
   }
   llvm::StringSet<> rootNames;
-  for (const Root &r : roots)
+  for (const Root &r : config.roots)
     if (!rootNames.insert(r.name).second)
       return error("two roots are named " + r.name);
-  config.roots = std::move(roots);
   return llvm::Error::success();
 }

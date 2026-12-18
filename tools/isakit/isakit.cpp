@@ -102,8 +102,8 @@ static cl::opt<unsigned>
 
 static cl::opt<std::string> encodingsFilename(
     "encodings",
-    cl::desc("Encoding tree for the roots of the configuration without a "
-             "function and for its classes and excluded encodings"),
+    cl::desc("Encoding tree for the selections of the configuration and "
+             "--select"),
     cl::value_desc("filename"), cl::cat(category));
 
 static cl::opt<std::string>
@@ -111,6 +111,18 @@ static cl::opt<std::string>
             cl::desc("Root of the SMT-LIB relation, which may be omitted when "
                      "the configuration has one"),
             cl::init(""), cl::cat(category));
+
+static cl::list<std::string>
+    selections("select",
+               cl::desc("Select the encodings of a pattern or a name, besides "
+                        "those of the configuration"),
+               cl::value_desc("pattern or name"), cl::cat(category));
+
+static cl::opt<bool>
+    listRoots("list",
+              cl::desc("Print the roots of the configuration and --select, "
+                       "and exit"),
+              cl::cat(category));
 
 static cl::opt<std::string> encodingsOf(
     "encodings-of",
@@ -345,6 +357,40 @@ static void printShellArg(StringRef arg) {
   outs() << "'";
 }
 
+/// A line of the tables of --encodings-of and --list.
+struct Row {
+  std::string name;
+  std::string pattern;
+  std::vector<std::string> exclude;
+  std::string description;
+};
+
+/// Returns the title, label, and assembly syntax of an encoding.
+static std::string describe(const isakit::spec::TreeEncoding &e) {
+  std::string text = e.title;
+  if (!e.label.empty())
+    text += ", " + e.label;
+  if (!e.assembly.empty())
+    text += (text.empty() ? "" : "  ") + e.assembly;
+  return text;
+}
+
+/// Prints rows aligned on their names, each followed by the patterns it
+/// excludes.
+static void printRows(ArrayRef<Row> rows) {
+  size_t width = 0;
+  for (const Row &row : rows)
+    width = std::max(width, row.name.size());
+  for (const Row &row : rows) {
+    outs() << left_justify(row.name, width) << "  " << row.pattern;
+    if (!row.description.empty())
+      outs() << "  " << row.description;
+    outs() << "\n";
+    for (const std::string &x : row.exclude)
+      outs().indent(width + 2) << "except " << x << "\n";
+  }
+}
+
 /// Prints the encodings that --encodings-of selects, one per line with its
 /// pattern, the title and label of its instruction, and its assembly syntax,
 /// followed by the patterns its condition excludes.
@@ -364,22 +410,57 @@ static int printEncodings() {
       isakit::spec::lookupEncodings(*tree, encodingsOf);
   if (!found)
     return error(toString(found.takeError()));
-  size_t width = 0;
+  std::vector<Row> rows;
   for (const isakit::spec::TreeEncoding *e : *found)
-    width = std::max(width, e->rootName.size());
-  for (const isakit::spec::TreeEncoding *e : *found) {
-    std::string title = e->title;
-    if (!e->label.empty())
-      title += ", " + e->label;
-    outs() << left_justify(e->rootName, width) << "  " << e->condition.pattern;
-    if (!title.empty())
-      outs() << "  " << title;
-    if (!e->assembly.empty())
-      outs() << "  " << e->assembly;
-    outs() << "\n";
-    for (const std::string &x : e->condition.exclude)
-      outs().indent(width + 2) << "except " << x << "\n";
+    rows.push_back({e->rootName, e->condition.pattern, e->condition.exclude,
+                    describe(*e)});
+  printRows(rows);
+  return 0;
+}
+
+/// Prints the roots of the configuration and --select, the expanded roots
+/// with their conditions and the instructions of their encodings, and the
+/// roots by function with their functions.
+static int printList() {
+  if (!inputFilename.empty() || !specFilename.empty())
+    return error("--list takes no input or --spec");
+  if (configFilename.empty() && selections.empty())
+    return error("--list requires --config or --select");
+  isakit::spec::Config config;
+  if (!configFilename.empty()) {
+    Expected<isakit::spec::Config> read =
+        isakit::spec::readConfig(configFilename);
+    if (!read)
+      return error(toString(read.takeError()));
+    config = std::move(*read);
   }
+  for (const std::string &selector : selections)
+    config.selections.push_back({selector, ""});
+  std::optional<isakit::spec::EncodingTree> tree;
+  if (isakit::spec::needsEncodings(config)) {
+    if (encodingsFilename.empty())
+      return error(target.empty()
+                       ? "--list requires --encodings"
+                       : "the target " + target + " has no encoding tree");
+    Expected<isakit::spec::EncodingTree> read =
+        isakit::spec::readEncodings(encodingsFilename);
+    if (!read)
+      return error(toString(read.takeError()));
+    tree = std::move(*read);
+    if (Error e = isakit::spec::expandRoots(config, *tree))
+      return error(toString(std::move(e)));
+  }
+  std::vector<Row> rows;
+  for (const isakit::spec::Root &root : config.roots) {
+    Row row{root.name, root.encoding, root.exclude,
+            "function " + root.function};
+    if (tree && !root.encodingName.empty())
+      for (const isakit::spec::TreeEncoding &e : tree->encodings)
+        if (e.rootName == root.encodingName)
+          row.description = describe(e);
+    rows.push_back(std::move(row));
+  }
+  printRows(rows);
   return 0;
 }
 
@@ -414,7 +495,11 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
     }
     bool direct = kind == EmitKind::MLIR && !isBytecodeFile(outputFilename);
     staticIR = direct ? std::string(outputFilename) : tempPath(".static.mlir");
-    std::vector<std::string> args = {dynamicIR, "--config", configFilename};
+    std::vector<std::string> args = {dynamicIR};
+    if (!configFilename.empty())
+      args.insert(args.end(), {"--config", configFilename});
+    for (const std::string &selector : selections)
+      args.insert(args.end(), {"--select", selector});
     if (needsTree)
       args.insert(args.end(), {"--encodings", encodingsFilename});
     if (noSimplify)
@@ -587,6 +672,7 @@ static std::optional<EmitKind> validate() {
     }
     for (auto [given, name] :
          {std::pair<bool, StringRef>{!configFilename.empty(), "--config"},
+          {!selections.empty(), "--select"},
           {check != 0, "--check"},
           {run, "--run"},
           {noSimplify, "--no-simplify"}})
@@ -596,15 +682,17 @@ static std::optional<EmitKind> validate() {
       }
   }
   if (run) {
-    if (!configFilename.empty() || emit != EmitKind::Default ||
-        !leanProject.empty() || !smtRoot.empty() || outputFilename != "-") {
-      error("--run takes no --config, --emit, --lean-project, --root, or -o");
+    if (!configFilename.empty() || !selections.empty() ||
+        emit != EmitKind::Default || !leanProject.empty() || !smtRoot.empty() ||
+        outputFilename != "-") {
+      error("--run takes no --config, --select, --emit, --lean-project, "
+            "--root, or -o");
       return std::nullopt;
     }
     return EmitKind::Default;
   }
-  if (!specFilename.empty() && configFilename.empty()) {
-    error(specFlag() + " requires --config");
+  if (!specFilename.empty() && configFilename.empty() && selections.empty()) {
+    error(specFlag() + " requires --config or --select");
     return std::nullopt;
   }
   EmitKind kind = emit;
@@ -665,12 +753,16 @@ int main(int argc, char **argv) {
       return 1;
     if (encodingsFilename.empty())
       encodingsFilename = targetFiles->tree;
-    if (encodingsOf.empty())
+    if (encodingsOf.empty() && !listRoots)
       specFilename = targetFiles->spec;
   }
 
+  if (!encodingsOf.empty() && listRoots)
+    return error("pass either --encodings-of or --list, not both");
   if (!encodingsOf.empty())
     return printEncodings();
+  if (listRoots)
+    return printList();
 
   std::optional<EmitKind> kind = validate();
   if (!kind)
@@ -685,7 +777,11 @@ int main(int argc, char **argv) {
     if (!read)
       return error(toString(read.takeError()));
     config = std::move(*read);
+  } else if (!selections.empty()) {
+    config.emplace();
   }
+  for (const std::string &selector : selections)
+    config->selections.push_back({selector, ""});
   bool needsTree = config && isakit::spec::needsEncodings(*config);
   if (needsTree && encodingsFilename.empty()) {
     if (targetFiles)

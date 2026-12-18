@@ -1,6 +1,6 @@
 cuts:
   - Mem
-roots:
+functions:
   - name: arb
     function: instr_arb
     encoding: '0000 0000 0000 0000 0000 0000 0000 00xx'

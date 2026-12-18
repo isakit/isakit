@@ -1,4 +1,0 @@
-exclude: [LOAD, SET_MODE, MODE, ADD_64]
-roots:
-  - encoding: 'xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
-    splits: ['31', '30:27']

@@ -1,3 +1,0 @@
-roots:
-  - encoding: 'xx01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
-    splits: ['31:30']

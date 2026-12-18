@@ -2,8 +2,11 @@
 
 #include "isakit/Specialize/Config.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/YAMLParser.h"
 
@@ -14,7 +17,7 @@ namespace {
 
 class Reader {
 public:
-  explicit Reader(llvm::StringRef name) : name(name) {}
+  Reader(llvm::StringRef name, unsigned depth) : name(name), depth(depth) {}
 
   llvm::Error error(yaml::Node *node, const llvm::Twine &message);
   llvm::Expected<std::string> scalar(yaml::Node *node);
@@ -22,12 +25,16 @@ public:
 
 private:
   llvm::StringRef name;
+  /// The nesting depth of the includes that lead to this file.
+  unsigned depth;
   llvm::SmallString<64> storage;
 
   llvm::Error readFeatures(yaml::Node *node, Config &config);
   llvm::Error readPairs(yaml::Node *node,
                         std::vector<std::pair<std::string, std::string>> &out);
-  llvm::Error readRoot(yaml::Node *node, Config &config);
+  llvm::Error readFunction(yaml::Node *node, Config &config);
+  llvm::Error readSelection(yaml::Node *node, Config &config);
+  llvm::Error readList(yaml::Node *node, std::vector<std::string> &out);
   llvm::Error readSplits(yaml::Node *node, Root &root);
 };
 
@@ -83,6 +90,8 @@ llvm::Error Reader::readFeatures(yaml::Node *node, Config &config) {
       return error(node, "feature " + feature + " is neither true nor false");
     if (feature == "default")
       config.defaultFeature = *value;
+    else if (feature == "selected")
+      config.selectedFeatures = *value;
     else
       config.features[feature] = *value;
   }
@@ -108,10 +117,60 @@ llvm::Error Reader::readSplits(yaml::Node *node, Root &root) {
   return llvm::Error::success();
 }
 
-llvm::Error Reader::readRoot(yaml::Node *node, Config &config) {
+llvm::Error Reader::readList(yaml::Node *node, std::vector<std::string> &out) {
+  auto *list = llvm::dyn_cast_or_null<yaml::SequenceNode>(node);
+  if (!list)
+    return error(node, "expected a list");
+  for (yaml::Node &item : *list) {
+    llvm::Expected<std::string> text = scalar(&item);
+    if (!text)
+      return text.takeError();
+    out.push_back(*text);
+  }
+  return llvm::Error::success();
+}
+
+/// Reads an entry of `encodings`, a selector or a mapping with the selector
+/// under `encoding` and the name of its root under `name`.
+llvm::Error Reader::readSelection(yaml::Node *node, Config &config) {
+  Selection selection;
+  if (auto *map = llvm::dyn_cast_or_null<yaml::MappingNode>(node)) {
+    for (yaml::KeyValueNode &entry : *map) {
+      llvm::Expected<std::string> key = scalar(entry.getKey());
+      if (!key)
+        return key.takeError();
+      llvm::Expected<std::string> value = scalar(entry.getValue());
+      if (!value)
+        return value.takeError();
+      if (*key == "encoding")
+        selection.selector = *value;
+      else if (*key == "name")
+        selection.name = *value;
+      else
+        return error(entry.getKey(),
+                     "unknown key " + *key + " in an entry of encodings");
+    }
+    if (selection.selector.empty())
+      return error(node, "an entry of encodings needs an encoding");
+  } else {
+    llvm::Expected<std::string> selector = scalar(node);
+    if (!selector)
+      return selector.takeError();
+    selection.selector = *selector;
+  }
+  // A configuration that two included files share contributes its
+  // selections once.
+  if (!llvm::any_of(config.selections, [&](const Selection &s) {
+        return s.selector == selection.selector && s.name == selection.name;
+      }))
+    config.selections.push_back(std::move(selection));
+  return llvm::Error::success();
+}
+
+llvm::Error Reader::readFunction(yaml::Node *node, Config &config) {
   auto *map = llvm::dyn_cast_or_null<yaml::MappingNode>(node);
   if (!map)
-    return error(node, "expected a root as a mapping");
+    return error(node, "expected an entry of functions as a mapping");
   Root root;
   for (yaml::KeyValueNode &entry : *map) {
     llvm::Expected<std::string> key = scalar(entry.getKey());
@@ -139,11 +198,12 @@ llvm::Error Reader::readRoot(yaml::Node *node, Config &config) {
         return error(entry.getValue(),
                      "an encoding has 32 characters among 0, 1, and x");
     } else {
-      return error(entry.getKey(), "unknown key " + *key + " in a root");
+      return error(entry.getKey(),
+                   "unknown key " + *key + " in an entry of functions");
     }
   }
-  if (root.function.empty() && root.encoding.empty())
-    return error(node, "a root needs a function or an encoding");
+  if (root.function.empty())
+    return error(node, "an entry of functions needs a function");
   if (root.name.empty())
     root.name = root.function;
   for (auto [high, low] : root.splits) {
@@ -153,16 +213,69 @@ llvm::Error Reader::readRoot(yaml::Node *node, Config &config) {
       if (root.encoding[31 - bit] != 'x')
         return error(node, "a split covers a fixed encoding bit");
   }
-  config.roots.push_back(std::move(root));
+  if (!llvm::any_of(config.roots, [&](const Root &r) {
+        return r.name == root.name && r.function == root.function &&
+               r.encoding == root.encoding && r.splits == root.splits;
+      }))
+    config.roots.push_back(std::move(root));
   return llvm::Error::success();
 }
 
+static llvm::Error parseInto(llvm::StringRef text, llvm::StringRef name,
+                             Config &config, unsigned depth);
+
+/// Reads the configurations a configuration includes, relative to its
+/// directory, into `config`.
+static llvm::Error readIncluded(llvm::StringRef path, llvm::StringRef from,
+                                Config &config, unsigned depth) {
+  llvm::SmallString<256> resolved(path);
+  if (!llvm::sys::path::is_absolute(resolved)) {
+    resolved = llvm::sys::path::parent_path(from);
+    llvm::sys::path::append(resolved, path);
+  }
+  llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer =
+      llvm::MemoryBuffer::getFile(resolved);
+  if (!buffer)
+    return llvm::createStringError(buffer.getError(),
+                                   from + ": cannot read " + resolved);
+  return parseInto((*buffer)->getBuffer(), resolved, config, depth + 1);
+}
+
 llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
+  // The configurations a configuration includes come before its other
+  // entries, so that its own entries take precedence over theirs.
+  bool first = true;
+  bool included = false;
   for (yaml::KeyValueNode &entry : *top) {
     llvm::Expected<std::string> key = scalar(entry.getKey());
     if (!key)
       return key.takeError();
     yaml::Node *value = entry.getValue();
+    bool isFirst = first;
+    first = false;
+    if (*key == "include") {
+      if (included)
+        return error(entry.getKey(), "include appears more than once");
+      if (!isFirst)
+        return error(entry.getKey(), "include comes before the other keys");
+      included = true;
+      if (depth >= 16)
+        return error(entry.getKey(), "includes nest too deeply");
+      std::vector<std::string> paths;
+      if (llvm::isa<yaml::SequenceNode>(value)) {
+        if (llvm::Error e = readList(value, paths))
+          return e;
+      } else {
+        llvm::Expected<std::string> path = scalar(value);
+        if (!path)
+          return path.takeError();
+        paths.push_back(*path);
+      }
+      for (const std::string &path : paths)
+        if (llvm::Error e = readIncluded(path, name, config, depth))
+          return e;
+      continue;
+    }
     if (*key == "features") {
       if (llvm::Error e = readFeatures(value, config))
         return e;
@@ -173,34 +286,36 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
       for (auto &[k, v] : pairs)
         config.impdef[k] = v;
     } else if (*key == "pinned") {
-      if (llvm::Error e = readPairs(value, config.pinned))
+      std::vector<std::pair<std::string, std::string>> pairs;
+      if (llvm::Error e = readPairs(value, pairs))
         return e;
-    } else if (*key == "classes" || *key == "exclude") {
+      for (auto &pair : pairs) {
+        auto it = llvm::find_if(config.pinned, [&](const auto &p) {
+          return p.first == pair.first;
+        });
+        if (it != config.pinned.end())
+          it->second = pair.second;
+        else
+          config.pinned.push_back(std::move(pair));
+      }
+    } else if (*key == "classes" || *key == "exclude" || *key == "cuts") {
+      std::vector<std::string> items;
+      if (llvm::Error e = readList(value, items))
+        return e;
+      std::vector<std::string> &out = *key == "classes"   ? config.classes
+                                      : *key == "exclude" ? config.excluded
+                                                          : config.cuts;
+      for (std::string &item : items)
+        if (!llvm::is_contained(out, item))
+          out.push_back(std::move(item));
+    } else if (*key == "encodings" || *key == "functions") {
       auto *list = llvm::dyn_cast_or_null<yaml::SequenceNode>(value);
       if (!list)
         return error(value, "expected a list for " + *key);
-      for (yaml::Node &item : *list) {
-        llvm::Expected<std::string> name = scalar(&item);
-        if (!name)
-          return name.takeError();
-        (*key == "classes" ? config.classes : config.excludedEncodings)
-            .push_back(*name);
-      }
-    } else if (*key == "cuts" || *key == "roots") {
-      auto *list = llvm::dyn_cast_or_null<yaml::SequenceNode>(value);
-      if (!list)
-        return error(value, "expected a list for " + *key);
-      for (yaml::Node &item : *list) {
-        if (*key == "roots") {
-          if (llvm::Error e = readRoot(&item, config))
-            return e;
-          continue;
-        }
-        llvm::Expected<std::string> cut = scalar(&item);
-        if (!cut)
-          return cut.takeError();
-        config.cuts.push_back(*cut);
-      }
+      for (yaml::Node &item : *list)
+        if (llvm::Error e = *key == "encodings" ? readSelection(&item, config)
+                                                : readFunction(&item, config))
+          return e;
     } else {
       return error(entry.getKey(), "unknown key " + *key);
     }
@@ -208,14 +323,11 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
   return llvm::Error::success();
 }
 
-llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
-                                                 llvm::StringRef name) {
+static llvm::Error parseInto(llvm::StringRef text, llvm::StringRef name,
+                             Config &config, unsigned depth) {
   llvm::SourceMgr sourceMgr;
-  std::string diagnostics;
-  llvm::raw_string_ostream os(diagnostics);
   yaml::Stream stream(text, sourceMgr, /*ShowColors=*/false);
-  Config config;
-  Reader reader(name);
+  Reader reader(name, depth);
   for (yaml::Document &document : stream) {
     yaml::Node *root = document.getRoot();
     if (llvm::isa_and_nonnull<yaml::NullNode>(root))
@@ -224,11 +336,25 @@ llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
     if (!top)
       return reader.error(root, "expected a mapping at the top level");
     if (llvm::Error e = reader.read(top, config))
-      return std::move(e);
+      return e;
   }
   if (stream.failed())
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
                                    name + ": malformed YAML");
+  return llvm::Error::success();
+}
+
+llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
+                                                 llvm::StringRef name) {
+  Config config;
+  if (llvm::Error e = parseInto(text, name, config, 0))
+    return std::move(e);
+  llvm::StringSet<> names;
+  for (const Root &root : config.roots)
+    if (!names.insert(root.name).second)
+      return llvm::createStringError(llvm::inconvertibleErrorCode(),
+                                     name + ": two functions are named " +
+                                         root.name);
   return config;
 }
 

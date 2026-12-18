@@ -1,0 +1,8 @@
+include: machine.yaml
+features:
+  selected: true
+exclude:
+  - 'xxxx xxxx xxxx xxxx xxxx xxxx xxx0 0000'
+encodings:
+  - add
+  - misc

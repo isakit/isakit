@@ -1,0 +1,5 @@
+# The machine of the configurations that include it.
+pinned:
+  Mode.EL: '00'
+cuts:
+  - Read

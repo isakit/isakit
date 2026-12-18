@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: scan
     function: instr_scan
     encoding: '0000 0000 0000 0000 xxxx xxxx xxxx xxxx'

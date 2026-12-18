@@ -1,6 +1,14 @@
-; The configuration of the floating-point and Advanced SIMD instructions is
-; what spec/aarch64/generate.py writes from the Arm ISA XML.
+; The configuration of the floating-point and Advanced SIMD instructions
+; selects every encoding of the float, fpsimd, and advsimd classes.
 ; REQUIRES: arm-asl
-; RUN: %python -I %isakit_src/spec/aarch64/generate.py \
-; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.yaml --set fpsimd
-; RUN: diff %t.yaml %isakit_src/spec/aarch64/fpsimd.yaml
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: isakit --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/aarch64/fpsimd.yaml --list > %t.list
+; RUN: grep -vc '^ ' %t.list | FileCheck %s --check-prefix=COUNT
+; RUN: FileCheck %s < %t.list
+; RUN: not grep -E '^ADD_64_addsub_imm' %t.list
+
+; COUNT: 1212
+; CHECK: FADD_D_floatdp2  00011110011xxxxx001010xxxxxxxxxx  FADD (scalar), Double-precision

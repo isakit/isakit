@@ -10,7 +10,7 @@ cuts:
   - Mem
   - GenPARTID
   - AArch64_TakeException
-roots:
+functions:
   - name: ADD_64_addsub_imm
     function: instr_add_addsub_imm
     encoding: '1 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx'

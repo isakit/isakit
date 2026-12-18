@@ -52,10 +52,20 @@ ISAKit. The first file provides the full semantics for the Arm ISA, and the
 second file provides an encoding tree for instruction encodings.
 
 Both files are generated from Arm's XML release of the ISA specification. You
-can regenerate them like so:
+can regenerate them with the commands below. This requires downloading the Arm
+specification and building/running the `aslref` tool from Arm.
 
 ```
-TODO
+opam install dune menhir zarith msgpck logs
+./setup.sh
+cd external/herdtools7/herd/libdir/asl-pseudocode
+../../../_build/default/asllib/aslref.exe --no-exec --version-eac1 \
+    --serialize-bin arm-2026-06.msgpack \
+    features.asl all_system_registers.asl all_instructions.asl \
+    shared_pseudocode.asl type-checking-implementations.asl \
+    pmu_event_types.asl trbmpam_el1.asl
+python3 ../../../../../spec/aarch64/encodings.py ISA_A64_xml_A_profile-2026-06 \
+    arm-2026-06-encodings.json --asl all_instructions.asl
 ```
 
 # Examples
@@ -75,14 +85,17 @@ pinned:
   PSTATE.nRW: '0'
   PSTATE.EL: '00'
   PSTATE.SP: '0'
-roots:
-  - name: add_x3_x2
-    function: instr_add_addsub_imm
-    encoding: '1 0 0 100010 0 xxxxxxxxxxxx 00010 00011'
+encodings:
+  - encoding: '1 0 0 100010 0 xxxxxxxxxxxx 00010 00011'
+    name: add_x3_x2
 ```
 
+Be careful, if you mark too much as symbolic you will get a very large amount
+of semantics, which may become impractical.
+
 ```
-isakit --spec=arm-2026-06.msgpack --config=add.yaml --namespace=A64 -o A64.lean
+isakit --spec=arm-2026-06.msgpack --encodings=arm-2026-06-encodings.json \
+    --config=add.yaml --namespace=A64 -o A64.lean
 ```
 
 This generates a Lean model.
@@ -106,7 +119,8 @@ def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) : Result E :
 You can run a command to directly generate a Lean project for this:
 
 ```
-isakit --spec=arm-2026-06.msgpack --config=add.yaml --namespace=A64 --lean-project=a64
+isakit --spec=arm-2026-06.msgpack --encodings=arm-2026-06-encodings.json \
+    --config=add.yaml --namespace=A64 --lean-project=a64
 cd a64 && lake build
 ```
 

@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: arb
     function: instr_arb
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

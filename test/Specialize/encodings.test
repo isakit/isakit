@@ -1,5 +1,5 @@
-; Roots without a function expand to the encodings of an encoding tree that
-; their patterns select, and specialize like roots by function.
+; Selections of an encoding tree expand to one root for each encoding they
+; select, and the roots specialize like roots by function.
 ; REQUIRES: aslref
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: %aslref --no-exec --serialize-bin %t/basic.msgpack %S/spec-basic.asl
@@ -13,30 +13,31 @@
 ; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/wide.yaml \
 ; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json | FileCheck %s \
 ; RUN:   --check-prefix=WIDE
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/included.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json --check 50 | \
+; RUN:   FileCheck %s --check-prefix=INCLUDED
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/diamond.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json --check 50 | \
+; RUN:   FileCheck %s --check-prefix=INCLUDED
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/override.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json --check 50 | \
+; RUN:   FileCheck %s --check-prefix=OVERRIDE
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/wide.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json --select LOAD \
+; RUN:   | FileCheck %s --check-prefix=EXTRA
+; RUN: isakit-spec %t/basic.mlir --select add --select LOAD --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json --only LOAD | FileCheck %s \
+; RUN:   --check-prefix=ONLY
 ;
-; An expanded root is the root by function with the same name, pattern,
-; and the runs of free bits of its splits, lowest first.
+; An expanded root is the root by function with the same name and pattern.
 ; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/add32.yaml \
 ; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json -o %t/add32.mlir
 ; RUN: isakit-spec %t/basic.mlir --config \
 ; RUN:   %S/Inputs/encodings/add32-function.yaml -o %t/function.mlir
 ; RUN: diff %t/add32.mlir %t/function.mlir
-; RUN: isakit-spec %t/basic.mlir --config \
-; RUN:   %S/Inputs/encodings/split-encoding.yaml --encodings \
-; RUN:   %S/Inputs/encodings/basic-encodings.json -o %t/split.mlir
-; RUN: isakit-spec %t/basic.mlir --config \
-; RUN:   %S/Inputs/encodings/split-function.yaml -o %t/split-function.mlir
-; RUN: diff %t/split.mlir %t/split-function.mlir
-; RUN: isakit-spec %t/basic.mlir \
-; RUN:   --config %S/Inputs/encodings/split-middle-encoding.yaml \
-; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json -o %t/middle.mlir
-; RUN: isakit-spec %t/basic.mlir \
-; RUN:   --config %S/Inputs/encodings/split-middle-function.yaml \
-; RUN:   -o %t/middle-function.mlir
-; RUN: diff %t/middle.mlir %t/middle-function.mlir
 ; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/disjoint.yaml \
-; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json \
-; RUN:   | FileCheck %s --check-prefix=DISJOINT
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json | FileCheck %s \
+; RUN:   --check-prefix=DISJOINT
 ;
 ; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/named.yaml \
 ; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
@@ -47,6 +48,10 @@
 ; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/collide.yaml \
 ; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
 ; RUN:   %s --check-prefix=COLLIDE
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/function-collide.yaml --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=COLLIDE
 ; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/covered.yaml \
 ; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
 ; RUN:   %s --check-prefix=COVERED
@@ -60,22 +65,41 @@
 ; RUN:   --check-prefix=NAME
 ; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
 ; RUN:   2>&1 | FileCheck %s --check-prefix=NO-TREE
-; RUN: not isakit-spec %t/basic.mlir \
-; RUN:   --config %S/Inputs/encodings/function-classes.yaml 2>&1 \
-; RUN:   | FileCheck %s --check-prefix=NO-TREE
-; RUN: not isakit-spec %t/basic.mlir \
-; RUN:   --config %S/Inputs/encodings/function-collide.yaml \
-; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 \
-; RUN:   | FileCheck %s --check-prefix=COLLIDE
-; RUN: not isakit-spec %t/basic.mlir \
-; RUN:   --config %S/Inputs/encodings/empty-root.yaml 2>&1 \
-; RUN:   | FileCheck %s --check-prefix=EMPTY
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/function-classes.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=NO-TREE
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/empty-root.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=EMPTY
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/no-encoding.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=NO-ENCODING
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/late-include.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=LATE
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/include-twice.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=INCLUDE-TWICE
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/cycle.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=CYCLE
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/missing-include.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=MISSING
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/function-names.yaml 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=FUNCTION-NAMES
+; RUN: not isakit-spec %t/basic.mlir --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json --select ADD_64 --only LOAD \
+; RUN:   2>&1 | FileCheck %s --check-prefix=NO-ROOT
+; RUN: not isakit-spec %t/basic.mlir --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=NO-CONFIG
 ; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
-; RUN:   --encodings %S/Inputs/encodings/bad-format.json 2>&1 \
-; RUN:   | FileCheck %s --check-prefix=FORMAT
+; RUN:   --encodings %S/Inputs/encodings/bad-format.json 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=FORMAT
 ; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
-; RUN:   --encodings %S/Inputs/encodings/bad-class.json 2>&1 \
-; RUN:   | FileCheck %s --check-prefix=BAD-CLASS
+; RUN:   --encodings %S/Inputs/encodings/bad-class.json 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=BAD-CLASS
 
 ; A pattern selects every encoding it intersects, and the condition of an
 ; encoding keeps its exclusions.
@@ -100,17 +124,53 @@
 ; The features of an encoding do not select it, since its decode checks them.
 ; WIDE: func.func @ADD_64(
 
-; NAMED: error: the root add selects 2 encodings, and a name needs one
-; Two roots may select disjoint parts of one encoding under two names.
+; A configuration takes the machine of the configuration it includes, a name
+; selects the encodings of a class or a group, and an excluded pattern
+; becomes an exclusion of every condition it overlaps. A configuration
+; included twice contributes its selections once.
+; INCLUDED-NOT: global:Mode.EL
+; INCLUDED-LABEL: func.func @ADD_32(
+; INCLUDED-SAME: isa.output = "global:Mode.Z"
+; INCLUDED-SAME: isa.exclude = ["xxxxxxxxxxxxxxxxxxxxxxxxxxx00000"]
+; INCLUDED-LABEL: func.func @ADD_64(
+; INCLUDED-LABEL: func.func @SET_MODE(
+; INCLUDED-LABEL: func.func @LOAD(
+; INCLUDED-SAME: isa.exclude = ["0011xxxxxxxxxxxxxxxxxxxxxxx11111", "0011xxxxxxxxxxxxxxxxxxxxxxx11110", "xxxxxxxxxxxxxxxxxxxxxxxxxxx00000"]
+; INCLUDED: isa.cut @Read
+; INCLUDED-NOT: global:Mode.EL
+
+; A pin of the including configuration replaces the pin it includes.
+; OVERRIDE-NOT: global:Mode
+; OVERRIDE: func.func @ADD_32(
+; OVERRIDE-NOT: global:Mode
+
+; --select adds to the selections of the configuration, and --only keeps the
+; roots it names.
+; EXTRA: func.func @ADD_64(
+; EXTRA: func.func @LOAD(
+; ONLY-NOT: func.func @ADD
+; ONLY: func.func @LOAD(
+; ONLY-NOT: func.func @ADD
+
+; Two selections may select disjoint parts of one encoding under two names.
 ; DISJOINT: func.func @add_low(
 ; DISJOINT: func.func @add_high(
 
-; TWICE: error: two roots select overlapping parts of the encoding ADD_32
+; NAMED: error: the selection xx01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx selects 2 encodings, and a name needs one
+; TWICE: error: two selections select overlapping parts of the encoding ADD_32
 ; COLLIDE: error: two roots are named ADD_32
-; COVERED: error: the root 0011xxxxxxxxxxxxxxxxxxxxxxx1111x selects no encoding of the tree
+; COVERED: error: the selection 0011 xxxx xxxx xxxx xxxx xxxx xxx1 111x selects no encoding of the tree
 ; CLASS: error: the tree has no class sme
-; NAME: error: the tree has no allocated encoding NOPE
+; NAME: error: the tree has no encoding, class, or group named NOPE
 ; NO-TREE: error: the configuration needs an encoding tree, given with --encodings
-; EMPTY: error: {{.*}}a root needs a function or an encoding
+; EMPTY: error: {{.*}}an entry of functions needs a function
+; NO-ENCODING: error: {{.*}}an entry of encodings needs an encoding
+; LATE: error: {{.*}}include comes before the other keys
+; INCLUDE-TWICE: error: {{.*}}include appears more than once
+; CYCLE: error: {{.*}}includes nest too deeply
+; MISSING: error: {{.*}}missing-include.yaml: cannot read {{.*}}missing.yaml
+; FUNCTION-NAMES: error: {{.*}}function-names.yaml: two functions are named add
+; NO-ROOT: error: no root is named LOAD
+; NO-CONFIG: error: pass --config or --select
 ; FORMAT: error: {{.*}}bad-format.json: not an encoding tree of format 1
 ; BAD-CLASS: error: {{.*}}bad-class.json: the class of an encoding is a string

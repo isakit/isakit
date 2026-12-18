@@ -1,0 +1,5 @@
+include: machine.yaml
+pinned:
+  Mode.EL: '01'
+encodings:
+  - ADD_32

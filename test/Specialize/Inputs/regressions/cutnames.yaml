@@ -1,7 +1,7 @@
 cuts:
   - Mem
   - Halt
-roots:
+functions:
   - name: mv
     function: instr_mv
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

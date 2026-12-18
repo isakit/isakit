@@ -1,4 +1,4 @@
 classes: [system]
-roots:
+functions:
   - name: add
     function: instr_add

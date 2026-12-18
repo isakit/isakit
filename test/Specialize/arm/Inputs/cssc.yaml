@@ -1,0 +1,5 @@
+include: cssc-machine.yaml
+features:
+  selected: true
+encodings:
+  - ABS_64_dp_1src

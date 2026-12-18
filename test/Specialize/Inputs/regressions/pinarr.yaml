@@ -1,6 +1,6 @@
 pinned:
   R[0]: '00000000'
-roots:
+functions:
   - name: p
     function: instr_p
     encoding: '0000 0000 0000 0000 0000 0000 0000 00xx'

@@ -1,6 +1,6 @@
 cuts:
   - Note
-roots:
+functions:
   - name: si
     function: instr_si
     encoding: '0000 0000 0000 0000 0000 0000 0000 000x'

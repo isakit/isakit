@@ -4,11 +4,19 @@
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
 ; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
 ; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/integer.yaml \
-; RUN:   --check 20 -o %t.static.mlir
+; RUN:   --encodings %t.json --check 20 -o %t.static.mlir
 ; RUN: FileCheck %s < %t.static.mlir
 ; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/add-imm.yaml \
-; RUN:   | FileCheck %s --check-prefix=FIXED
+; RUN:   --encodings %t.json | FileCheck %s --check-prefix=FIXED
+; RUN: isakit-spec %t.mlir --config %S/Inputs/cssc.yaml --encodings %t.json \
+; RUN:   --check 20 | FileCheck %s --check-prefix=SELECTED
+; RUN: isakit-spec %t.mlir --config %S/Inputs/cssc-machine.yaml \
+; RUN:   --select ABS_64_dp_1src --encodings %t.json | FileCheck %s \
+; RUN:   --check-prefix=UNSELECTED
 ; REQUIRES: aslref, arm-asl
 
 ; Every width is static.
@@ -19,3 +27,10 @@
 ; FIXED-LABEL: func.func @add_imm_fixed(%arg0: i64 {isa.input = "global:_R[2]", isa.length = 31 : i64})
 ; FIXED-SAME: i64 {isa.length = 31 : i64, isa.output = "global:_R[3]"})
 ; FIXED: comb.add %arg0, %c5_i64 : i64
+
+; The features of the selected encodings make ABS defined, and without them
+; its decode takes an exception.
+; SELECTED: func.func @ABS_64_dp_1src(
+; SELECTED-SAME: !isa.enum<"Outcome", ["Retired"]>
+; UNSELECTED: func.func @ABS_64_dp_1src(
+; UNSELECTED-SAME: !isa.enum<"Outcome", ["Cut_AArch64_TakeException"]>

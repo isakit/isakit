@@ -1,6 +1,6 @@
 cuts:
   - Get
-roots:
+functions:
   - name: negsplit
     function: instr_negsplit
     encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

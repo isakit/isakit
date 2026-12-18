@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: count
     function: instr_count
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

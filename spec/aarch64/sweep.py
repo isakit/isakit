@@ -1,13 +1,15 @@
-"""Specializes every root of a directory of configurations with checks,
-emits and elaborates the Lean model of each root that specializes, and
-writes a table of the results.
+"""Specializes every root of a configuration on its own with checks, emits
+and elaborates the Lean model of each root that specializes, and writes a
+table of the results.
 
-    python3 sweep.py MODULE.mlir CONFIG_DIR OUTPUT_DIR [options]
+    python3 sweep.py MODULE.mlir CONFIG.yaml ENCODINGS.json OUTPUT_DIR [options]
 
-MODULE.mlir is the output of isakit-import for the Arm specification and
-CONFIG_DIR holds one configuration per root, as generate.py --split writes
-them. OUTPUT_DIR receives the static IR, the Lean model, and the log of each
-root, and results.tsv with one line per root: the name, the result of
+MODULE.mlir is the output of isakit-import for the Arm specification,
+CONFIG.yaml a configuration such as userspace.yaml, and ENCODINGS.json the
+encoding tree of the specification. The roots are those that isakit --list
+prints, and each is specialized with isakit-spec --only, so that it keeps the
+features and the other settings of the configuration. OUTPUT_DIR receives
+the static IR, the Lean model, and the log of each root, and results.tsv with one line per root: the name, the result of
 isakit-spec, its seconds, the lines of static IR, the result of Lean, its
 seconds, and the first error.
 """
@@ -52,13 +54,13 @@ def first_error(log):
 
 
 def sweep_one(name, args):
-    config = os.path.join(args.config_dir, name + ".yaml")
     static = os.path.join(args.output_dir, name + ".mlir")
     model = os.path.join(args.output_dir, name + ".lean")
     start = time.time()
     spec_status, log = run(
         [os.path.join(args.bin, "isakit-spec"), args.module, "--config",
-         config, "--check", str(args.checks), "-o", static],
+         args.config, "--encodings", args.encodings, "--only", name, "--check",
+         str(args.checks), "-o", static],
         args.memory, args.timeout)
     spec_seconds = time.time() - start
     lines = 0
@@ -86,7 +88,8 @@ def sweep_one(name, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("module")
-    parser.add_argument("config_dir")
+    parser.add_argument("config")
+    parser.add_argument("encodings")
     parser.add_argument("output_dir")
     parser.add_argument("--bin", default=os.path.join(ROOT, "build", "isakit", "bin"))
     parser.add_argument("--lean-dir", default=os.path.join(ROOT, "lean"))
@@ -100,8 +103,12 @@ def main():
     args = parser.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)
-    names = sorted(f[: -len(".yaml")] for f in os.listdir(args.config_dir)
-                   if f.endswith(".yaml"))
+    listing = subprocess.run(
+        [os.path.join(args.bin, "isakit"), "--config", args.config,
+         "--encodings", args.encodings, "--list"],
+        check=True, stdout=subprocess.PIPE, text=True).stdout
+    names = sorted(line.split()[0] for line in listing.splitlines()
+                   if line and not line.startswith(" "))
     # Each result is appended when it is done, so that an interrupted sweep
     # keeps the results so far, and the table is sorted at the end.
     table = os.path.join(args.output_dir, "results.tsv")

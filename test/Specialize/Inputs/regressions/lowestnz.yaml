@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: f
     function: instr_f
     encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

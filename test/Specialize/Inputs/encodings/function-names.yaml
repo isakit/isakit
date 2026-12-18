@@ -1,0 +1,5 @@
+functions:
+  - name: add
+    function: instr_add
+  - name: add
+    function: instr_load

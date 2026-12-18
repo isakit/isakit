@@ -45,6 +45,8 @@ struct TreeEncoding {
   /// The names of the groups of the tree that hold the encoding, outermost
   /// first, followed by the name of its encoding class.
   std::vector<std::string> path;
+  /// The expression of the features it needs, or empty.
+  std::string features;
   /// The title of its instruction, its label among the encodings of the
   /// instruction, and its assembly syntax, which may be empty.
   std::string title;
@@ -67,14 +69,16 @@ llvm::Expected<EncodingTree> parseEncodings(llvm::StringRef text,
 llvm::Expected<std::vector<const TreeEncoding *>>
 lookupEncodings(const EncodingTree &tree, llvm::StringRef selector);
 
-/// Returns whether a configuration needs an encoding tree, for a root without
-/// a function or for selecting encodings by class or name.
+/// Returns whether a configuration needs an encoding tree, which it does when
+/// it selects encodings or restricts the selection.
 bool needsEncodings(const Config &config);
 
-/// Replaces each root without a function with one root for each allocated
-/// encoding of the tree whose condition its pattern intersects and whose
-/// class and name the configuration selects. The features of an encoding do
-/// not matter, since its decode checks them.
+/// Adds a root for each allocated encoding of the tree that a selection of
+/// the configuration selects and its classes and exclusions leave in. A
+/// pattern selects the encodings whose conditions it intersects and a name
+/// those it names. The features of an encoding do not affect the selection,
+/// since its decode checks them, and with `selectedFeatures` the
+/// configuration implements every feature a selected encoding names.
 llvm::Error expandRoots(Config &config, const EncodingTree &tree);
 
 /// Expands the roots of a configuration with the tree at a path, which may

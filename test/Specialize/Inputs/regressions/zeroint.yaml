@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: zeroint
     function: instr_zeroint
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

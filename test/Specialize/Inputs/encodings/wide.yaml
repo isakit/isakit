@@ -1,2 +1,2 @@
-roots:
-  - encoding: '1x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+encodings:
+  - '1x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'

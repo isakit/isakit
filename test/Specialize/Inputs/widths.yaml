@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: ones
     function: instr_ones
     encoding: '0000 0000 0000 0000 0000 0000 0000 0xxx'

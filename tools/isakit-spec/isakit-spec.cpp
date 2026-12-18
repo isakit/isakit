@@ -34,14 +34,25 @@ using namespace llvm;
 static cl::opt<std::string>
     inputFilename(cl::Positional, cl::desc("<input file>"), cl::init("-"));
 
-static cl::opt<std::string> configFilename("config", cl::Required,
+static cl::opt<std::string> configFilename("config",
                                            cl::desc("Configuration file"),
                                            cl::value_desc("filename"));
 
+static cl::list<std::string>
+    selections("select",
+               cl::desc("Select the encodings of a pattern or a name, besides "
+                        "those of the configuration"),
+               cl::value_desc("pattern or name"));
+
+static cl::list<std::string>
+    only("only",
+         cl::desc("Specialize only the root of this name, among the roots of "
+                  "the configuration and --select"),
+         cl::value_desc("name"));
+
 static cl::opt<std::string> encodingsFilename(
     "encodings",
-    cl::desc("Encoding tree for the roots of the configuration without a "
-             "function"),
+    cl::desc("Encoding tree for the selections of the configuration"),
     cl::value_desc("filename"), cl::init(""));
 
 static cl::opt<std::string> outputFilename("o", cl::desc("Output filename"),
@@ -64,16 +75,36 @@ int main(int argc, char **argv) {
   InitLLVM init(argc, argv);
   cl::ParseCommandLineOptions(argc, argv, "isakit specializer\n");
 
+  if (configFilename.empty() && selections.empty()) {
+    WithColor::error(errs(), "isakit-spec") << "pass --config or --select\n";
+    return 1;
+  }
   Expected<isakit::spec::Config> config =
-      isakit::spec::readConfig(configFilename);
+      configFilename.empty() ? isakit::spec::Config()
+                             : isakit::spec::readConfig(configFilename);
   if (!config) {
     WithColor::error(errs(), "isakit-spec")
         << toString(config.takeError()) << "\n";
     return 1;
   }
+  for (const std::string &selector : selections)
+    config->selections.push_back({selector, ""});
   if (Error e = isakit::spec::expandRoots(*config, encodingsFilename)) {
     WithColor::error(errs(), "isakit-spec") << toString(std::move(e)) << "\n";
     return 1;
+  }
+  if (!only.empty()) {
+    for (const std::string &name : only)
+      if (llvm::none_of(config->roots, [&](const isakit::spec::Root &r) {
+            return r.name == name;
+          })) {
+        WithColor::error(errs(), "isakit-spec")
+            << "no root is named " << name << "\n";
+        return 1;
+      }
+    llvm::erase_if(config->roots, [&](const isakit::spec::Root &r) {
+      return !llvm::is_contained(only, r.name);
+    });
   }
 
   mlir::MLIRContext context;

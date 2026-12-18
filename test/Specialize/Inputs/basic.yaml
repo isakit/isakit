@@ -1,6 +1,6 @@
 pinned:
   Mode.EL: '00'
-roots:
+functions:
   - name: add_fixed
     function: instr_add
     encoding: '1 0 00 0000 0000 0000 0000 01 0000 0101 10'

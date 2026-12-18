@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: ab
     function: instr_ab
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

@@ -2,8 +2,8 @@
 //
 // A configuration fixes the features, implementation choices, and part of the
 // processor state of a specialization, names the functions left abstract,
-// and lists the roots to specialize. docs/PartialEvaluation.md describes the
-// format.
+// and selects the encodings or names the functions to specialize.
+// docs/Encodings.md and docs/PartialEvaluation.md describe the format.
 //
 //===----------------------------------------------------------------------===//
 
@@ -31,10 +31,26 @@ struct Root {
   /// The bit ranges of the encoding to split on, as pairs of the high and the
   /// low bit.
   std::vector<std::pair<unsigned, unsigned>> splits;
+  /// The root name of the encoding of an encoding tree that the root comes
+  /// from, or empty for a root that names its function.
+  std::string encodingName;
+};
+
+/// A selection of encodings of an encoding tree.
+struct Selection {
+  /// A pattern of 32 bits, or the name of an encoding, an encoding class, or
+  /// a group of the tree.
+  std::string selector;
+  /// The name of the root of the one encoding the selection selects, or
+  /// empty for the name of the encoding.
+  std::string name;
 };
 
 struct Config {
   bool defaultFeature = false;
+  /// Whether the features that the selected encodings need are implemented,
+  /// unless `features` says otherwise.
+  bool selectedFeatures = false;
   llvm::StringMap<bool> features;
   /// The values of implementation choices by their string or function name,
   /// as written in the configuration.
@@ -43,12 +59,16 @@ struct Config {
   /// written in the configuration.
   std::vector<std::pair<std::string, std::string>> pinned;
   std::vector<std::string> cuts;
+  /// The roots to specialize: the functions the configuration names, and
+  /// the encodings its selections select once they are expanded.
   std::vector<Root> roots;
-  /// The instruction classes of the encodings a root without a function
-  /// selects from an encoding tree, or every class when empty.
+  std::vector<Selection> selections;
+  /// The instruction classes the selections are restricted to, or every
+  /// class when empty.
   std::vector<std::string> classes;
-  /// The names of encodings that roots without a function do not select.
-  std::vector<std::string> excludedEncodings;
+  /// The selectors of the encodings, or the patterns of the words, that the
+  /// selections leave out.
+  std::vector<std::string> excluded;
 };
 
 llvm::Expected<Config> readConfig(llvm::StringRef path);

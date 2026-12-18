@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: ai
     function: instr_ai
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

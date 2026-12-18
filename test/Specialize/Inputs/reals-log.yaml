@@ -1,4 +1,4 @@
-roots:
+functions:
   - name: log
     function: instr_log
     encoding: '0000 0000 0000 0000 0000 xxxx xxxx xxxx'

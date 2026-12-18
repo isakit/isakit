@@ -10,5 +10,5 @@ cuts:
   - Mem
   - GenPARTID
   - AArch64_TakeException
-roots:
-  - encoding: '1 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx'
+encodings:
+  - '1 0 0 100010 x xxxxxxxxxxxx xxxxx xxxxx'

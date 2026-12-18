@@ -1,0 +1,11 @@
+# A64 at EL0 without FEAT_CSSC, with exception entry left abstract.
+features:
+  default: false
+  FEAT_AA64EL0: true
+  FEAT_AA64EL1: true
+pinned:
+  PSTATE.nRW: '0'
+  PSTATE.EL: '00'
+  PSTATE.SP: '0'
+cuts:
+  - AArch64_TakeException

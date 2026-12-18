@@ -32,8 +32,20 @@
 ; RUN: FileCheck %s < repro.sh
 ; RUN: sh repro.sh
 ; RUN: diff expected.mlir repro.mlir
+;
+; --select without --config makes up a configuration, and -### passes it on.
+; RUN: isakit-spec spec.mlir --select LOAD \
+; RUN:   --encodings %S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   -o select-expected.mlir
+; RUN: isakit --spec=spec.msgpack --select=LOAD \
+; RUN:   --encodings=spec-encodings.json -o select.mlir
+; RUN: diff select-expected.mlir select.mlir
+; RUN: isakit --spec=spec.msgpack --select=LOAD \
+; RUN:   --encodings=spec-encodings.json -o select.mlir -### > select.sh
+; RUN: FileCheck %s --check-prefix=SELECT < select.sh
 ; REQUIRES: aslref
 
 ; MISSING: error: the configuration needs an encoding tree, given with --encodings
 ; GIVEN-MISSING: error: the encoding tree none.json does not exist
 ; CHECK: isakit-spec repro.dynamic.mlir --config {{.*}}enc.yaml --encodings spec-encodings.json -o repro.mlir
+; SELECT: isakit-spec select.dynamic.mlir --select LOAD --encodings spec-encodings.json -o select.mlir

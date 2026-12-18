@@ -1,6 +1,15 @@
-; The configuration of the userspace instructions is what
-; spec/aarch64/generate.py writes from the Arm ISA XML.
+; The configuration of the userspace instructions selects every encoding of
+; the general and system classes, except the copy and set encodings of
+; FEAT_MOPS and MSR (immediate).
 ; REQUIRES: arm-asl
-; RUN: %python -I %isakit_src/spec/aarch64/generate.py \
-; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.yaml
-; RUN: diff %t.yaml %isakit_src/spec/aarch64/userspace.yaml
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: isakit --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/aarch64/userspace.yaml --list > %t.list
+; RUN: grep -vc '^ ' %t.list | FileCheck %s --check-prefix=COUNT
+; RUN: FileCheck %s < %t.list
+; RUN: not grep -E '^([A-Z0-9_]+_memcms|MSR_SI_pstate)' %t.list
+
+; COUNT: 837
+; CHECK: ADD_64_addsub_imm  100100010xxxxxxxxxxxxxxxxxxxxxxx  ADD (immediate), 64-bit

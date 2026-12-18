@@ -1,0 +1,25 @@
+# An A64 processor with EL0 and EL1, running at EL0 in AArch64. Memory, memory
+# tags, the exclusive monitors, the generation of MPAM partition identifiers,
+# and exception entry are left abstract.
+features:
+  default: false
+  FEAT_AA64EL0: true
+  FEAT_AA64EL1: true
+impdef:
+  "Maximum Physical Address Size": 48
+pinned:
+  PSTATE.nRW: '0'
+  PSTATE.EL: '00'
+  PSTATE.SP: '0'
+cuts:
+  - Mem
+  - MemAtomic
+  - MemAtomicRCW
+  - MemLoad64B
+  - MemStore64B
+  - MemStore64BWithRet
+  - AArch64_MemTag
+  - AArch64_SetExclusiveMonitors
+  - AArch64_ExclusiveMonitorsPass
+  - GenPARTID
+  - AArch64_TakeException
