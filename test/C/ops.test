@@ -25,12 +25,18 @@
 ; HEADER: struct isakit_result_Pair {
 ; HEADER-NEXT: isakit_b8 r0;
 ; HEADER: #define ISAKIT_CUT_Pair struct isakit_result_Pair isakit_cut_Pair(struct isakit_state *s, isakit_b1 a0)
+; HEADER: typedef isakit_outcome (*isakit_root_fn)(struct isakit_state *s, uint32_t instr);
+; HEADER: isakit_root_fn isakit_decode(uint32_t instr);
 ; HEADER: isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr);
 
 ; SOURCE: const char *const isakit_outcome_names[] = {
 ; SOURCE: isakit_outcome isakit_root_bits(struct isakit_state *s, uint32_t instr) {
 ; SOURCE: (signed _BitInt(
+; SOURCE: isakit_root_fn isakit_decode(uint32_t instr) {
+; SOURCE: return isakit_root_
+; SOURCE: return 0;
 ; SOURCE: isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr) {
-; SOURCE: return ISAKIT_OUTCOME_Undecoded;
+; SOURCE-NEXT: isakit_root_fn root = isakit_decode(instr);
+; SOURCE-NEXT: return root ? root(s, instr) : ISAKIT_OUTCOME_Undecoded;
 
 ; RESULT: 300 of 300 checks passed

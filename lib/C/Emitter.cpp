@@ -25,6 +25,7 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/RegionGraphTraits.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/StringSet.h"
@@ -196,6 +197,9 @@ private:
   // The function being emitted.
   DenseMap<Value, std::string> names;
   DenseMap<Block *, unsigned> blockIds;
+  /// The arrays that the function updates in place, by the values that stand
+  /// for them, with the field of the state that holds them.
+  DenseMap<Value, std::string> inPlace;
   unsigned counter = 0;
   std::string decls;
   std::string body;
@@ -226,6 +230,9 @@ private:
   void emitJump(Block *dest, OperandRange args, StringRef indent);
   bool emitReturn(func::ReturnOp op);
   bool emitFunction(func::FuncOp func, std::string &out);
+  bool updatesInPlace(func::FuncOp func, BlockArgument input,
+                      SmallPtrSetImpl<Value> &versions);
+  void findInPlace(func::FuncOp func);
   std::string inputExpression(func::FuncOp func, unsigned i);
 
   void emitHeader(llvm::raw_ostream &os);
@@ -797,6 +804,153 @@ std::optional<std::string> Emitter::expression(Operation &op) {
 // Roots
 //===----------------------------------------------------------------------===//
 
+/// Returns whether the root can read and update the array of a state input
+/// in its field, with the versions of the array that stand for the field.
+/// The versions are the input, the results of array_inject on a version, and
+/// the block arguments that versions flow into. An update in place is
+/// faithful when one version is current at each point, as the field is:
+/// every read and update applies to the current version, every block
+/// argument that is a version receives the current version from each
+/// predecessor, a block without one inherits the same current version from
+/// each predecessor, each return writes the current version back to the
+/// field, and no cut runs after an update, since a cut may read the state.
+/// An array that the root does not write back is read in its field.
+bool Emitter::updatesInPlace(func::FuncOp func, BlockArgument input,
+                             SmallPtrSetImpl<Value> &versions) {
+  StringRef name =
+      func.getArgAttrOfType<StringAttr>(input.getArgNumber(), "isa.input")
+          .getValue();
+  if (!name.starts_with("global:"))
+    return false;
+  const Place &place = iface->placeOf(name);
+  if (place.index || iface->typeAt(place) != input.getType())
+    return false;
+  // The root writes the array back as a whole and writes none of its
+  // elements on their own.
+  std::optional<unsigned> output;
+  for (unsigned i = 0; i < func.getNumResults(); ++i) {
+    StringRef out =
+        func.getResultAttrOfType<StringAttr>(i, "isa.output").getValue();
+    if (!out.starts_with("global:"))
+      continue;
+    const Place &p = iface->placeOf(out);
+    if (p.field != place.field)
+      continue;
+    if (p.index || output)
+      return false;
+    output = i;
+  }
+
+  SmallVector<Value> worklist{input};
+  versions.insert(input);
+  while (!worklist.empty()) {
+    Value v = worklist.pop_back_val();
+    for (OpOperand &use : v.getUses()) {
+      Operation *user = use.getOwner();
+      if (isa<hw::ArrayGetOp>(user) && use.getOperandNumber() == 0)
+        continue;
+      if (auto inject = dyn_cast<hw::ArrayInjectOp>(user)) {
+        if (use.getOperandNumber() != 0 || !output)
+          return false;
+        if (versions.insert(inject.getResult()).second)
+          worklist.push_back(inject.getResult());
+        continue;
+      }
+      if (isa<func::ReturnOp>(user)) {
+        if (!output || use.getOperandNumber() != *output)
+          return false;
+        continue;
+      }
+      auto branch = dyn_cast<BranchOpInterface>(user);
+      if (!branch)
+        return false;
+      bool found = false;
+      for (unsigned i = 0; i < user->getNumSuccessors(); ++i) {
+        SuccessorOperands operands = branch.getSuccessorOperands(i);
+        for (unsigned k = 0; k < operands.size(); ++k) {
+          if (operands.getOperandIndex(k) != use.getOperandNumber())
+            continue;
+          found = true;
+          BlockArgument arg = user->getSuccessor(i)->getArgument(k);
+          if (versions.insert(arg).second)
+            worklist.push_back(arg);
+        }
+      }
+      if (!found)
+        return false;
+    }
+  }
+
+  // The current version along the blocks in reverse post-order.
+  DenseMap<Block *, Value> entryVersion, exitVersion;
+  Block *entry = &func.getBody().front();
+  for (Block *block : llvm::ReversePostOrderTraversal<Block *>(entry)) {
+    Value current;
+    for (BlockArgument arg : block->getArguments())
+      if (versions.contains(arg)) {
+        if (current)
+          return false;
+        current = arg;
+      }
+    if (block == entry) {
+      current = input;
+    } else if (!current) {
+      for (Block *pred : block->getPredecessors()) {
+        auto it = exitVersion.find(pred);
+        if (it == exitVersion.end())
+          continue;
+        if (current && current != it->second)
+          return false;
+        current = it->second;
+      }
+      if (!current)
+        return false;
+    }
+    entryVersion[block] = current;
+    for (Operation &op : *block) {
+      if (isa<ISA::CutOp>(op) && current != input)
+        return false;
+      for (Value v : op.getOperands())
+        if (versions.contains(v) && v != current)
+          return false;
+      if (auto inject = dyn_cast<hw::ArrayInjectOp>(op))
+        if (versions.contains(inject.getInput()))
+          current = inject.getResult();
+    }
+    exitVersion[block] = current;
+  }
+  // Predecessors along back edges were not known when their successors were
+  // visited.
+  for (auto &[block, version] : entryVersion) {
+    if (llvm::any_of(block->getArguments(),
+                     [&](BlockArgument a) { return versions.contains(a); }))
+      continue;
+    for (Block *pred : block->getPredecessors()) {
+      auto it = exitVersion.find(pred);
+      if (it != exitVersion.end() && it->second != version)
+        return false;
+    }
+  }
+  return true;
+}
+
+void Emitter::findInPlace(func::FuncOp func) {
+  inPlace.clear();
+  for (BlockArgument input : func.getBody().front().getArguments()) {
+    if (!llvm::isa<hw::ArrayType>(input.getType()))
+      continue;
+    SmallPtrSet<Value, 8> versions;
+    if (!updatesInPlace(func, input, versions))
+      continue;
+    StringRef name =
+        func.getArgAttrOfType<StringAttr>(input.getArgNumber(), "isa.input")
+            .getValue();
+    std::string field = "s->" + iface->placeOf(name).field;
+    for (Value v : versions)
+      inPlace[v] = field;
+  }
+}
+
 void Emitter::emitJump(Block *dest, OperandRange args, StringRef indent) {
   std::string label = "L" + std::to_string(blockIds[dest]);
   // A value passed to the block may be an argument of the block itself, in
@@ -805,18 +959,25 @@ void Emitter::emitJump(Block *dest, OperandRange args, StringRef indent) {
     auto arg = llvm::dyn_cast<BlockArgument>(v);
     return arg && arg.getOwner() == dest;
   });
+  // An array updated in place is already in its field.
+  auto assigned = [&](unsigned i) {
+    return !inPlace.count(dest->getArgument(i));
+  };
   line(indent + "{");
   if (parallel) {
     for (auto [i, v] : llvm::enumerate(args))
-      line(indent + "  " + typeName(v.getType()) + " t" + std::to_string(i) +
-           " = " + operand(v) + ";");
+      if (assigned(i))
+        line(indent + "  " + typeName(v.getType()) + " t" + std::to_string(i) +
+             " = " + operand(v) + ";");
     for (auto [i, v] : llvm::enumerate(args))
-      line(indent + "  " + operand(dest->getArgument(i)) + " = t" +
-           std::to_string(i) + ";");
+      if (assigned(i))
+        line(indent + "  " + operand(dest->getArgument(i)) + " = t" +
+             std::to_string(i) + ";");
   } else {
     for (auto [i, v] : llvm::enumerate(args))
-      line(indent + "  " + operand(dest->getArgument(i)) + " = " + operand(v) +
-           ";");
+      if (assigned(i))
+        line(indent + "  " + operand(dest->getArgument(i)) + " = " +
+             operand(v) + ";");
   }
   line(indent + "  goto " + label + ";");
   line(indent + "}");
@@ -835,6 +996,8 @@ bool Emitter::emitReturn(func::ReturnOp op) {
       line("  s->payload." + identifier(name) + " = " + operand(v) + ";");
       continue;
     }
+    if (inPlace.count(v))
+      continue;
     const Place &place = iface->placeOf(name);
     std::string value = operand(v);
     // A bounded integer narrower than its field is sign extended.
@@ -922,6 +1085,13 @@ bool Emitter::emitOp(Operation &op) {
     return true;
   }
   if (auto inject = dyn_cast<hw::ArrayInjectOp>(op)) {
+    auto it = inPlace.find(inject.getResult());
+    if (it != inPlace.end()) {
+      names[inject.getResult()] = it->second;
+      line("  " + it->second + ".e[" + operand(inject.getIndex()) +
+           "] = " + operand(inject.getElement()) + ";");
+      return true;
+    }
     std::string name = define(inject.getResult());
     line("  " + name + " = " + operand(inject.getInput()) + ";");
     line("  " + name + ".e[" + operand(inject.getIndex()) +
@@ -977,9 +1147,15 @@ bool Emitter::emitFunction(func::FuncOp func, std::string &out) {
   for (auto [i, block] : llvm::enumerate(region))
     blockIds[&block] = i;
   Block &entry = region.front();
+  findInPlace(func);
   for (auto [i, arg] : llvm::enumerate(entry.getArguments())) {
     if (arg.use_empty())
       continue;
+    auto it = inPlace.find(arg);
+    if (it != inPlace.end()) {
+      names[arg] = it->second;
+      continue;
+    }
     std::string name = "a" + std::to_string(i);
     names[arg] = name;
     decls += "  " + typeName(arg.getType()) + " " + name + " = " +
@@ -989,6 +1165,11 @@ bool Emitter::emitFunction(func::FuncOp func, std::string &out) {
     if (&block == &entry)
       continue;
     for (auto [i, arg] : llvm::enumerate(block.getArguments())) {
+      auto it = inPlace.find(arg);
+      if (it != inPlace.end()) {
+        names[arg] = it->second;
+        continue;
+      }
       std::string name =
           "b" + std::to_string(blockIds[&block]) + "_" + std::to_string(i);
       names[arg] = name;
@@ -1163,7 +1344,12 @@ void Emitter::emitHeader(llvm::raw_ostream &os) {
   for (func::FuncOp func : iface->roots)
     os << "isakit_outcome " << rootName(func)
        << "(struct isakit_state *s, uint32_t instr);\n";
-  os << "\n// Decodes an instruction and runs the root of its encoding.\n";
+  os << "\ntypedef isakit_outcome (*isakit_root_fn)(struct isakit_state *s, "
+        "uint32_t instr);\n\n";
+  os << "// Returns the root of the encoding of an instruction, or a null "
+        "pointer\n// when no root decodes it.\n";
+  os << "isakit_root_fn isakit_decode(uint32_t instr);\n\n";
+  os << "// Decodes an instruction and runs the root of its encoding.\n";
   os << "isakit_outcome isakit_step(struct isakit_state *s, uint32_t "
         "instr);\n\n";
   os << "#endif // ISAKIT_MODEL_H\n";
@@ -1180,10 +1366,11 @@ static std::string matchCondition(const Encoding &e) {
   return text;
 }
 
-/// Emits a decision tree over the roots of a set. Each node tests the bit
-/// that splits the set most evenly, and a root that leaves the bit free goes
-/// to both sides. A small set, or one that no bit splits, tests the roots in
-/// turn, which is correct because their conditions are disjoint.
+/// Emits a decision tree over the roots of a set that returns the root of an
+/// instruction. Each node tests the bit that splits the set most evenly, and
+/// a root that leaves the bit free goes to both sides. A small set, or one
+/// that no bit splits, tests the roots in turn, which is correct because
+/// their conditions are disjoint.
 void Emitter::emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
                          ArrayRef<unsigned> set, uint32_t known,
                          unsigned indent, llvm::raw_ostream &os) {
@@ -1216,8 +1403,8 @@ void Emitter::emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
   if (!best) {
     for (unsigned i : set)
       os << pad << "if (" << matchCondition(roots[i].second) << ")\n"
-         << pad << "  return " << rootName(roots[i].first) << "(s, instr);\n";
-    os << pad << "return ISAKIT_OUTCOME_Undecoded;\n";
+         << pad << "  return " << rootName(roots[i].first) << ";\n";
+    os << pad << "return 0;\n";
     return;
   }
   SmallVector<unsigned> zeros, ones;
@@ -1243,10 +1430,13 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
   SmallVector<unsigned> set;
   for (unsigned i = 0; i < roots.size(); ++i)
     set.push_back(i);
-  os << "isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr) "
-        "{\n";
+  os << "isakit_root_fn isakit_decode(uint32_t instr) {\n";
   emitDecode(roots, set, 0, 2, os);
-  os << "}\n";
+  os << "}\n\n";
+  os << "isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr) "
+        "{\n"
+        "  isakit_root_fn root = isakit_decode(instr);\n"
+        "  return root ? root(s, instr) : ISAKIT_OUTCOME_Undecoded;\n}\n";
 }
 
 LogicalResult Emitter::run(Files &files) {

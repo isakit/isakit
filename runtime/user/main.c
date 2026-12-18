@@ -38,6 +38,13 @@
 
 extern int undefined_system;
 
+// A direct-mapped cache of the roots of instructions, so that an instruction
+// is decoded once.
+static struct {
+  uint32_t instr;
+  isakit_root_fn root;
+} decoded[1 << 16];
+
 struct isakit_state *guest_state;
 FILE *runtime_log;
 const char *guest_path;
@@ -207,6 +214,18 @@ static void reset(struct isakit_state *s) {
   (void)s;
 }
 
+// Counts an instruction and reports the speed periodically.
+static void count(const struct timespec *start) {
+  if ((++steps & ((UINT64_C(1) << 26) - 1)) != 0)
+    return;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  double elapsed = (double)(now.tv_sec - start->tv_sec) +
+                   (double)(now.tv_nsec - start->tv_nsec) * 1e-9;
+  fprintf(runtime_log, "isakit-user: %llu instructions, %.2f MIPS\n",
+          (unsigned long long)steps, (double)steps / elapsed * 1e-6);
+}
+
 static const char *exception_name(unsigned type) {
   switch (type) {
   case ISAKIT_Exception_Uncategorized:
@@ -255,15 +274,20 @@ int main(int argc, char **argv) {
     uint32_t instr;
     memcpy(&instr, guest_pointer(pc, 4), 4);
     branch_taken = 0;
-    isakit_outcome outcome = isakit_step(s, instr);
-    ++steps;
-    if (stats && (steps & ((UINT64_C(1) << 26) - 1)) == 0) {
-      struct timespec now;
-      clock_gettime(CLOCK_MONOTONIC, &now);
-      double elapsed = (double)(now.tv_sec - start.tv_sec) +
-                       (double)(now.tv_nsec - start.tv_nsec) * 1e-9;
-      fprintf(runtime_log, "isakit-user: %llu instructions, %.2f MIPS\n",
-              (unsigned long long)steps, (double)steps / elapsed * 1e-6);
+    unsigned slot = (instr * UINT32_C(2654435761)) >> 16;
+    if (!decoded[slot].root || decoded[slot].instr != instr) {
+      decoded[slot].instr = instr;
+      decoded[slot].root = isakit_decode(instr);
+    }
+    isakit_outcome outcome = decoded[slot].root ? decoded[slot].root(s, instr)
+                                                : ISAKIT_OUTCOME_Undecoded;
+    if (stats)
+      count(&start);
+    // Most instructions retire without branching.
+    if (outcome == ISAKIT_OUTCOME_Retired && !undefined_system) {
+      if (!branch_taken)
+        s->PC = pc + 4;
+      continue;
     }
 #ifdef ISAKIT_OUTCOME_Exception_EndOfInstructionException
     // An instruction that executes as a NOP ends early as retired.
