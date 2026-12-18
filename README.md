@@ -5,13 +5,10 @@ formal methods work with modern ISA specifications. It is an MLIR-based
 compiler for ISA specification languages that can convert semantics into Lean
 and SMT-LIB for use in interactive and automated proofs.
 
-ISAKit currently supports Arm's ASL language, and can process the official Arm
-architecture semantics, as specified in ASL.
-
-Since ISAKit is generic MLIR-based infrastructure, we expect to add new
-language frontends. The next goal is to support Intel's ISA language, used to
-specify Intel's official semantics of x86-64. In the future we may also support
-Sail in order to be able to import the official RISC-V specification.
+ISAKit currently supports Arm's ASL language, Intel's ISA language, and the
+Sail language, and can process the official specifications for AArch64, x86-64,
+and RISC-V. There are some caveats depending on the specification, see below
+for details.
 
 ---
 
@@ -19,9 +16,9 @@ Sail in order to be able to import the official RISC-V specification.
 
 ---
 
-Now that formal verification is becoming widespread thanks to AI agents, is it
-critical for our proofs to be derived from official sources via
-heavily-optimized industrial-grade tools.
+Now that formal verification is becoming widespread thanks to AI agents, we
+should be using a standardized set of semantics for our proofs that are derived
+from official vendor sources via optimized industrial-grade tools.
 
 ISAKit is currently heavily in development. Please use it and report your
 feedback.
@@ -43,6 +40,13 @@ userspace instructions from the full Arm specification takes ~20s (AMD Ryzen 9
 source code takes ~3s.
 
 # Examples
+
+Beyond some simple examples listed below, we also have example proofs of the
+correctness of the AWS-LC cryptography library at
+[isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs). This demo
+displays ISAKit on production-grade software, and shows that ISAKit can get
+you farther than comparable efforts to build hand-written Lean semantics for
+these proofs (e.g., LNSym).
 
 ## Lean Proof about Arm ADD
 
@@ -149,6 +153,14 @@ aarch64-linux-gnu-gcc -static -O2 hello.c -o hello
 ```
 
 This should print `Hello, world!`.
+
+# Specifications
+
+## AArch64
+
+## x86-64
+
+## RISC-V
 
 # Setup
 
