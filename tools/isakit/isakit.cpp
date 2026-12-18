@@ -94,8 +94,7 @@ static cl::opt<unsigned>
 static cl::opt<std::string> encodingsFilename(
     "encodings",
     cl::desc("Encoding tree for the roots of the configuration without a "
-             "function, by default the file of the specification with "
-             "-encodings.json in place of its extension"),
+             "function and for its classes and excluded encodings"),
     cl::value_desc("filename"), cl::cat(category));
 
 static cl::opt<std::string>
@@ -259,17 +258,6 @@ static void printShellArg(StringRef arg) {
   outs() << "'";
 }
 
-/// Returns the encoding tree of the specification, from --encodings or next
-/// to the specification.
-static std::string encodingsPath() {
-  if (!encodingsFilename.empty())
-    return encodingsFilename;
-  SmallString<256> path(specFilename);
-  sys::path::replace_extension(path, "");
-  path += "-encodings.json";
-  return std::string(path);
-}
-
 /// Prints the developer tool commands that reproduce the run.
 static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
   auto print = [&](StringRef tool, ArrayRef<std::string> args) {
@@ -303,7 +291,7 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
     staticIR = direct ? std::string(outputFilename) : tempPath(".static.mlir");
     std::vector<std::string> args = {dynamicIR, "--config", configFilename};
     if (needsTree)
-      args.insert(args.end(), {"--encodings", encodingsPath()});
+      args.insert(args.end(), {"--encodings", encodingsFilename});
     if (noSimplify)
       args.push_back("--no-simplify");
     if (check)
@@ -553,6 +541,9 @@ int main(int argc, char **argv) {
     config = std::move(*read);
   }
   bool needsTree = config && isakit::spec::needsEncodings(*config);
+  if (needsTree && encodingsFilename.empty())
+    return error("the configuration needs an encoding tree, given with "
+                 "--encodings");
 
   if (printCommands) {
     printToolCommands(sys::path::parent_path(executable), *kind, needsTree);
@@ -560,13 +551,10 @@ int main(int argc, char **argv) {
   }
 
   if (needsTree) {
-    std::string path = encodingsPath();
-    if (!sys::fs::exists(path))
-      return error(encodingsFilename.empty()
-                       ? "the configuration needs an encoding tree, and " +
-                             path + " does not exist, pass one with --encodings"
-                       : "the encoding tree " + path + " does not exist");
-    if (Error e = isakit::spec::expandRoots(*config, path))
+    if (!sys::fs::exists(encodingsFilename))
+      return error("the encoding tree " + encodingsFilename +
+                   " does not exist");
+    if (Error e = isakit::spec::expandRoots(*config, encodingsFilename))
       return error(toString(std::move(e)));
   }
 
