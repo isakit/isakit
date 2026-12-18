@@ -37,36 +37,11 @@ canonicalizations and simplifications.
 evaluate, including with arbitary bits marked symbolic, and ISAKit will
 generate the semantics based on partial evaluation of the ISA specification.
 
-* Fast compilation (within reason). Generating combined and optimized semantics
-for 401 userspace instructions from the full Arm specification takes ~20s (AMD
-Ryzen 9 7950X). Generating the serialized Arm specification from the original
-ASL source code takes ~3s.
-
-# Specifications
-
-## Arm
-
-Download `arm-2026-06.msgpack` and `arm-2026-06-encodings.json` from the GitHub
-releases for the serialized Arm ASL specification that can be consumed by
-ISAKit. The first file provides the full semantics for the Arm ISA, and the
-second file provides an encoding tree for instruction encodings.
-
-Both files are generated from Arm's XML release of the ISA specification. You
-can regenerate them with the commands below. This requires downloading the Arm
-specification and building/running the `aslref` tool from Arm.
-
-```
-opam install dune menhir zarith msgpck logs
-./setup.sh
-cd external/herdtools7/herd/libdir/asl-pseudocode
-../../../_build/default/asllib/aslref.exe --no-exec --version-eac1 \
-    --serialize-bin arm-2026-06.msgpack \
-    features.asl all_system_registers.asl all_instructions.asl \
-    shared_pseudocode.asl type-checking-implementations.asl \
-    pmu_event_types.asl trbmpam_el1.asl
-python3 ../../../../../spec/aarch64/encodings.py ISA_A64_xml_A_profile-2026-06 \
-    arm-2026-06-encodings.json --asl all_instructions.asl
-```
+* Fast compilation (within reason). Generating individual instruction semantics
+from the Arm specification takes ~1s. Generating combined semantics for 401
+userspace instructions from the full Arm specification takes ~20s (AMD Ryzen 9
+7950X). Generating the serialized Arm specification from the original ASL
+source code takes ~3s.
 
 # Examples
 
@@ -94,7 +69,7 @@ Be careful, if you mark too much as symbolic you will get a very large amount
 of semantics, which may become impractical.
 
 ```
-isakit --spec=arm-2026-06.msgpack --encodings=arm-2026-06-encodings.json \
+isakit --spec=aarch64-2026-06.msgpack --encodings=aarch64-2026-06-encodings.json \
     --config=add.yaml --namespace=A64 -o A64.lean
 ```
 
@@ -119,7 +94,7 @@ def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) : Result E :
 You can run a command to directly generate a Lean project for this:
 
 ```
-isakit --spec=arm-2026-06.msgpack --encodings=arm-2026-06-encodings.json \
+isakit --spec=aarch64-2026-06.msgpack --encodings=aarch64-2026-06-encodings.json \
     --config=add.yaml --namespace=A64 --lean-project=a64
 cd a64 && lake build
 ```
@@ -148,6 +123,31 @@ theorem add_x3_x2_spec {E : Type} [Env E] (s : State) (e : E) (n : BitVec 12) :
 ## Prebuilt release
 
 A prebuilt release of the ISAKit tool and Arm specification is available for download.
+
+## Arm Specification
+
+Download the sysroot (which contains `aarch64-2026-06.msgpack` and
+`aarch64-2026-06-encodings.json`) from the GitHub releases to get the
+serialized Arm ASL specification that can be consumed by ISAKit. The first file
+provides the full semantics for the Arm ISA, and the second file provides an
+encoding tree for instruction encodings.
+
+Both files are generated from Arm's XML release of the ISA specification. You
+can regenerate them with the commands below. This requires downloading the Arm
+specification and building/running the `aslref` tool from Arm.
+
+```
+opam install dune menhir zarith msgpck logs
+./setup.sh
+cd external/herdtools7/herd/libdir/asl-pseudocode
+../../../_build/default/asllib/aslref.exe --no-exec --version-eac1 \
+    --serialize-bin aarch64-2026-06.msgpack \
+    features.asl all_system_registers.asl all_instructions.asl \
+    shared_pseudocode.asl type-checking-implementations.asl \
+    pmu_event_types.asl trbmpam_el1.asl
+python3 ../../../../../spec/aarch64/encodings.py ISA_A64_xml_A_profile-2026-06 \
+    aarch64-2026-06-encodings.json --asl all_instructions.asl
+```
 
 ## Building from source
 
