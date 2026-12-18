@@ -1,7 +1,10 @@
-# Builds the release tarball, checks it in an empty directory, and uploads it
-# as the artifact release. For a tag, it also creates a draft GitHub release
-# with the tarball, whose notes are written by hand. The tarball runs on
-# systems with the glibc of the runner or newer.
+# Builds the release tarball and the sysroot tarball, checks them in an empty
+# directory, and uploads them as the artifacts isakit-linux-x86_64 and
+# isakit-sysroot. A tag must name the version of the CMake project, as in
+# v0.1.0, and also creates a draft GitHub release with both tarballs, whose
+# notes are written by hand. A manual run names its tarballs after the version
+# and the commit, as in 0.1.0-dev.0123456789ab. The tarball runs on systems
+# with the glibc of the runner or newer.
 name: Release
 
 on:
@@ -9,22 +12,46 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# The importer is tested with clang, which evaluates function arguments in
-# the order the tests expect.
+# Builds use clang, as in the development setup.
 env:
   CC: clang
   CXX: clang++
 
 jobs:
+  version:
+    runs-on: ubuntu-22.04
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the release version
+        id: release
+        run: |
+          version=$(dist/release.sh version)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::the tag $GITHUB_REF_NAME does not name the version $version of CMakeLists.txt"
+              exit 1
+            fi
+            echo "release=$version" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=$version-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+
   spec:
+    needs: version
     uses: ./.github/workflows/spec.yml
 
   toolchain:
+    needs: version
     uses: ./.github/workflows/toolchain.yml
 
   build:
-    needs: [spec, toolchain]
+    needs: [version, spec, toolchain]
     runs-on: ubuntu-22.04
+    env:
+      RELEASE: ${{ needs.version.outputs.release }}
     steps:
       - uses: actions/checkout@v4
 
@@ -58,12 +85,19 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Check the release
-        run: dist/smoke-test.sh build/release/dist/isakit-*.tar.xz
+        run: |
+          dist/smoke-test.sh "build/release/dist/isakit-$RELEASE-linux-x86_64.tar.xz" \
+            "build/release/dist/isakit-$RELEASE-sysroot.tar.xz"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release
-          path: build/release/dist/
+          name: isakit-linux-x86_64
+          path: build/release/dist/isakit-${{ env.RELEASE }}-linux-x86_64.tar.xz*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isakit-sysroot
+          path: build/release/dist/isakit-${{ env.RELEASE }}-sysroot.tar.xz*
 
   publish:
     if: startsWith(github.ref, 'refs/tags/')
@@ -74,7 +108,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: release
+          pattern: isakit-*
+          merge-multiple: true
 
       - name: Create a draft release
         env:

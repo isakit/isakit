@@ -10,8 +10,7 @@ on:
         description: Cache key of the toolchain
         value: ${{ jobs.toolchain.outputs.key }}
 
-# The importer is tested with clang, which evaluates function arguments in
-# the order the tests expect.
+# Builds use clang, as in the development setup.
 env:
   CC: clang
   CXX: clang++

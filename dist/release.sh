@@ -3,11 +3,13 @@
 # from the circt submodule and installs them into a prefix. The isakit step
 # builds isakit against that prefix and installs its distribution components
 # into a staging directory. The package step archives the staging directory
-# as a tarball with its checksum.
+# as a tarball, and its sysroot as a second tarball that the driver takes
+# with --sysroot, each with its checksum. The version step prints the version
+# of the CMake project.
 #
 # Usage: dist/release.sh STEP...
 #
-# STEP is toolchain, isakit, package, or all.
+# STEP is toolchain, isakit, package, all, or version.
 #
 # Environment:
 #   WORK_DIR        directory for builds and staging, build/release by default
@@ -22,6 +24,8 @@
 #   ASSERTIONS      ON or OFF, ON by default
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
+#   RELEASE         version in the archive names, the version of the CMake
+#                   project by default
 #   JOBS            number of parallel jobs, the number of processors by
 #                   default
 #   LINK_FLAGS      linker flags for the isakit executables, which link the
@@ -42,7 +46,9 @@ LINK_FLAGS=${LINK_FLAGS--static-libstdc++ -static-libgcc}
 
 VERSION=$(sed -n 's/^project(isakit VERSION \([0-9.]*\).*/\1/p' \
     "$SOURCE_DIR/CMakeLists.txt")
-NAME=isakit-$VERSION-$PLATFORM
+RELEASE=${RELEASE:-$VERSION}
+NAME=isakit-$RELEASE-$PLATFORM
+SYSROOT_NAME=isakit-$RELEASE-sysroot
 STAGE_DIR=$WORK_DIR/stage/$NAME
 
 common_options=(
@@ -116,12 +122,16 @@ package() {
     fi
     mkdir -p "$WORK_DIR/dist"
     tar -C "$WORK_DIR/stage" -cJf "$WORK_DIR/dist/$NAME.tar.xz" "$NAME"
-    (cd "$WORK_DIR/dist" && sha256sum "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
-    echo "$WORK_DIR/dist/$NAME.tar.xz"
+    tar -C "$STAGE_DIR/share/isakit" -cJf "$WORK_DIR/dist/$SYSROOT_NAME.tar.xz" \
+        --transform "s,^sysroot,$SYSROOT_NAME," sysroot
+    for archive in "$NAME.tar.xz" "$SYSROOT_NAME.tar.xz"; do
+        (cd "$WORK_DIR/dist" && sha256sum "$archive" > "$archive.sha256")
+        echo "$WORK_DIR/dist/$archive"
+    done
 }
 
 if [ $# -eq 0 ]; then
-    echo "usage: $0 toolchain|isakit|package|all..." >&2
+    echo "usage: $0 toolchain|isakit|package|all|version..." >&2
     exit 1
 fi
 for step in "$@"; do
@@ -130,6 +140,7 @@ for step in "$@"; do
     isakit) build_isakit ;;
     package) package ;;
     all) build_toolchain && build_isakit && package ;;
+    version) echo "$VERSION" ;;
     *)
         echo "error: unknown step $step" >&2
         exit 1
