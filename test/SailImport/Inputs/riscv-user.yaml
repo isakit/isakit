@@ -12,3 +12,4 @@ encodings:
   - JALR
   - encoding: '110000000001 xxxxx 010 xxxxx 1110011'
     name: rdtime
+  - C_ADDIW

@@ -116,6 +116,10 @@ int main(int argc, char **argv) {
   asm volatile("rdcycle %0" : "=r"(cycles));
   line("counters", cycles > 0 && read_time() > start);
   asm volatile("fence rw, rw");
+  // The hints of Zihintntl, c.ntl.all and ntl.all, which run as no-ops on a
+  // hart without it.
+  asm volatile(".2byte 0x9016");
+  asm volatile(".4byte 0x00500033");
   sys3(64, 1, (long)buffer, used);
   return 3;
 }

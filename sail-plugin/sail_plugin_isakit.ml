@@ -16,6 +16,8 @@ let opt_check = ref false
 let opt_dump = ref None
 let opt_encodings = ref None
 let opt_encodings_function = ref "isakit_instruction"
+let opt_encodings_compressed_function = ref "isakit_compressed"
+let opt_encodings_xlen = ref None
 
 let options =
   [
@@ -29,16 +31,29 @@ let options =
     );
     ( Flag.create ~prefix:["isakit"] ~arg:"file" "encodings",
       Arg.String (fun f -> opt_encodings := Some f),
-      "write the encoding tree of the clauses of encdec"
+      "write the encoding tree of the clauses of encdec and encdec_compressed"
     );
     ( Flag.create ~prefix:["isakit"] ~arg:"name" "encodings-function",
       Arg.Set_string opt_encodings_function,
-      "the function that executes every encoding of the tree"
+      "the function that executes the 32-bit encodings of the tree"
+    );
+    ( Flag.create ~prefix:["isakit"] ~arg:"name" "encodings-compressed-function",
+      Arg.Set_string opt_encodings_compressed_function,
+      "the function that executes the 16-bit encodings of the tree"
+    );
+    ( Flag.create ~prefix:["isakit"] ~arg:"n" "encodings-xlen",
+      Arg.Int (fun n -> opt_encodings_xlen := Some n),
+      "leave out of the tree the clauses whose guards this value of xlen makes false"
     );
   ]
 
 let write_encodings ast _ _ =
-  Option.iter (fun f -> Encodings.run ~function_name:!opt_encodings_function f ast) !opt_encodings
+  Option.iter
+    (fun f ->
+      Encodings.run ?xlen:!opt_encodings_xlen ~function_name:!opt_encodings_function
+        ~compressed_function:!opt_encodings_compressed_function f ast
+    )
+    !opt_encodings
 
 (* The rewrites of the C backend that remove mappings, string patterns,
    undefined values, negated patterns, and compound assignments. Outcomes are

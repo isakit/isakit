@@ -1,6 +1,8 @@
-// RUN: %sail --memo-z3-path %t.z3 --isakit -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-function execute_word %s 2> %t.err
+// RUN: %sail --memo-z3-path %t.z3 --isakit -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-function execute_word --isakit-encodings-compressed-function execute_half %s 2> %t.err
 // RUN: FileCheck %s < %t.json
 // RUN: FileCheck %s --check-prefix=WARN < %t.err
+// RUN: %sail --memo-z3-path %t.z3 --isakit -o %t.msgpack --isakit-encodings %t64.json --isakit-encodings-function execute_word --isakit-encodings-compressed-function execute_half --isakit-encodings-xlen 64 %s
+// RUN: FileCheck %s --check-prefix=XLEN < %t64.json
 // RUN: isakit --encodings %t.json --encodings-of itype | FileCheck %s --check-prefix=LOOKUP
 // REQUIRES: sail
 
@@ -30,11 +32,19 @@ union ast = {
   EJ : (bits(3), bits(1)),
   K : (bits(2), bits(1)),
   E3 : bits(3),
+  RV32ONLY : bits(5),
+  RV64ONLY : bits(5),
+  MIXED : bits(5),
+  NOT64 : bits(5),
+  CADD : bits(5),
+  CILLEGAL : bits(16),
   ILLEGAL : bits(32),
 }
 
 val enabled : unit -> bool
 function enabled() = true
+
+let xlen : int = 64
 
 mapping encdec_iop : iop <-> bits(3) = {
   ADDI <-> 0b000,
@@ -102,10 +112,27 @@ mapping encdec_reg : regidx <-> bits(5) = {
 // CHECK-NOT: "name": "EJ"
 // CHECK: "name": "K", {{.*}} "condition": {"pattern": "xx01x000000000000000000000000000", "exclude": []}
 // CHECK: "name": "E3", {{.*}} "condition": {"pattern": "11xxx000000000000000000000000000", "exclude": ["1101x000000000000000000000000000"]}
+// Without a value of xlen, the guarded clause for an XLEN of 32 keeps the
+// words of the one for 64.
+// CHECK: "name": "RV32ONLY", {{.*}} "condition": {"pattern": "1111111xxxxx00000000000001110111"
+// CHECK-NOT: "name": "RV64ONLY"
+// A compressed instruction lies in the low 16 bits of the word and runs
+// through the compressed function, and the clause that matches every half
+// word is left out.
+// CHECK: "name": "CADD", "function": "execute_half", "condition": {"pattern": "xxxxxxxxxxxxxxxx1000xxxxx0000010", "exclude": []}
 // CHECK-NOT: ILLEGAL
+
+// With an XLEN of 64, the clause for 32 never decodes, nor does one whose
+// guard negates an XLEN of 64, while one whose guard xlen does not decide
+// stays.
+// XLEN-NOT: "name": "RV32ONLY"
+// XLEN: "name": "RV64ONLY", "function": "execute_word", "condition": {"pattern": "1111111xxxxx00000000000001110111", "exclude": []}
+// XLEN: "name": "MIXED", {{.*}} "condition": {"pattern": "1111111xxxxx00000001000001110111"
+// XLEN-NOT: "name": "NOT64"
 
 // WARN: isakit: warning: the encoding NOPI is covered by other clauses
 // WARN: isakit: warning: the encoding EJ is covered by other clauses
+// WARN: isakit: warning: the encoding RV64ONLY is covered by other clauses
 
 // LOOKUP: ADDI  xxxxxxxxxxxxxxxxx000xxxxx0010011  addi  addi <rd>, <rs1>, <imm>
 // LOOKUP: ORI   xxxxxxxxxxxxxxxxx110xxxxx0010011  ori  ori <rd>, <rs1>, <imm>
@@ -126,7 +153,16 @@ mapping encdec : ast <-> bits(32) = {
   EJ(a, b) <-> a @ 0b1 @ b @ 0x000000 @ 0b000 when enabled(),
   K(a, b) <-> a @ 0b01 @ b @ 0x000000 @ 0b000,
   E3(a) <-> 0b11 @ a @ 0x000000 @ 0b000,
+  RV32ONLY(r) <-> 0b1111111 @ r @ 0b00000 @ 0b000 @ 0b00000 @ 0b1110111 when xlen == 32,
+  RV64ONLY(r) <-> 0b1111111 @ r @ 0b00000 @ 0b000 @ 0b00000 @ 0b1110111 when xlen == 64,
+  MIXED(r) <-> 0b1111111 @ r @ 0b00000 @ 0b001 @ 0b00000 @ 0b1110111 when xlen == 32 | enabled(),
+  NOT64(r) <-> 0b1111111 @ r @ 0b00000 @ 0b010 @ 0b00000 @ 0b1110111 when not_bool(xlen == 64),
   ILLEGAL(s) <-> s,
+}
+
+mapping encdec_compressed : ast <-> bits(16) = {
+  CADD(r) <-> 0b100 @ 0b0 @ r @ 0b00000 @ 0b10,
+  CILLEGAL(s) <-> s,
 }
 
 
@@ -165,3 +201,6 @@ mapping assembly : ast <-> string = {
 
 val execute_word : bits(32) -> unit
 function execute_word(_) = ()
+
+val execute_half : bits(32) -> unit
+function execute_half(_) = ()

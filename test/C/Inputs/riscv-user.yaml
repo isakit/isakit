@@ -1,9 +1,12 @@
 # The instructions of the RISC-V programs of riscv-user.test: the base integer
-# instructions, M, the atomics on words and doublewords, and the counters.
+# instructions, M, the atomics on words and doublewords, the compressed
+# instructions, the hints of Zihintntl, and the counters.
 include: ../../../spec/riscv/user.yaml
 encodings:
   - I
   - M
+  - C
+  - Zihintntl
   - 'xxxxx xx xxxxx xxxxx 01x xxxxx 0101111'
   - encoding: '110000000000 00000 010 xxxxx 1110011'
     name: rdcycle

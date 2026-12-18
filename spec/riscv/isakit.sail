@@ -16,23 +16,63 @@ such as an internal error or a reserved behavior that it treats as fatal.
 val isakit_model_error : forall ('a : Type). unit -> 'a
 
 /*!
-Decodes and executes a 32-bit instruction. A retired instruction advances
-the program counter. An instruction that traps, including one that is
-illegal, ends through `isakit_trap`, an exception of the model ends it
-through `isakit_model_error`, and any other result ends it through
-`isakit_unretired`.
+Executes an instruction, and the instruction it executes as when it is one
+that executes as another, as the step of the model does, which treats a
+second such redirection as an internal error.
 */
-val isakit_instruction : bits(32) -> unit
-function isakit_instruction(w) = {
-  nextPC = PC + 4;
-  let result : ExecutionResult = try execute(ext_decode(w)) catch {
+val isakit_execute : instruction -> ExecutionResult
+function isakit_execute(i) =
+  try {
+    match execute(i) {
+      ExecuteAs(other) => match execute(other) {
+        ExecuteAs(_) => isakit_model_error(),
+        result => result,
+      },
+      result => result,
+    }
+  } catch {
     _ => isakit_model_error(),
-  };
+  }
+
+/*!
+Ends an instruction with its result. A retired instruction advances the
+program counter. An instruction that traps, including one that is illegal,
+ends through `isakit_trap` with the instruction bits as the trap value of an
+illegal one, and any other result ends it through `isakit_unretired`.
+*/
+val isakit_finish : (ExecutionResult, xlenbits) -> unit
+function isakit_finish(result, bits) =
   match result {
     Retire_Success() => tick_pc(),
     Trap(_, c, _) => isakit_trap(exceptionType_bits(c.trap), c.excinfo),
-    Illegal_Instruction() => isakit_trap(exceptionType_bits(E_Illegal_Instr()), zero_extend(w)),
-    Virtual_Instruction() => isakit_trap(exceptionType_bits(E_Virtual_Instr()), zero_extend(w)),
+    Illegal_Instruction() => isakit_trap(exceptionType_bits(E_Illegal_Instr()), bits),
+    Virtual_Instruction() => isakit_trap(exceptionType_bits(E_Virtual_Instr()), bits),
     _ => isakit_unretired(),
   }
+
+/*! Decodes and executes a 32-bit instruction. */
+val isakit_instruction : bits(32) -> unit
+function isakit_instruction(w) = {
+  let i = ext_decode(w);
+  if is_landing_pad_expected() & not(is_lpad_instruction(i)) then
+    isakit_finish(trap(make_landing_pad_exception()), zero_extend(w))
+  else {
+    nextPC = PC + 4;
+    isakit_finish(isakit_execute(i), zero_extend(w))
+  }
+}
+
+/*!
+Decodes and executes the compressed instruction in the low 16 bits of a word,
+whose other bits the root ignores. Without Zca the instruction is illegal.
+*/
+val isakit_compressed : bits(32) -> unit
+function isakit_compressed(w) = {
+  let h = w[15 .. 0];
+  if is_landing_pad_expected() then
+    isakit_finish(trap(make_landing_pad_exception()), zero_extend(h))
+  else if currentlyEnabled(Ext_Zca) then {
+    nextPC = PC + 2;
+    isakit_finish(isakit_execute(ext_decode_compressed(h)), zero_extend(h))
+  } else isakit_finish(Illegal_Instruction(), zero_extend(h))
 }

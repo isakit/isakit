@@ -2,9 +2,10 @@
 //
 // Loads a statically linked RV64 Linux executable into the guest address
 // space, builds its initial stack as the Linux ABI specifies, and runs it on
-// the model one instruction at a time. A retired instruction has written the
-// PC, and an environment call from user mode runs the system call on the host
-// and resumes after the instruction.
+// the model one instruction at a time, 16-bit compressed instructions and
+// 32-bit ones. A retired instruction has written the PC, and an environment
+// call from user mode runs the system call on the host and resumes after the
+// instruction.
 //
 //===----------------------------------------------------------------------===//
 
@@ -38,10 +39,10 @@
 #define GUEST_PIE_BASE UINT64_C(0x10000000)
 
 // The hardware capabilities of the user configuration, one bit for each
-// letter of an extension: A, I, and M.
+// letter of an extension: A, C, I, and M.
 #define GUEST_HWCAP                                                            \
-  ((UINT64_C(1) << ('a' - 'a')) | (UINT64_C(1) << ('i' - 'a')) |               \
-   (UINT64_C(1) << ('m' - 'a')))
+  ((UINT64_C(1) << ('a' - 'a')) | (UINT64_C(1) << ('c' - 'a')) |               \
+   (UINT64_C(1) << ('i' - 'a')) | (UINT64_C(1) << ('m' - 'a')))
 
 // The frequency of the time CSR, in ticks per second.
 #define GUEST_TIMEBASE UINT64_C(10000000)
@@ -310,15 +311,19 @@ int main(int argc, char **argv) {
   clock_gettime(CLOCK_MONOTONIC, &start);
   for (;; ++steps) {
     uint64_t pc = s->PC;
-    if (pc & 3)
+    if (pc & 1)
       fatal("instruction address misaligned at PC 0x%llx",
             (unsigned long long)pc);
-    uint32_t instr;
-    memcpy(&instr, guest_pointer(pc, 4), 4);
-    if ((instr & 3) != 3)
-      fatal("compressed instruction 0x%04x at PC 0x%llx, which the model "
-            "does not support",
-            instr & 0xffff, (unsigned long long)pc);
+    // A compressed instruction is the low 16 bits of the word, and the rest
+    // of a 32-bit instruction follows in the next 16 bits.
+    uint16_t low;
+    memcpy(&low, guest_pointer(pc, 2), 2);
+    uint32_t instr = low;
+    if ((low & 3) == 3) {
+      uint16_t high;
+      memcpy(&high, guest_pointer(pc + 2, 2), 2);
+      instr |= (uint32_t)high << 16;
+    }
 #ifdef ISAKIT_STATE_mcycle
     s->mcycle = steps;
 #endif

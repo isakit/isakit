@@ -3,8 +3,9 @@
 # mode with Sv39, and no other extension, and no PMP entries. The other
 # configuration values are those of the default RV64 configuration of
 # sail-riscv. Address translation is bare, the floating-point state is
-# dirty, the cycle, time, and instret counters are readable, and the record
-# of the last event CSR written starts empty, as at the start of every step.
+# dirty, the cycle, time, and instret counters are readable, the record of
+# the last event CSR written starts empty, as at the start of every step, and
+# no landing pad is expected.
 #
 # Memory is cut at the physical accesses after translation, at the PMA check,
 # and at the address that an exception reports, along with the reservations
@@ -22,6 +23,7 @@ pinned:
   scounteren.bits: '00000000000000000000000000000111'
   hcounteren.bits: '00000000000000000000000000000000'
   written_event_index.tag: 'None'
+  elp: '0'
   config.base.E: 'false'
   config.base.envcfg.henvcfg_legal_cbie: 'CBIE_AllowFlushAndInval'
   config.base.envcfg.menvcfg_legal_cbie: 'CBIE_AllowFlushAndInval'

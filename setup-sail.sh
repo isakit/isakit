@@ -55,4 +55,5 @@ opam exec --switch="$SWITCH" -- sail -plugin "$PLUGIN" \
     --memo-z3-path "$ROOT/external/sail-riscv-z3-cache" \
     --isakit --isakit-check -o "$ROOT/external/sail-riscv.msgpack" \
     --isakit-encodings "$ROOT/external/sail-riscv-encodings.json" \
+    --isakit-encodings-xlen 64 \
     --all-modules riscv.sail_project "$ROOT/spec/riscv/isakit.sail_project"

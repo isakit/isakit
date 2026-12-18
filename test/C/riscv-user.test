@@ -3,7 +3,8 @@
 ; REQUIRES: sail, sail-riscv, c-compiler, riscv-cc
 ; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
 ; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
-; RUN:   -o %t.msgpack --isakit-encodings %t.json --all-modules \
+; RUN:   -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-xlen 64 \
+; RUN:   --all-modules \
 ; RUN:   riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
 ; RUN: rm -rf %t.dir && mkdir -p %t.dir
 ; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
@@ -13,7 +14,7 @@
 ; RUN: %riscv_cc -march=rv64i %S/Inputs/riscv/hello.S -o %t.dir/hello
 ; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/hello; echo status $?' \
 ; RUN:   | FileCheck %s --check-prefix=HELLO
-; RUN: %riscv_cc -O2 -march=rv64ima_zicsr_zifencei -ffreestanding -fno-builtin \
+; RUN: %riscv_cc -O2 -march=rv64imac_zicsr_zifencei -ffreestanding -fno-builtin \
 ; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/program.c -o %t.dir/program
 ; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/program a b; echo status $?' \
 ; RUN:   | FileCheck %s --check-prefix=PROGRAM
@@ -26,7 +27,7 @@
 ; HELLO: Hello, RISC!
 ; HELLO-NEXT: status 7
 
-; The results agree with qemu-riscv64.
+; The program, which uses compressed instructions, agrees with qemu-riscv64.
 ; PROGRAM: argc 3
 ; PROGRAM-NEXT: primes 1229
 ; PROGRAM-NEXT: collatz 524

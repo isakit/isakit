@@ -1,7 +1,10 @@
 (* Extraction of the encoding tree of a Sail model.
 
    The encodings are the clauses of the mapping encdec, read from the typed
-   AST before the rewrites remove mappings. The side of a clause that is a
+   AST before the rewrites remove mappings, and those of encdec_compressed,
+   whose 16-bit instructions lie in the low bits of a 32-bit word whose other
+   bits are free. A 32-bit encoding ends with the bits 11 and a 16-bit one
+   does not, so the two are disjoint. The side of a clause that is a
    bitvector concatenation gives the condition of the encoding. Literal
    segments fix bits, variables and slices leave them free, and a segment
    that applies a mapping whose clauses pair constants with bit literals
@@ -10,15 +13,18 @@
    clause that matches every word is the fallback for illegal instructions
    and is left out.
 
+   With a value of xlen, a clause whose guard compares xlen with constants in
+   a way that makes it false is left out as well.
+
    The encodings are ranked, and each one owns the words of its pattern that
    no encoding of higher rank matches, so that every word of a pattern
    belongs to exactly one encoding. The decoder tries the clauses in order,
    so an encoding ranks below every earlier encoding without a guard that it
    overlaps. It also ranks below a guarded earlier one whose pattern fixes at
    least as many bits, and above the other guarded earlier ones, as a hint
-   ranks above the instruction it refines. Every encoding executes the same
-   function, which decodes the word in full, so the encoding that owns a word
-   names it without changing its semantics.
+   ranks above the instruction it refines. Every encoding executes the
+   function of its mapping, which decodes the word in full, so the encoding
+   that owns a word names it without changing its semantics.
 
    An encoding is named after the mnemonic that the clause of the mapping
    assembly gives its constructor with the bound arguments. Encodings with
@@ -321,6 +327,7 @@ let rec covered pattern excludes =
 type encoding = {
   name : string;
   base : string;
+  function_name : string;
   group : string;
   ctor : string;
   pattern : string;
@@ -369,26 +376,80 @@ let identifier text =
   let s = Buffer.contents b in
   if String.ends_with ~suffix:"_" s then String.sub s 0 (String.length s - 1) else s
 
-let extract mappings =
-  let clauses =
-    match Hashtbl.find_opt mappings "encdec" with
-    | Some clauses -> clauses
-    | None -> unsupported Parse_ast.Unknown "a model without the mapping encdec"
+(* A mapping that decodes instructions of a width, whose encodings the
+   function of the decoder executes. A narrower instruction lies in the low
+   bits of a 32-bit word, whose other bits are free. *)
+type decoder = { mapping : string; width : int; decoder_function : string }
+
+(* The value of a guard when xlen has a value, where the comparisons of xlen
+   with constants decide it, or None when they do not. *)
+let rec guard_value xlen (E_aux (e, _)) =
+  let rec int_value (E_aux (e, _)) =
+    match e with
+    | E_id id when string_of_id id = "xlen" -> Some (Big_int.of_int xlen)
+    | E_sizeof (Nexp_aux (Nexp_id id, _)) when string_of_id id = "xlen" -> Some (Big_int.of_int xlen)
+    | E_lit (L_aux (L_num n, _)) -> Some n
+    | E_typ (_, e) -> int_value e
+    | _ -> None
   in
+  match e with
+  | E_lit (L_aux (L_true, _)) -> Some true
+  | E_lit (L_aux (L_false, _)) -> Some false
+  | E_typ (_, e) -> guard_value xlen e
+  | E_app (f, args) -> (
+      match (string_of_id f, args) with
+      | "and_bool", [a; b] -> (
+          match (guard_value xlen a, guard_value xlen b) with
+          | Some false, _ | _, Some false -> Some false
+          | Some true, Some true -> Some true
+          | _ -> None
+        )
+      | "or_bool", [a; b] -> (
+          match (guard_value xlen a, guard_value xlen b) with
+          | Some true, _ | _, Some true -> Some true
+          | Some false, Some false -> Some false
+          | _ -> None
+        )
+      | ("not_bool" | "not"), [a] -> Option.map not (guard_value xlen a)
+      | "eq_int", [a; b] -> (
+          match (int_value a, int_value b) with Some x, Some y -> Some (Big_int.equal x y) | _ -> None
+        )
+      | "neq_int", [a; b] -> (
+          match (int_value a, int_value b) with Some x, Some y -> Some (not (Big_int.equal x y)) | _ -> None
+        )
+      | _ -> None
+    )
+  | _ -> None
+
+let extract ?xlen mappings decoders =
   let encodings = ref [] in
+  let clauses_of d =
+    match Hashtbl.find_opt mappings d.mapping with
+    | Some clauses -> List.map (fun c -> (d, c)) clauses
+    | None -> []
+  in
   List.iter
-    (fun (MCL_aux (cl, (da, _))) ->
+    (fun (d, MCL_aux (cl, (da, _))) ->
       let l = da.loc in
       match cl with
       | MCL_bidir (a, b) ->
           let ast, ga = pattern_of_mpexp a and word, gb = pattern_of_mpexp b in
-          let guard = match (ga, gb) with Some g, _ | None, Some g -> Some (string_of_exp g) | _ -> None in
-          let fallback = match strip word with MP_aux (MP_id _, _) -> width_of word = 32 | _ -> false in
+          let guard_exp = match (ga, gb) with Some g, _ | None, Some g -> Some g | _ -> None in
+          let guard = Option.map string_of_exp guard_exp in
+          (* A clause whose guard the value of xlen makes false never decodes. *)
+          let impossible =
+            match (xlen, guard_exp) with Some n, Some g -> guard_value n g = Some false | _ -> false
+          in
+          let fallback =
+            impossible || match strip word with MP_aux (MP_id _, _) -> width_of word = d.width | _ -> false
+          in
           let word_loc = match word with MP_aux (_, (wl, _)) when Reporting.simp_loc wl <> None -> wl | _ -> l in
           if not fallback then
             List.iter
               (fun (bits, binds) ->
-                if String.length bits <> 32 then unsupported l ("an encoding that is not 32 bits wide: " ^ bits);
+                if String.length bits <> d.width then
+                  unsupported l (Printf.sprintf "an encoding that is not %d bits wide: %s" d.width bits);
+                let bits = String.make (32 - d.width) 'x' ^ bits in
                 let ctor, args = constructor_of ast binds in
                 let assembly = Option.value ~default:"" (assembly_of mappings (ctor, args)) in
                 let mnemonic =
@@ -402,6 +463,7 @@ let extract mappings =
                   {
                     name = identifier title;
                     base = identifier title;
+                    function_name = d.decoder_function;
                     group = group_of word_loc;
                     ctor;
                     pattern = bits;
@@ -415,9 +477,9 @@ let extract mappings =
                 encodings := e :: !encodings
               )
               (alternatives mappings word)
-      | _ -> unsupported l "a clause of encdec that is not bidirectional"
+      | _ -> unsupported l ("a clause of " ^ d.mapping ^ " that is not bidirectional")
     )
-    clauses;
+    (List.concat_map clauses_of decoders);
   (* The encodings in order of priority, highest first. Each one comes right
      after the last earlier encoding that keeps the words they share, and
      before every other encoding it overlaps. *)
@@ -500,11 +562,11 @@ let condition pattern exclude =
 let ordered key xs =
   List.fold_left (fun acc x -> if List.mem (key x) acc then acc else acc @ [key x]) [] xs
 
-let write oc ~function_name encodings =
+let write oc encodings =
   let p fmt = Printf.fprintf oc fmt in
   let encoding indent e =
     p "%s{\"name\": %s, \"function\": %s, \"condition\": %s, \"title\": %s" indent (json_string e.name)
-      (json_string function_name) (condition e.pattern e.exclude) (json_string e.title);
+      (json_string e.function_name) (condition e.pattern e.exclude) (json_string e.title);
     if e.assembly <> "" then p ", \"assembly\": %s" (json_string e.assembly);
     Option.iter (fun g -> p ", \"features\": %s" (json_string g)) e.guard;
     p "}"
@@ -638,12 +700,28 @@ let check_disjoint encodings =
   in
   pairs encodings
 
-let run ~function_name file (ast : Type_check.typed_ast) =
-  if not (has_function ast.defs function_name) then
-    raise (Reporting.err_general Parse_ast.Unknown ("isakit: the model has no function " ^ function_name));
+(* The encodings are those of encdec, which the function executes, and those
+   of encdec_compressed when the model has it, which the compressed function
+   executes. *)
+let run ?xlen ~function_name ~compressed_function file (ast : Type_check.typed_ast) =
   let mappings = collect_mappings ast.defs in
+  if not (Hashtbl.mem mappings "encdec") then tree_error "a model without the mapping encdec";
+  let decoders =
+    { mapping = "encdec"; width = 32; decoder_function = function_name }
+    ::
+    (if Hashtbl.mem mappings "encdec_compressed" then
+       [{ mapping = "encdec_compressed"; width = 16; decoder_function = compressed_function }]
+     else []
+    )
+  in
+  List.iter
+    (fun d ->
+      if not (has_function ast.defs d.decoder_function) then
+        raise (Reporting.err_general Parse_ast.Unknown ("isakit: the model has no function " ^ d.decoder_function))
+    )
+    decoders;
   let encodings, dead =
-    try extract mappings
+    try extract ?xlen mappings decoders
     with Unsupported (l, message) -> raise (Reporting.err_general l ("isakit: encoding tree: " ^ message))
   in
   check_disjoint encodings;
@@ -651,5 +729,5 @@ let run ~function_name file (ast : Type_check.typed_ast) =
   check_names encodings;
   List.iter (fun n -> Printf.eprintf "isakit: warning: the encoding %s is covered by other clauses\n" n) dead;
   let oc = open_out_bin file in
-  write oc ~function_name encodings;
+  write oc encodings;
   close_out oc

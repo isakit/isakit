@@ -1,7 +1,8 @@
-; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit -o %t.msgpack --isakit-encodings %t.json --all-modules riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
+; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-xlen 64 --all-modules riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
 ; RUN: isakit --encodings %t.json --encodings-of itype | FileCheck %s --check-prefix=ITYPE
 ; RUN: isakit --encodings %t.json --encodings-of LR_W_AQ | FileCheck %s --check-prefix=NAMES
 ; RUN: isakit --encodings %t.json --encodings-of MUL | FileCheck %s --check-prefix=MUL
+; RUN: isakit --encodings %t.json --encodings-of 'xxxxxxxxxxxxxxxx 001 x xxxxx xxxxx 01' | FileCheck %s --check-prefix=COMPRESSED
 ; RUN: isakit --encodings %t.json --encodings-of 'xxxxxxx xxxxx xxxxx 000 xxxxx 0000111' | FileCheck %s --check-prefix=LOADS
 ; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/addi.yaml --check 100 --emit mlir 2>%t.err | FileCheck %s
 ; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/rv64.yaml --select ADDI --check 100 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYMBOLIC
@@ -23,6 +24,11 @@
 ; have lower-case names.
 ; MUL: MUL  0000001xxxxxxxxxx000xxxxx0110011  mul
 ; MUL-NOT: MULH
+
+; A compressed instruction lies in the low 16 bits of the word, and with an
+; XLEN of 64 the encoding of C.JAL on RV32 is C.ADDIW.
+; COMPRESSED: C_ADDIW {{ *}}xxxxxxxxxxxxxxxx001xxxxxxxxxxx01  c.addiw
+; COMPRESSED-NOT: C_JAL
 
 ; The vector loads of 8-bit elements take their words from the floating-point
 ; load of the unsupported width 1, which shares their funct3.
@@ -48,7 +54,8 @@
 
 ; In user mode, loads, stores, and atomics reach memory through the physical
 ; accesses that the machine cuts, LR and SC keep their reservations through
-; cuts, ECALL ends with the exception code 8, and rdtime reads mtime.
+; cuts, ECALL ends with the exception code 8, rdtime reads mtime, and a
+; compressed instruction advances the PC by 2.
 ; USER-LABEL: func.func @LW(
 ; USER: isa.cut @mem_read(
 ; USER-LABEL: func.func @SW(
@@ -69,3 +76,7 @@
 ; USER-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
 ; USER-LABEL: func.func @rdtime(
 ; USER-SAME: isa.input = "global:mtime"
+; USER-LABEL: func.func @C_ADDIW(
+; USER-SAME: -> (!isa.enum<"Outcome", ["Cut_isakit_trap", "Retired"]>
+; USER: %[[TWO:.*]] = hw.constant 2 : i64
+; USER: comb.add %{{.*}}, %[[TWO]] : i64

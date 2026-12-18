@@ -1,5 +1,5 @@
 isakit {
-  requires prelude, core, sys, postlude
+  requires prelude, core, sys, exceptions, Zicfilp_regs, Zicfilp_insts, postlude
 
   files isakit.sail
 }

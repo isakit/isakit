@@ -1,6 +1,9 @@
 # An RV64 hart with the abstract types of the default configuration of
-# sail-riscv for RV64. Configuration keys that are not pinned stay inputs.
+# sail-riscv for RV64, where no landing pad is expected. Configuration keys
+# that are not pinned stay inputs. The ends of instructions that do not
+# retire are cuts.
 pinned:
+  elp: '0'
   config.base.xlen: '64'
   config.base.E: 'false'
   config.base.hpmcounter_width_bits: '64'
@@ -15,3 +18,7 @@ pinned:
   config.extensions.V.vlen_exp: '8'
   config.extensions.V.elen_exp: '6'
   config.extensions.Sdtrig.num_triggers: '8'
+cuts:
+  - isakit_trap
+  - isakit_unretired
+  - isakit_model_error
