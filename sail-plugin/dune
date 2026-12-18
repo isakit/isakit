@@ -1,0 +1,6 @@
+(executable
+ (name sail_plugin_isakit)
+ (modes
+  (native plugin))
+ (embed_in_plugin_libraries ocplib-endian msgpck)
+ (libraries libsail msgpck))
