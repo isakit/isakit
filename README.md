@@ -155,42 +155,53 @@ This should print `Hello, world!`.
 
 # Specifications
 
+This section describes the ISA specifications we support, and caveats about
+them. Each specification is processed by a vendor-supplied frontend tool
+(sometimes with modifications) that emits a serialized AST in the messagepack
+format that is then imported by ISAKit. The specification is also accomponied
+by an encoding tree file that specifies how instruction encodings are mapped to
+constructs in the specification language.
+
+ISAKit uses a sysroot to manage specifications. You can download a prebuilt
+ISAKit sysroot from the releases, which includes serialized specifications and
+encoding trees for AArch64, x86-64 and RISC-V.
+
 ## AArch64
+
+The AArch64 specification can be downloaded from [Arm's exploration
+tools](https://support.arm.com/architectures/a-profile-architecture#Downloads).
+We use 2026-06 release because that is the version supported by `aslref` (the
+[Arm reference ASL interpreter](https://github.com/herd/herdtools7)). The
+specification is processed by `aslref` to produce the messagepack format.
 
 ## x86-64
 
+The Intel x86-64 specification can be downloaded from
+[Intel/SDM](https://github.com/Intel/SDM) and is processed using the Intel
+`iii` tool. The Intel specification is the most incomplete of the three. It
+only models user-level components, and it is still missing pieces within those,
+such as the semantics of internal floating point operations used to implement
+SSE instructions. The released version of the specification does not type-check
+with the reference Intel `iii` tool. We provide all the necessary supplements
+to the SDM in order to make their released specification work. Hopefully Intel
+will release more in the future, allowing us to delete that code.
+
 ## RISC-V
+
+The RISC-V specification can be downloaded from
+[riscv/sail-riscv](https://github.com/riscv/sail-riscv) and is processed using
+Sail with a plugin that we provide.
 
 # Setup
 
 ## Prebuilt release
 
-A prebuilt release of the ISAKit tool and Arm specification is available for download.
-
-## Arm Specification
-
-Download the sysroot (which contains `aarch64-2026-06.msgpack` and
-`aarch64-2026-06-encodings.json`) from the GitHub releases to get the
-serialized Arm ASL specification that can be consumed by ISAKit. The first file
-provides the full semantics for the Arm ISA, and the second file provides an
-encoding tree for instruction encodings.
-
-Both files are generated from Arm's XML release of the ISA specification. You
-can regenerate them with the commands below. This requires downloading the Arm
-specification and building/running the `aslref` tool from Arm.
-
-```
-opam install dune menhir zarith msgpck logs
-./setup.sh
-cd external/herdtools7/herd/libdir/asl-pseudocode
-../../../_build/default/asllib/aslref.exe --no-exec --version-eac1 \
-    --serialize-bin aarch64-2026-06.msgpack \
-    features.asl all_system_registers.asl all_instructions.asl \
-    shared_pseudocode.asl type-checking-implementations.asl \
-    pmu_event_types.asl trbmpam_el1.asl
-python3 ../../../../../spec/aarch64/encodings.py ISA_A64_xml_A_profile-2026-06 \
-    aarch64-2026-06-encodings.json --asl all_instructions.asl
-```
+A prebuilt release of the ISAKit tool is available for download from the GitHub
+releases. The releases page also provides a prebuilt sysroot containing
+serialized forms of the ISA specifications that ISAKit supports, so you will
+also want to download that. If you rename the downloaded sysroot `sysroot/` in
+the downloaded toolchain directory, the `isakit` binary will automatically find
+it (otherwise you can specify the path with `--sysroot`).
 
 ## Building from source
 
@@ -256,10 +267,11 @@ cmake --build build/isakit
 
 Sail is a language for writing ISA specs and a compiler toolchain for that
 language. ISAKit is compiler infrastructure for ISA spec languages that already
-exist, namely Arm's ASL, Intel's ISA language, and Sail. Since ISAKit supports ASL and ISA natively,
-it can directly consume the AArch64 and x86-64 specifications distributed by
-ISA vendors. Sail does not support ISA, and requires a translation step with manual patches to
-Arm's ASL spec in order to convert it to Sail.
+exist, namely Arm's ASL, Intel's ISA language, and Sail. Since ISAKit supports
+ASL and ISA natively, it can directly consume the AArch64 and x86-64
+specifications distributed by ISA vendors. Sail does not support ISA at all,
+and for ASL requires a translation step with manual patches to the Arm spec in
+order to convert it to Sail.
 
 Sail is designed to produce whole-model outputs, where the entire specification
 is converted to Lean/Rocq/Isabelle as monadic definitions. ISAKit strongly
@@ -279,12 +291,6 @@ Currently ISAKit is built to only handle usermode. We plan to expand support to 
 ## Is there a concurrency or memory model?
 
 Not at the moment. ISAKit models one core running sequentially.
-
-# Resources
-
-Arm exploration tools: https://support.arm.com/architectures/a-profile-architecture#Downloads
-
-Intel SDM: https://github.com/Intel/SDM
 
 # AI Assistance
 
