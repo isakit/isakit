@@ -1,8 +1,9 @@
-//===- isakit-import.cpp - Import serialized ASL ASTs into MLIR -----------===//
+//===- isakit-import.cpp - Import serialized ASTs into MLIR ---------------===//
 //
-// Reads a typed ASL AST serialized by `aslref --serialize-bin`, or a typed Sail
-// AST serialized by the isakit Sail plugin, imports it into the dynamic IR,
-// verifies the result, and prints it.
+// Reads a typed ASL AST serialized by `aslref --serialize-bin`, a typed Sail
+// AST serialized by the isakit Sail plugin, or a typed ISA AST serialized by
+// iii-serialize, imports it into the dynamic IR, verifies the result, and
+// prints it. The format is told apart by the header.
 //
 //===----------------------------------------------------------------------===//
 
@@ -11,6 +12,8 @@
 #include "isakit/Dialect/AP/AP.h"
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Dialect/Var/Var.h"
+#include "isakit/Intel/Import.h"
+#include "isakit/Intel/Reader.h"
 #include "isakit/Sail/Import.h"
 #include "isakit/Sail/Reader.h"
 
@@ -22,6 +25,7 @@
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
+#include "llvm/BinaryFormat/MsgPackReader.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/InitLLVM.h"
@@ -50,17 +54,45 @@ static cl::list<std::string>
                   "declaration"),
          cl::value_desc("name"));
 
-/// Returns whether a file holds a serialized Sail AST, whose header starts
+/// Returns whether a buffer holds a serialized Sail AST, whose header starts
 /// with the string sail-ast.
-static bool isSail(StringRef path) {
-  ErrorOr<std::unique_ptr<MemoryBuffer>> buffer =
-      MemoryBuffer::getFileOrSTDIN(path, false, false);
-  return buffer && (*buffer)->getBuffer().take_front(16).contains("sail-ast");
+static bool isSail(const MemoryBuffer &buffer) {
+  return buffer.getBuffer().take_front(16).contains("sail-ast");
+}
+
+/// Returns whether a buffer starts with the header of a serialized ISA AST.
+static bool isISA(const MemoryBuffer &buffer) {
+  msgpack::Reader reader(buffer.getMemBufferRef());
+  msgpack::Object object;
+  Expected<bool> header = reader.read(object);
+  if (!header || !*header || object.Kind != msgpack::Type::Array) {
+    consumeError(header.takeError());
+    return false;
+  }
+  Expected<bool> magic = reader.read(object);
+  if (!magic || !*magic) {
+    consumeError(magic.takeError());
+    return false;
+  }
+  return object.Kind == msgpack::Type::String &&
+         object.Raw == isakit::intel::serializationMagic;
+}
+
+static int fail(Error error) {
+  WithColor::error(errs(), "isakit-import")
+      << toString(std::move(error)) << "\n";
+  return 1;
 }
 
 int main(int argc, char **argv) {
   InitLLVM init(argc, argv);
   cl::ParseCommandLineOptions(argc, argv, "isakit importer\n");
+
+  ErrorOr<std::unique_ptr<MemoryBuffer>> buffer =
+      MemoryBuffer::getFileOrSTDIN(inputFilename, false, false);
+  if (std::error_code ec = buffer.getError())
+    return fail(createStringError(ec, "cannot read " + inputFilename + ": " +
+                                          ec.message()));
 
   mlir::MLIRContext context;
   SourceMgr sourceMgr;
@@ -71,14 +103,11 @@ int main(int argc, char **argv) {
                       isakit::isa::ISADialect, isakit::var::VarDialect>();
   mlir::OwningOpRef<mlir::ModuleOp> module;
   unsigned failures = 0;
-  if (inputFilename != "-" && isSail(inputFilename)) {
+  if (isSail(**buffer)) {
     Expected<std::unique_ptr<isakit::sail::Program>> program =
-        isakit::sail::readProgramFile(inputFilename);
-    if (!program) {
-      WithColor::error(errs(), "isakit-import")
-          << toString(program.takeError()) << "\n";
-      return 1;
-    }
+        isakit::sail::readProgram(std::move(*buffer));
+    if (!program)
+      return fail(program.takeError());
     isakit::sail::ImportOptions options;
     options.roots.assign(roots.begin(), roots.end());
     options.cuts.assign(cuts.begin(), cuts.end());
@@ -86,14 +115,20 @@ int main(int argc, char **argv) {
         isakit::sail::importProgram(**program, context, options);
     module = std::move(result.module);
     failures = result.failures;
+  } else if (isISA(**buffer)) {
+    Expected<std::unique_ptr<isakit::intel::Program>> program =
+        isakit::intel::readProgram(std::move(*buffer));
+    if (!program)
+      return fail(program.takeError());
+    isakit::intel::ImportResult result =
+        isakit::intel::importProgram(**program, context);
+    module = std::move(result.module);
+    failures = result.failures;
   } else {
     Expected<std::unique_ptr<isakit::asl::Program>> program =
-        isakit::asl::readProgramFile(inputFilename);
-    if (!program) {
-      WithColor::error(errs(), "isakit-import")
-          << toString(program.takeError()) << "\n";
-      return 1;
-    }
+        isakit::asl::readProgram(std::move(*buffer));
+    if (!program)
+      return fail(program.takeError());
     isakit::asl::ImportResult result =
         isakit::asl::importProgram(**program, context);
     module = std::move(result.module);

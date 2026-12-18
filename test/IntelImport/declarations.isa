@@ -1,0 +1,76 @@
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import %t.msgpack | FileCheck %s
+// REQUIRES: iii-serialize
+
+// Exceptions become exception types with their fields as the payload, sorted
+// by name like the fields of a record.
+// CHECK: isa.exception_type @Fault : !hw.struct<code: !ap.bits>
+
+// A variable without an initial value holds an unspecified value, Boolean is
+// i1, and a constant keeps its initializer.
+// CHECK-LABEL: var.global var @State : !ap.bits
+// CHECK: %[[W:.*]] = ap.int.constant 64
+// CHECK: isa.arbitrary(%[[W]]) : !ap.bits
+// CHECK-LABEL: var.global constant @Width : !ap.int
+// CHECK: ap.int.constant 16
+// CHECK-LABEL: var.global var @Enabled : i1
+// CHECK: isa.arbitrary : i1
+
+// The functions that map to operations are not declared, and other
+// builtins without a body are declarations.
+// CHECK-NOT: func.func private @"Std::Bits::Add.0"
+// CHECK: func.func private @"Std::Print::Bits::Hex.0"(!ap.int {isa.name = "size", isa.parameter}, !ap.bits {isa.name = "x"}) attributes {isa.builtin}
+
+// Implicit parameters come first. iii checks neither integer constraints nor
+// widths when it calls a function, so the declared types give no facts.
+// CHECK-LABEL: func.func @Get.0(%arg0: !ap.int {isa.name = "n", isa.parameter}, %arg1: !ap.bits {isa.name = "x"}, %arg2: !ap.int {isa.name = "k"}) -> !ap.bits
+// CHECK-NEXT: return %arg1 : !ap.bits
+
+// A setter takes the assigned value as its last argument.
+// CHECK-LABEL: func.func @Flag.0() -> i1
+// CHECK-LABEL: func.func @Flag_Write.0(%arg0: i1 {isa.name = "value"}) attributes {isa.setter}
+
+// Enumerations are compared with isa.enum.eq.
+// CHECK-LABEL: func.func @Next.0(%arg0: !isa.enum<"Mode", ["Off", "On"]> {isa.name = "m"})
+// CHECK: isa.enum.eq
+
+// A main without arguments that returns an integer is the entry point, and
+// an assignment to a setter calls it.
+// CHECK-LABEL: func.func @main() -> !ap.int
+// CHECK: %[[OLD:.*]] = call @Flag.0() : () -> i1
+// CHECK: %[[NEW:.*]] = arith.xori %[[OLD]]
+// CHECK: call @Flag_Write.0(%[[NEW]]) : (i1) -> ()
+
+enumeration Mode = { Off, On };
+
+record Point = {
+    y : Bits(8),
+    x : Integer
+};
+
+exception Fault = {
+    code : Bits(4)
+};
+
+var State : Bits(64);
+let Width : Integer := 16;
+var Enabled : Boolean;
+
+function Get(implicit n : Integer, x : Bits(n), k : {0..3}) -> Bits(n)
+begin
+    return x;
+end
+
+function Flag -> Boolean begin return Enabled; end
+function Flag := value : Boolean begin State[0] := if value then 0b1 else 0b0; end
+
+function Next(m : Mode) -> Mode
+begin
+    return if m == Off then On else Off;
+end
+
+function main() -> Integer
+begin
+    Flag := not Flag;
+    return Width;
+end

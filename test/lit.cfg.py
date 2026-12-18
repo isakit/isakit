@@ -8,7 +8,7 @@ from lit.llvm import llvm_config
 
 config.name = "isakit"
 config.test_format = lit.formats.ShTest()
-config.suffixes = [".mlir", ".asl", ".sail", ".test"]
+config.suffixes = [".mlir", ".asl", ".isa", ".sail", ".test"]
 config.excludes = ["Inputs"]
 
 config.test_source_root = os.path.dirname(__file__)
@@ -76,10 +76,10 @@ if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
     config.substitutions.append(("%arm_asl", arm_asl))
     config.substitutions.append(("%arm_files", " ".join(arm_files)))
 
-# Tests of the Intel ISA reader against iii-serialize run when isa-tools is in
-# external/isa-tools and spec/x86_64/serialize/build.sh has built the
-# serializer at its default location. The x86-64 specification test also needs
-# the Intel SDM in external/SDM.
+# Tests of the Intel ISA reader and importer against iii-serialize and iii run
+# when isa-tools is in external/isa-tools and spec/x86_64/serialize/build.sh
+# has built the serializer and the interpreter at its default location. The
+# tests of the x86-64 specification also need the Intel SDM in external/SDM.
 isa_tools = os.path.join(config.isakit_src_root, "external", "isa-tools")
 iii_serialize = os.path.join(
     config.isakit_src_root,
@@ -106,6 +106,19 @@ if os.path.exists(os.path.join(isa_tools, "stdlib.isa")) and supports_decode(
     config.available_features.add("iii-serialize")
     config.substitutions.append(("%iii_serialize", iii_serialize))
     config.substitutions.append(("%isa_tools", isa_tools))
+    iii = os.path.join(
+        config.isakit_src_root,
+        "build",
+        "iii-serialize",
+        "_build",
+        "default",
+        "isa-tools",
+        "bin",
+        "iii.exe",
+    )
+    if os.path.exists(iii):
+        config.available_features.add("iii")
+        config.substitutions.append(("%iii", iii))
 intel_sdm = os.path.join(config.isakit_src_root, "external", "SDM")
 if os.path.exists(os.path.join(intel_sdm, "data", "versions.json")):
     config.available_features.add("intel-sdm")

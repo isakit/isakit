@@ -1,0 +1,175 @@
+// RUN: env ISA_PATH=%isa_tools %iii --nobanner --batchmode --lang-hex-is-bits \
+// RUN:   --exec 'let r := main();' --exec ':quit' %s \
+// RUN:   | grep -v 'runtime exception thrown' > %t.expected
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import %t.msgpack | isakit-run - > %t.actual
+// RUN: diff %t.expected %t.actual
+// REQUIRES: iii-serialize, iii
+
+// iii and the imported program print the same values. iii also reports the
+// exception that unwinds through a call, which is not output of the program.
+
+enumeration Color = { Red, Green, Blue };
+
+record Pair = {
+    left : Integer,
+    right : Bits(8)
+};
+
+exception Failure = {
+    code : Integer
+};
+
+var Counter : Integer;
+var Registers : array [4] of Bits(16);
+var Table : array [2] of Pair;
+
+function Register[i : Integer] -> Bits(16) begin return Registers[i]; end
+function Register[i : Integer] := value : Bits(16) begin Registers[i] := value; end
+
+function Entry[i : Integer] -> Pair
+begin
+    P(500 + i);
+    return Table[i];
+end
+
+function Entry[i : Integer] := value : Pair
+begin
+    P(600 + i);
+    Table[i] := value;
+end
+
+function Idx(i : Integer) -> Integer
+begin
+    P(i);
+    return i;
+end
+
+function Clamp(x : {0..3}) -> Integer
+begin
+    return x + 100;
+end
+
+function P(x : Integer)
+begin
+    Std::Print::Integer::Dec(x);
+    Std::Print::String("\n");
+end
+
+function B(implicit n : Integer, x : Bits(n))
+begin
+    P(Unsigned(x));
+end
+
+function Check?(x : Integer) -> Integer
+begin
+    if x < 0 then
+        throw Failure { code => x };
+    endif;
+    return x * 2;
+end
+
+function Name(c : Color) -> Integer
+begin
+    case c of
+        when Red => return 1;
+        when Green => return 2;
+        otherwise => return 3;
+    endcase;
+end
+
+function main() -> Integer
+begin
+    // Divisions and remainders round as iii does for every sign.
+    for x := -7 to 7 do
+        if x != 0 then
+            P(Std::Integer::Truncated_Divide(17, x));
+            P(Std::Integer::Truncated_Remainder(-17, x));
+            P(Std::Integer::Floor_Divide(-17, x));
+            P(Std::Integer::Floor_Remainder(17, x));
+            P(Std::Integer::Ceiling_Divide(-17, x));
+            P(Std::Integer::Ceiling_Remainder(17, x));
+            P(Std::Integer::Align_Down(-17, x));
+        endif;
+    endfor;
+    P(17 / 5);
+    P(17 % 5);
+    P((-5) << 3);
+    P((-37) >> 2);
+    P(Std::Integer::Mod_Power_Of_Two(-37, 4));
+    P(Std::Integer::Power2(10));
+    P(if Std::Integer::Is_Power_Of_Two(64) then 1 else 0);
+    P(if Std::Integer::Is_Power_Of_Two(-64) then 1 else 0);
+    P(if Std::Integer::Is_Power_Of_Two(96) then 1 else 0);
+
+    // Bitvectors.
+    let a : Bits(8) := 0xA5;
+    let c : Bits(8) := 0x3C;
+    B(a + c);
+    B(a - c);
+    B(a * c);
+    B(a and c);
+    B(a or c);
+    B(a xor c);
+    B(not a);
+    B(a ++ c);
+    B(a[7:4]);
+    B(a[1 +: 3]);
+    B(Zero_Extend(a, 12));
+    B(Sign_Extend(a, 12));
+    B(Repeat(a[1:0], 3));
+    P(Signed(a));
+    P(Unsigned(a));
+    B(Shift_Left_Logical(a, 3));
+    B(Shift_Right_Logical(a, 3));
+    B(Shift_Right_Arithmetic(a, 3));
+    B(Std::Bits::Zero(5));
+    B(All_Ones(5));
+    P(if a == 0xA5 then 1 else 0);
+    P(if a != c then 1 else 0);
+
+    // Records, enumerations, and arrays.
+    var p : Pair := Pair { left => -3, right => 0x7F };
+    p.left := p.left + 10;
+    p.right[0] := 0b0;
+    P(p.left);
+    B(p.right);
+    P(Name(Red) + Name(Green) * 10 + Name(Blue) * 100);
+    Register[2] := 0xBEEF;
+    Register[2][3:0] := 0x1;
+    B(Register[2]);
+    B(Registers[2]);
+
+    // Declarations of tuples, and loops.
+    let (q, r) := (7, 0x2);
+    P(q);
+    B(r);
+    Counter := 0;
+    while Counter < 5 do
+        Counter := Counter + 2;
+    endwhile;
+    P(Counter);
+    repeat
+        Counter := Counter - 3;
+    until Counter < 0;
+    P(Counter);
+
+    // iii checks neither the constraint of an argument nor, in a nested
+    // target, calls a getter more than once. It evaluates the index of an
+    // element before the array, and the slices of a target after its base.
+    P(Clamp(-1));
+    Table[1] := Pair { left => 1, right => 0x00 };
+    Entry[Idx(1)].right[Idx(3)] := 0b1;
+    B(Table[1].right);
+    B(Std::Bits::Shift_Right_Arithmetic_Restricted(a, 8));
+
+    // Exceptions.
+    try
+        P(Check?(4));
+        P(Check?(-9));
+        P(100);
+    catch
+        when e : Failure => P(e.code);
+    endtry;
+    return 0;
+end

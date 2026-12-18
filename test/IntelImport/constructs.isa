@@ -1,0 +1,87 @@
+// RUN: env ISA_PATH=%isa_tools %iii --nobanner --batchmode --lang-hex-is-bits \
+// RUN:   --exec 'let r := main();' --exec ':quit' %s \
+// RUN:   | grep -v 'runtime exception thrown' > %t.expected
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import %t.msgpack | isakit-run - > %t.actual
+// RUN: diff %t.expected %t.actual
+// REQUIRES: iii-serialize, iii
+
+// Patterns, masks, sets, ranges, and tuples, which match until the first
+// element that decides the result, slices of elements, changes of records and
+// slices, arrays, tuple assignments with wildcards, unspecified values, and
+// let expressions.
+
+enumeration Color = { Red, Green, Blue };
+record R = { a : Integer, b : Bits(8), c : Boolean };
+let K : Integer := 5;
+var Arr : array [3] of Integer;
+function P(x : Integer)
+begin
+    Std::Print::Integer::Dec(x);
+    Std::Print::String("\n");
+end
+function Pair(x : Integer) -> (Integer, Bits(4))
+begin
+    return (x + 1, x[3:0]);
+end
+function M(x : Bits(8)) -> Integer
+begin
+    case x of
+        when 0bxxxx_0001 => return 1;
+        when {0b1111_1111, 0b0000_0000} => return 2;
+        otherwise => return 3;
+    endcase;
+end
+function T(t : (Integer, Boolean)) -> Integer
+begin
+    case t of
+        when (K, _) => return 1;
+        when ({1..3}, True) => return 2;
+        when (_, False) => return 3;
+        otherwise => return 4;
+    endcase;
+end
+function main() -> Integer
+begin
+    let x : Bits(16) := 0xABCD;
+    for i := 3 downto 0 do
+        P(Unsigned(x[i *: 4]));
+    endfor;
+    P(if x in 0bxxxx_xxxx_xxxx_11x1 then 1 else 0);
+    P(if x[3:0] in {0xC, 0xD} then 1 else 0);
+    P(M(0x31)); P(M(0xFF)); P(M(0x00)); P(M(0x12));
+    P(T((5, False))); P(T((2, True))); P(T((2, False))); P(T((9, True)));
+    var r : R := R { a => 1, b => 0x10, c => False };
+    r := r with { a => 7, c => True };
+    P(r.a); P(Unsigned(r.b)); P(if r.c then 1 else 0);
+    var y : Bits(8) := 0x00;
+    y := y with { [7:4] => 0xF };
+    P(Unsigned(y));
+    let arr : array [3] of Integer := array(4, 5, 6);
+    P(arr[0] + arr[1] * 10 + arr[2] * 100);
+    Arr[0] := 1; Arr[1] := 2; Arr[2] := 3;
+    P(Arr[2] * 10 + Arr[0]);
+    var u : Integer;
+    var v, w : Bits(4);
+    u := 3; v := 0x1; w := 0x2;
+    (u, _) := Pair(41);
+    P(u);
+    let (_, z) := Pair(7);
+    P(Unsigned(z));
+    (v, w) := (w, v);
+    P(Unsigned(v) * 10 + Unsigned(w));
+    assert u == 42;
+    P(__let q : Integer := 3 __in q * q);
+    let c : Color := UNSPECIFIED : Color;
+    let n : Bits(8) := UNSPECIFIED : Bits(8);
+    P(if c in {Red, Green, Blue} then 1 else 0);
+    let b : Bits(4) := 0x3;
+    let j : Integer := 7;
+    let s : Integer := 0;
+    P(if s in {0, 1 .. Unsigned(b[j])} then 1 else 0);
+    case (s, 5) of
+        when (1, {1 .. Unsigned(b[j])}) => P(2);
+        otherwise => P(3);
+    endcase;
+    return 0;
+end

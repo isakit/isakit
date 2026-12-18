@@ -6,8 +6,10 @@
 # BUILD_DIR (default build/iii-serialize in the repository) becomes a dune
 # workspace that links ISA_TOOLS_DIR and this directory, so that dune builds
 # the libISA library of the checkout together with the serializer. The
-# executable is BUILD_DIR/_build/default/serialize/iii_serialize.exe. The
-# OCaml switch needs the dependencies of isa-tools and msgpck.
+# executable is BUILD_DIR/_build/default/serialize/iii_serialize.exe, and the
+# interpreter of the same checkout, which the tests compare with, is
+# BUILD_DIR/_build/default/isa-tools/bin/iii.exe. The OCaml switch needs the
+# dependencies of isa-tools and msgpck.
 set -eu
 
 if [ $# -lt 1 ]; then
@@ -26,6 +28,7 @@ ln -sfn "$here" "$build/serialize"
 echo "(lang dune 3.13)" > "$build/dune-workspace"
 status=0
 dune build --root "$build" ./serialize/iii_serialize.exe \
+    ./isa-tools/bin/iii.exe \
     > "$build/build.log" 2>&1 || status=$?
 grep -v -e '^Warning' -e 'isa_parser.mly' -e '^Read [0-9]* sample' \
     "$build/build.log" >&2 || true

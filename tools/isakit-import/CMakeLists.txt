@@ -10,6 +10,8 @@ target_link_libraries(isakit-import PRIVATE
   IsakitAP
   IsakitASL
   IsakitASLImport
+  IsakitIntel
+  IsakitIntelImport
   IsakitISA
   IsakitSail
   IsakitSailImport

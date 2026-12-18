@@ -1,0 +1,24 @@
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: not isakit-import %t.msgpack -o %t.mlir 2>&1 | FileCheck %s
+// RUN: FileCheck %s --check-prefix=IR < %t.mlir
+// REQUIRES: iii-serialize
+
+// The type checker of iii accepts a bitvector as a slice bound, which its
+// interpreter rejects. The import of the function fails, which leaves it a
+// declaration, and the other functions are imported.
+
+function Bit(x : Bits(8), i : Bits(3)) -> Bits(1)
+begin
+    return x[i];
+end
+
+function Ok(x : Bits(8)) -> Bits(1)
+begin
+    return x[0];
+end
+
+// CHECK: failure.isa:12:5: error: slice bound that is not an integer
+// CHECK: error: 1 declarations could not be imported
+
+// IR: func.func private @Bit.0(!ap.bits {isa.name = "x"}, !ap.bits {isa.name = "i"}) -> !ap.bits
+// IR: func.func @Ok.0

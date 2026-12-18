@@ -1,0 +1,80 @@
+// RUN: env ISA_PATH=%isa_tools %iii --nobanner --batchmode --lang-hex-is-bits \
+// RUN:   --exec 'let r := main();' --exec ':quit' %s \
+// RUN:   | grep -v 'runtime exception thrown' > %t.expected
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import %t.msgpack | isakit-run - > %t.actual
+// RUN: diff %t.expected %t.actual
+// REQUIRES: iii-serialize, iii
+
+// Exceptions, including one thrown by a setter that the type checker marks as
+// not throwing, nested try statements, rethrows, case alternatives with
+// guards, and assignment targets whose indices contain short-circuit
+// operators.
+
+exception E1 = { code : Integer };
+exception E2 = { v : Bits(4) };
+var Regs : array [4] of Bits(8);
+var Log : Integer;
+function P(x : Integer)
+begin
+    Std::Print::Integer::Dec(x);
+    Std::Print::String("\n");
+end
+function Reg[i : Integer] -> Bits(8) begin P(10 + i); return Regs[i]; end
+function Reg[i : Integer] := value : Bits(8)
+begin
+    P(20 + i);
+    if i == 3 then throw E1 { code => 33 }; endif;
+    Regs[i] := value;
+end
+function T?(x : Integer) -> Integer
+begin
+    if x == 1 then throw E1 { code => 1 }; endif;
+    if x == 2 then throw E2 { v => 0b0010 }; endif;
+    return x;
+end
+function Classify(x : Integer, g : Boolean) -> Integer
+begin
+    case x of
+        when 1, 2 if g => return 10;
+        when 2, 3 => return 20;
+        when {4, 5} => return 30;
+        when {6..8} if x != 7 => return 40;
+        otherwise => return 50;
+    endcase;
+end
+function main() -> Integer
+begin
+    for k := 0 to 3 do
+        try
+            try
+                P(T?(k));
+            catch
+                when e : E1 =>
+                    P(100 + e.code);
+                    throw e;
+            endtry;
+        catch
+            when e : E1 => P(200 + e.code);
+            otherwise => P(300);
+        endtry;
+    endfor;
+    try
+        Reg[3] := 0xFF;
+        P(999);
+    catch
+        when e : E1 => P(e.code);
+    endtry;
+    let i : Integer := 1;
+    let b : Boolean := True;
+    Regs[0] := 0x00; Regs[1] := 0x00; Regs[2] := 0x00;
+    Reg[if b then 1 else 2][(if i > 0 and then b then 3 else 0)] := 0b1;
+    P(Unsigned(Regs[1]));
+    Regs[if b or else i > 5 then 2 else 0][7:4] := 0xA;
+    P(Unsigned(Regs[2]));
+    for x := 0 to 9 do
+        P(Classify(x, x == 1));
+    endfor;
+    for x := 3 downto 1 do P(x); endfor;
+    return 0;
+end
