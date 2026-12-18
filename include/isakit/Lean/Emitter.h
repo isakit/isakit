@@ -23,6 +23,9 @@ struct Instruction {
   uint32_t word;
   /// A description of the instruction for the listing of the program.
   std::string comment;
+  /// The function that starts at the instruction, in a program of several
+  /// functions, or empty.
+  std::string label;
 };
 
 struct EmitOptions {
@@ -32,10 +35,11 @@ struct EmitOptions {
   unsigned tests = 0;
   /// The seed of the inputs of the checks.
   uint64_t seed = 1;
-  /// The name of a program that the model runs, which adds its listing, the
-  /// definitions that run it, and the lemmas that fetch and decode its
-  /// instructions. Empty for a model without a program.
-  std::string program;
+  /// The functions of a program that the model runs, which add its listing,
+  /// the definitions that run it, and the lemmas that fetch and decode its
+  /// instructions, with offsets from the first. Empty for a model without a
+  /// program.
+  std::vector<std::string> symbols;
   std::vector<Instruction> instructions;
 };
 

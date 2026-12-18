@@ -29,3 +29,29 @@ call:
   .type nosize, %function
 nosize:
   ret
+
+  .globl two_entry
+  .type two_entry, %function
+two_entry:
+  cbz x0, .Ltwo_helper
+  ret
+  .size two_entry, .-two_entry
+
+  .globl two_helper
+  .type two_helper, %function
+two_helper:
+.Ltwo_helper:
+  add x0, x0, #1
+  .globl two_inner
+  .type two_inner, %function
+two_inner:
+  ret
+  .size two_inner, .-two_inner
+  .size two_helper, .-two_helper
+
+  .section .text.other, "ax", %progbits
+  .globl other_section
+  .type other_section, %function
+other_section:
+  ret
+  .size other_section, .-other_section

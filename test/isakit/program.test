@@ -53,6 +53,24 @@
 ; RUN:   --config=%isakit_src/spec/aarch64/el0.yaml --program=%t.o \
 ; RUN:   --symbol=sum_pair -o %t.noenv.lean
 ; RUN: FileCheck %s --check-prefix=NOENV < %t.noenv.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=two_helper \
+; RUN:   --symbol=two_entry --namespace=Two -o %t.two.lean
+; RUN: FileCheck %s --check-prefix=TWO < %t.two.lean
+; RUN: cd %isakit_lean && %lean %t.two.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=two_helper \
+; RUN:   --symbol=two_entry --symbol=sum_pair --namespace=Three -o %t.three.lean
+; RUN: FileCheck %s --check-prefix=THREE < %t.three.lean
+; RUN: not isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.o --symbol=two_entry --symbol=two_entry --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=TWICE
+; RUN: not isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.o --symbol=two_helper --symbol=two_inner --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=OVERLAP
+; RUN: not isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.o --symbol=two_entry --symbol=other_section --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SECTIONS
 
 ; LIST: wf9400002  11111001010000000000000000000010  LDR (immediate), 64-bit
 ; LIST: wd65f03c0  11010110010111110000001111000000  RET
@@ -101,3 +119,30 @@
 
 ; NOENV-NOT: instance memoryEnv
 ; NOENV: def program
+
+; The offsets of a program of several functions are from the first function
+; given, and the listing names the function that starts at each offset.
+; TWO-LABEL: /-- The offset and the word of every instruction of `two_helper` and `two_entry`,
+; TWO-NEXT: with offsets from `two_helper`. -/
+; TWO-NEXT: def program : List (BitVec 64 × BitVec 32) := [
+; TWO-NEXT: -- two_entry
+; TWO-NEXT: (0xfffffffffffffff8#64, 0x{{[0-9a-f]+}}#32),
+; TWO-NEXT: (0xfffffffffffffffc#64, 0xd65f03c0#32),
+; TWO-NEXT: -- two_helper
+; TWO-NEXT: (0x0#64, 0x91000400#32),
+; TWO-NEXT: (0x4#64, 0xd65f03c0#32)
+; TWO-NEXT: ]
+; TWO: theorem run_add
+; TWO: theorem run_mono
+; TWO: theorem stepi_exit
+; TWO: theorem run_exit
+
+; THREE: /-- The offset and the word of every instruction of `two_helper`, `two_entry`, and `sum_pair`,
+; THREE-NEXT: with offsets from `two_helper`. -/
+; THREE: -- sum_pair
+; THREE: -- two_entry
+; THREE: -- two_helper
+
+; TWICE: error: the symbol two_entry is given twice
+; OVERLAP: error: the functions two_helper and two_inner overlap
+; SECTIONS: error: the functions two_entry and other_section are in different sections

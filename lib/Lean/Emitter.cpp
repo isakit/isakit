@@ -384,10 +384,11 @@ LogicalResult Emitter::collect() {
   iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
-      "step",        "State",   "Env",   "Result",    "Outcome",   "Isakit",
-      "stepAdvance", "BitVec",  "Bool",  "Nat",       "Int",       "List",
-      "Array",       "String",  "Prod",  "Inhabited", "Decidable", "Checks",
-      "memoryEnv",   "program", "fetch", "stepi",     "run"};
+      "step",        "State",     "Env",   "Result",    "Outcome",   "Isakit",
+      "stepAdvance", "BitVec",    "Bool",  "Nat",       "Int",       "List",
+      "Array",       "String",    "Prod",  "Inhabited", "Decidable", "Checks",
+      "memoryEnv",   "program",   "fetch", "stepi",     "run",       "run_add",
+      "run_mono",    "stepi_exit"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -1377,11 +1378,21 @@ static std::string wordLiteral(uint32_t word) {
 /// lemmas of isakit_exec that give the instruction at each offset and the
 /// root that `step` selects for each instruction.
 bool Emitter::emitProgram(llvm::raw_ostream &os) {
+  // The functions in code quotes, joined as a list in prose.
+  std::string functions;
+  for (auto [i, name] : llvm::enumerate(options.symbols)) {
+    if (i)
+      functions += options.symbols.size() == 2       ? " and "
+                   : i + 1 == options.symbols.size() ? ", and "
+                                                     : ", ";
+    functions += "`" + name + "`";
+  }
   if (options.instructions.empty())
-    return fail(module.getLoc(),
-                "the program " + options.program + " has no instructions");
-  os << "/-- The offset and the word of every instruction of `"
-     << options.program << "`. -/\n";
+    return fail(module.getLoc(), "the program has no instructions");
+  os << "/-- The offset and the word of every instruction of " << functions;
+  if (options.symbols.size() > 1)
+    os << ",\nwith offsets from `" << options.symbols.front() << "`";
+  os << ". -/\n";
   os << "def program : List (BitVec 64 × BitVec 32) := [\n";
   size_t width = 0;
   for (const Instruction &inst : options.instructions)
@@ -1390,6 +1401,8 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
     std::string entry = "(" + hexLiteral(inst.offset, 64) + ", " +
                         wordLiteral(inst.word) + ")" +
                         (i + 1 < options.instructions.size() ? "," : "");
+    if (!inst.label.empty())
+      os << "  -- " << inst.label << "\n";
     os << "  " << entry;
     if (!inst.comment.empty())
       os.indent(width + 20 - entry.size()) << "-- " << inst.comment;
@@ -1418,6 +1431,49 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   os << "    match stepi base s e with\n";
   os << "    | ⟨.Retired, s', e'" << payloads << "⟩ => run base n s' e'\n";
   os << "    | r => r\n\n";
+  os << "/-- Running `n + k` instructions runs `k` more after `n` that "
+        "retire. -/\n";
+  os << "theorem run_add {E : Type} [Env E] (base : BitVec 64) (n k : Nat) "
+        "(s : State)\n    (e : E) :\n";
+  os << "    run base (n + k) s e =\n";
+  os << "      match run base n s e with\n";
+  os << "      | ⟨.Retired, s', e'" << payloads << "⟩ => run base k s' e'\n";
+  os << "      | r => r := by\n";
+  os << "  induction n generalizing s e with\n";
+  os << "  | zero => simp only [Nat.zero_add, run]\n";
+  os << "  | succ n ih =>\n";
+  os << "    rw [Nat.add_right_comm]\n";
+  os << "    simp only [run]\n";
+  os << "    split\n";
+  os << "    · exact ih _ _\n";
+  os << "    · split\n";
+  os << "      · exfalso\n";
+  os << "        solve_by_elim\n";
+  os << "      · rfl\n\n";
+  os << "/-- A run that stops at an instruction that does not retire, such as "
+        "one\noutside the program, gives the same result with more "
+        "instructions. -/\n";
+  os << "theorem run_mono {E : Type} [Env E] (base : BitVec 64) (n k : Nat) "
+        "(s : State)\n    (e : E) (h : (run base n s e).outcome ≠ .Retired) "
+        ":\n";
+  os << "    run base (n + k) s e = run base n s e := by\n";
+  os << "  rw [run_add]\n";
+  os << "  split\n";
+  os << "  · next h' => simp [h'] at h\n";
+  os << "  · rfl\n\n";
+  os << "/-- An instruction outside the program does not retire and leaves the "
+        "state. -/\n";
+  os << "theorem stepi_exit {E : Type} [Env E] (base : BitVec 64) (s : State) "
+        "(e : E)\n    (h : fetch (s.PC - base) = none) :\n";
+  os << "    stepi base s e = { outcome := .Undecoded, state := s, env := e } "
+        ":= by\n";
+  os << "  simp only [stepi, h]\n\n";
+  os << "/-- A run from an instruction outside the program stops there. -/\n";
+  os << "theorem run_exit {E : Type} [Env E] (base : BitVec 64) (n : Nat) "
+        "(s : State)\n    (e : E) (h : fetch (s.PC - base) = none) :\n";
+  os << "    run base (n + 1) s e = { outcome := .Undecoded, state := s, "
+        "env := e } := by\n";
+  os << "  simp only [run, stepi, h]\n\n";
   os << "@[isakit_exec] theorem program_length : program.length = "
      << options.instructions.size() << " := rfl\n\n";
   for (const Instruction &inst : options.instructions)
@@ -1512,7 +1568,7 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   emitStep(os);
   bool advance = emitStepAdvance(os);
   emitMemoryEnv(os);
-  if (!options.program.empty()) {
+  if (!options.symbols.empty()) {
     if (!advance)
       return fail(module.getLoc(),
                   "a program needs stepAdvance, which this model does not "
