@@ -1287,7 +1287,6 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   std::string payloads;
   for (auto &[name, type] : iface->payloads)
     payloads += ", " + identifier("p_" + name.str());
-  std::string advanced = "PC := if o = .Retired then s.PC + 4 else s'.PC";
   os << "/-- Runs `step` and advances the PC past an instruction that retires\n"
         "without branching, which the Arm pseudocode does outside the\n"
         "instruction. -/\n";
@@ -1296,17 +1295,24 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   if (marker.empty()) {
     os << "  match step s e instr with\n";
     os << "  | ⟨o, s', e'" << payloads << "⟩ =>\n";
-    os << "    ⟨o, { s' with " << advanced << " }, e'" << payloads << "⟩\n\n";
+    os << "    ⟨o, { s' with PC := if o = .Retired then s.PC + 4 else s'.PC }, e'"
+       << payloads << "⟩\n\n";
     return true;
   }
+  // The test for a branch is inside the fields of the state, so that the
+  // outcome of a branch on a condition that a proof leaves symbolic is still
+  // the outcome of the root.
+  std::string branched = "s'.Branchtypetaken = " + marker;
   os << "  match step { s with Branchtypetaken := " << marker
      << " } e instr with\n";
   os << "  | ⟨o, s', e'" << payloads << "⟩ =>\n";
-  os << "    if s'.Branchtypetaken = " << marker << " then\n";
-  os << "      ⟨o, { s' with " << advanced
-     << ",\n                    Branchtypetaken := s.Branchtypetaken }, e'"
-     << payloads << "⟩\n";
-  os << "    else ⟨o, s', e'" << payloads << "⟩\n\n";
+  os << "    ⟨o, { s' with\n";
+  os << "      PC := if " << branched
+     << " then\n        (if o = .Retired then s.PC + 4 else s'.PC) else "
+        "s'.PC,\n";
+  os << "      Branchtypetaken := if " << branched
+     << " then s.Branchtypetaken\n        else s'.Branchtypetaken }, e'"
+     << payloads << "⟩\n\n";
   return true;
 }
 

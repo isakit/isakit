@@ -17,6 +17,11 @@
 // CHECK-LABEL: def stepAdvance
 // CHECK: match step { s with Branchtypetaken := BranchType.BranchType_UNKNOWN } e instr with
 // CHECK-NEXT: | ⟨o, s', e', p_Trap⟩ =>
+// CHECK-NEXT: ⟨o, { s' with
+// CHECK-NEXT: PC := if s'.Branchtypetaken = BranchType.BranchType_UNKNOWN then
+// CHECK-NEXT: (if o = .Retired then s.PC + 4 else s'.PC) else s'.PC,
+// CHECK-NEXT: Branchtypetaken := if s'.Branchtypetaken = BranchType.BranchType_UNKNOWN then s.Branchtypetaken
+// CHECK-NEXT: else s'.Branchtypetaken }, e', p_Trap⟩
 // CHECK: end Model.Core
 
 func.func @inc(%x: i8 {isa.input = "global:X"},

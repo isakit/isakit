@@ -15,8 +15,7 @@ theorem sum_pair_spec (base : BitVec 64) (s : State) (m : Memory)
     ∀ a, 8 ≤ (a - s.R 1#5).toNat → r.env a = m a := by
   subst h_pc
   simp only [run, stepi, stepAdvance, isakit_exec, wf9400002, wf9400403,
-    w8b030042, wf9000022, Isakit.update_apply, BitVec.reduceEq, reduceIte,
-    true_and]
+    w8b030042, wf9000022, true_and]
   refine ⟨?_, fun a h => Memory.write_apply_of_le h⟩
   exact Memory.read_write_same _ _ _ _ (by decide) (by decide)
 

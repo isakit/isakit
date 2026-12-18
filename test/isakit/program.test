@@ -57,7 +57,13 @@
 ; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=two_helper \
 ; RUN:   --symbol=two_entry --namespace=Two -o %t.two.lean
 ; RUN: FileCheck %s --check-prefix=TWO < %t.two.lean
-; RUN: cd %isakit_lean && %lean %t.two.lean
+; RUN: cat %t.two.lean %S/Inputs/two_entry.lean > %t.two.full.lean
+; RUN: cd %isakit_lean && %lean %t.two.full.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=nonzero \
+; RUN:   --namespace=NonZero -o %t.nonzero.lean
+; RUN: cat %t.nonzero.lean %S/Inputs/nonzero.lean > %t.nonzero.full.lean
+; RUN: cd %isakit_lean && %lean %t.nonzero.full.lean
 ; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
 ; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=two_helper \
 ; RUN:   --symbol=two_entry --symbol=sum_pair --namespace=Three -o %t.three.lean
@@ -122,6 +128,10 @@
 
 ; The offsets of a program of several functions are from the first function
 ; given, and the listing names the function that starts at each offset.
+
+; Proofs run the branches of two_entry and nonzero on a symbolic register with
+; the lemmas of isakit_exec, one taken when the condition holds and one when it
+; does not.
 ; TWO-LABEL: /-- The offset and the word of every instruction of `two_helper` and `two_entry`,
 ; TWO-NEXT: with offsets from `two_helper`. -/
 ; TWO-NEXT: def program : List (BitVec 64 × BitVec 32) := [

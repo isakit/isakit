@@ -49,6 +49,15 @@ two_inner:
   .size two_inner, .-two_inner
   .size two_helper, .-two_helper
 
+  .globl nonzero
+  .type nonzero, %function
+nonzero:
+  cbnz x0, .Lnonzero_taken
+  ret
+.Lnonzero_taken:
+  ret
+  .size nonzero, .-nonzero
+
   .section .text.other, "ax", %progbits
   .globl other_section
   .type other_section, %function
