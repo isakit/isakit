@@ -88,3 +88,10 @@ func.func @create(%x: !ap.int) {
   %e = isa.exception.create @Abort(%p) : !hw.struct<code: !ap.int>
   isa.throw %e
 }
+
+// CHECK-LABEL: func.func @bitvectors
+func.func @bitvectors(%a: i64, %b: i8) -> i72 {
+  // CHECK: isa.clmul %{{.*}}, %{{.*}} : (i64, i8) -> i72
+  %p = isa.clmul %a, %b : (i64, i8) -> i72
+  return %p : i72
+}

@@ -631,6 +631,10 @@ std::optional<std::string> Emitter::expression(Operation &op) {
   if (auto replicate = dyn_cast<comb::ReplicateOp>(op))
     return "BitVec.replicate " + std::to_string(replicate.getMultiple()) + " " +
            asBits(replicate.getInput());
+  if (auto clmul = dyn_cast<ISA::ClmulOp>(op))
+    return "Isakit.clmul " +
+           std::to_string(clmul.getType().getIntOrFloatBitWidth()) + " " +
+           asBits(clmul.getLhs()) + " " + asBits(clmul.getRhs());
   if (isa<comb::MuxOp, arith::SelectOp>(op))
     return "if " + x(0) + " then " + x(1) + " else " + x(2);
   if (isa<arith::AndIOp, arith::OrIOp, arith::XOrIOp>(op)) {

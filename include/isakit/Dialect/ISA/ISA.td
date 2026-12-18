@@ -233,6 +233,29 @@ def ISA_ToStringOp : ISA_Op<"to_string", [Pure]> {
   let hasFolder = 1;
 }
 
+// Bitvectors.
+
+def ISA_ClmulOp : ISA_Op<"clmul", [Pure]> {
+  let summary = "carry-less multiplication";
+  let description = [{
+    The product of the operands as polynomials over GF(2), the static form of
+    `ap.bits.clmul`. The width of the result is the sum of the widths of the
+    operands, and the result is the exclusive or of `rhs`, zero extended to
+    that width and shifted left by `i`, for each set bit `i` of `lhs`.
+
+    ```mlir
+    %p = isa.clmul %a, %b : (i64, i64) -> i128
+    ```
+  }];
+  let arguments = (ins AnySignlessInteger:$lhs, AnySignlessInteger:$rhs);
+  let results = (outs AnySignlessInteger:$result);
+  let assemblyFormat = [{
+    $lhs `,` $rhs attr-dict `:` `(` type($lhs) `,` type($rhs) `)` `->`
+    type($result)
+  }];
+  let hasVerifier = 1;
+}
+
 // Enumerations.
 
 def ISA_EnumConstantOp : ISA_Op<"enum.constant", [Pure, ConstantLike]> {

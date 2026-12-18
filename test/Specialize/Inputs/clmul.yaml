@@ -1,0 +1,10 @@
+functions:
+  - name: dynamic
+    function: instr_dynamic
+    encoding: '0000 0000 0000 0000 xxxx xxxx xxxx xxxx'
+  - name: constant
+    function: instr_constant
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: constant_right
+    function: instr_constant_right
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

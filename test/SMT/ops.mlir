@@ -54,7 +54,9 @@ func.func @bits(%a: i8 {isa.input = "encoding[7:0]"},
         i16 {isa.output = "global:W"}, i1 {isa.output = "global:F"},
         i12 {isa.output = "global:Rep"}, i14 {isa.output = "global:Cat"},
         i8 {isa.output = "global:D"}, i8 {isa.output = "global:E"},
-        i8 {isa.output = "global:Rm"}, i8 {isa.output = "global:Sm"})
+        i8 {isa.output = "global:Rm"}, i8 {isa.output = "global:Sm"},
+        i12 {isa.output = "global:Clmul"}, i9 {isa.output = "global:Clmul1"},
+        i128 {isa.output = "global:Clmul64"})
     attributes {isa.encoding = "011000000000000xxxxxxxxxxxxxxxxx"} {
   %one = hw.constant 1 : i8
   %bnz = comb.or %b, %one : i8
@@ -106,9 +108,15 @@ func.func @bits(%a: i8 {isa.input = "encoding[7:0]"},
   %e = comb.divs %a, %b : i8
   %rm = comb.modu %a, %b : i8
   %sm = comb.mods %a, %b : i8
+  %cl = isa.clmul %b, %mid : (i8, i4) -> i12
+  %cl1 = isa.clmul %c, %a : (i1, i8) -> i9
+  %a64 = comb.replicate %a : (i8) -> i64
+  %b64 = comb.replicate %b : (i8) -> i64
+  %cl64 = isa.clmul %b64, %a64 : (i64, i64) -> i128
   %r = isa.enum.constant "Retired" : !O
-  return %r, %s1, %sel, %t, %w1, %f, %rep, %cat, %d, %e, %rm, %sm
-      : !O, i8, i8, i8, i16, i1, i12, i14, i8, i8, i8, i8
+  return %r, %s1, %sel, %t, %w1, %f, %rep, %cat, %d, %e, %rm, %sm, %cl, %cl1,
+         %cl64
+      : !O, i8, i8, i8, i16, i1, i12, i14, i8, i8, i8, i8, i12, i9, i128
 }
 
 // DATA: (set-logic QF_ABV)

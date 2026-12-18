@@ -113,3 +113,10 @@ func.func @reals(%a: !ap.real, %b: !ap.real, %n: !ap.int) -> !ap.int {
 func.func @attributes() attributes {big = #ap.int<18446744073709551616>, half = #ap.real<-2/4>} {
   return
 }
+
+// CHECK-LABEL: func.func @clmul
+func.func @clmul(%a: !ap.bits, %b: !ap.bits) -> !ap.bits {
+  // CHECK: ap.bits.clmul %{{.*}}, %{{.*}}
+  %p = ap.bits.clmul %a, %b
+  return %p : !ap.bits
+}

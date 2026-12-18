@@ -11,6 +11,7 @@
 
 #include "isakit/Model/Model.h"
 
+#include "circt/Dialect/Comb/CombOps.h"
 #include "circt/Dialect/HW/HWOps.h"
 
 #include "mlir/Conversion/ControlFlowToSCF/ControlFlowToSCF.h"
@@ -21,6 +22,7 @@
 
 using namespace mlir;
 namespace ISA = isakit::isa;
+namespace comb = circt::comb;
 namespace hw = circt::hw;
 
 /// Builds the default value of a type, or returns null when the type has
@@ -92,4 +94,33 @@ LogicalResult isakit::model::prepare(ModuleOp module, StringRef backend) {
   pm.addPass(createCanonicalizerPass());
   pm.addPass(createCSEPass());
   return pm.run(module);
+}
+
+void isakit::model::expandClmul(ModuleOp module) {
+  SmallVector<ISA::ClmulOp> products;
+  module.walk([&](ISA::ClmulOp op) { products.push_back(op); });
+  for (ISA::ClmulOp op : products) {
+    OpBuilder b(op);
+    Location loc = op.getLoc();
+    unsigned m = op.getLhs().getType().getIntOrFloatBitWidth();
+    unsigned w = op.getType().getIntOrFloatBitWidth();
+    Value wide = comb::createZExt(b, loc, op.getRhs(), w);
+    Value zero = hw::ConstantOp::create(b, loc, APInt(w, 0));
+    Value acc = zero;
+    for (unsigned i = 0; i < m; ++i) {
+      Value bit = op.getLhs();
+      if (m > 1)
+        bit = comb::ExtractOp::create(b, loc, b.getI1Type(), op.getLhs(), i);
+      Value shifted =
+          i == 0
+              ? wide
+              : comb::ShlOp::create(b, loc, wide,
+                                    hw::ConstantOp::create(b, loc, APInt(w, i)))
+                    .getResult();
+      Value term = comb::MuxOp::create(b, loc, bit, shifted, zero);
+      acc = comb::XorOp::create(b, loc, acc, term);
+    }
+    op.replaceAllUsesWith(acc);
+    op.erase();
+  }
 }

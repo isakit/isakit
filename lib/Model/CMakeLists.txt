@@ -6,6 +6,7 @@ add_llvm_library(IsakitModel
   Support
 
   LINK_LIBS
+  CIRCTComb
   CIRCTHW
   IsakitAP
   IsakitISA

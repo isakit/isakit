@@ -290,6 +290,18 @@ OpFoldResult ToStringOp::fold(FoldAdaptor adaptor) {
 }
 
 //===----------------------------------------------------------------------===//
+// Bitvectors
+//===----------------------------------------------------------------------===//
+
+LogicalResult ClmulOp::verify() {
+  if (getResult().getType().getIntOrFloatBitWidth() !=
+      getLhs().getType().getIntOrFloatBitWidth() +
+          getRhs().getType().getIntOrFloatBitWidth())
+    return emitOpError("expects a result as wide as both operands together");
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
 // Enumerations
 //===----------------------------------------------------------------------===//
 

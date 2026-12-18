@@ -641,3 +641,18 @@ func.func @bitscan() -> (!ap.int, !ap.int, !ap.int, !ap.int, !ap.int, !ap.int) {
   %cz = ap.bits.count_ones %z
   return %h, %l, %c, %hz, %lz, %cz : !ap.int, !ap.int, !ap.int, !ap.int, !ap.int, !ap.int
 }
+
+// A carry-less product of constants folds to a constant whose width is the
+// sum of the widths of the operands.
+// CHECK-LABEL: func.func @clmul
+// CHECK: %[[P:.*]] = ap.bits.constant 497 : i12
+// CHECK: %[[Z:.*]] = ap.bits.constant 0 : i8
+// CHECK: return %[[P]], %[[Z]]
+func.func @clmul() -> (!ap.bits, !ap.bits) {
+  %a = ap.bits.constant 45 : i8
+  %b = ap.bits.constant 13 : i4
+  %z = ap.bits.constant 0 : i4
+  %p = ap.bits.clmul %a, %b
+  %q = ap.bits.clmul %z, %z
+  return %p, %q : !ap.bits, !ap.bits
+}

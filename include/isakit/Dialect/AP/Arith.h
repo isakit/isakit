@@ -36,6 +36,9 @@ APInt highestSetBit(const APInt &bits);
 APInt lowestSetBit(const APInt &bits);
 /// The number of set bits.
 APInt countOnes(const APInt &bits);
+/// The carry-less product of two bitvectors, whose width is the sum of their
+/// widths.
+APInt clmul(const APInt &a, const APInt &b);
 
 /// Returns the value as an unsigned 64-bit integer if it is not negative and
 /// at most the limit.

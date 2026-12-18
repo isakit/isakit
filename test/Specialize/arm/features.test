@@ -1,6 +1,6 @@
 ; PMULL of doublewords always takes an exception without FEAT_PMULL, which
 ; selected features implement from the checks of the decode that apply to the
-; selected instruction.
+; selected instruction, and with it multiplies with one isa.clmul.
 ;
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
@@ -20,3 +20,4 @@
 ; UNDEFINED-SAME: !isa.enum<"Outcome", ["Cut_AArch64_TakeException"]>
 ; RETIRED: func.func @pmull_1q
 ; RETIRED-SAME: !isa.enum<"Outcome", ["Retired"]>
+; RETIRED: isa.clmul %{{.*}}, %{{.*}} : (i64, i64) -> i128

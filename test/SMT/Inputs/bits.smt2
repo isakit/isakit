@@ -4,7 +4,9 @@
 (assert (not (and (= outcome1 Outcome.Retired) (= s1.A #x9e) (= s1.B #xe5)
                   (= s1.C #xe4) (= s1.W #x00e4) (= s1.F #b1)
                   (= s1.Rep #xddd) (= s1.Cat #b11011011011011)
-                  (= s1.D #x04) (= s1.E #xff) (= s1.Rm #x02) (= s1.Sm #xe3))))
+                  (= s1.D #x04) (= s1.E #xff) (= s1.Rm #x02) (= s1.Sm #xe3)
+                  (= s1.Clmul #x1f1) (= s1.Clmul1 #b010110110)
+                  (= s1.Clmul64 #x111e111e111e111e111e111e111e111e))))
 (check-sat)
 (pop 1)
 ; A division by zero gives zero and a remainder by zero the dividend.

@@ -802,6 +802,13 @@ bool Machine::Impl::execute(Operation &op) {
       .Case([&](ap::BitsCountOnesOp o) {
         return integer(o, num::countOnes(Bv(o.getOperand())));
       })
+      .Case([&](ap::BitsClmulOp o) {
+        const APInt &a = Bv(o.getLhs()), &b = Bv(o.getRhs());
+        if (a.getBitWidth() + b.getBitWidth() > options.maxBits)
+          return resourceError(o.getLoc(),
+                               "a carry-less product exceeds the bit limit");
+        return bits(o, num::clmul(a, b));
+      })
       .Case([&](ap::BitsToSIntOp o) {
         return maybeInt(o, num::toSInt(Bv(o.getOperand())));
       })
@@ -1192,6 +1199,11 @@ bool Machine::Impl::execute(Operation &op) {
             r = a.urem(b);
         }
         return set(o, fromBuiltin(r, o.getType()));
+      })
+      .Case([&](ISA::ClmulOp o) {
+        return set(
+            o, fromBuiltin(num::clmul(builtin(o.getLhs()), builtin(o.getRhs())),
+                           o.getType()));
       })
       .Case([&](circt::comb::ICmpOp o) {
         APInt a = builtin(o.getLhs()), b = builtin(o.getRhs());

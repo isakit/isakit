@@ -262,6 +262,7 @@ LogicalResult Emitter::run(llvm::raw_ostream &os) {
   func::FuncOp root;
   if (failed(selectRoot(root)))
     return failure();
+  expandClmul(module);
   if (failed(prepare(module, "SMT")))
     return failure();
 

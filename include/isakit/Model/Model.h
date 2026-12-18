@@ -33,6 +33,11 @@ namespace isakit::model {
 /// is an error that names the backend.
 mlir::LogicalResult prepare(mlir::ModuleOp module, llvm::StringRef backend);
 
+/// Replaces each isa.clmul with the exclusive or of the shifted copies of its
+/// right operand that the bits of its left operand select, for backends that
+/// have no carry-less multiplication.
+void expandClmul(mlir::ModuleOp module);
+
 /// Returns the width of an index into an array of `length` elements.
 unsigned indexWidth(uint64_t length);
 

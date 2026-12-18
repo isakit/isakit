@@ -76,6 +76,9 @@
 // CHECK-DAG: .extractLsb' 2 4
 // CHECK-DAG: .getLsbD 7
 // CHECK-DAG: BitVec.replicate 3
+// CHECK-DAG: Isakit.clmul 12 x1 x{{[0-9]+}}
+// CHECK-DAG: Isakit.clmul 9 (BitVec.ofBool x2) x0
+// CHECK-DAG: Isakit.clmul 128
 // CHECK-DAG: (BitVec.ofBool x2) ++ x0 ++ x{{[0-9]+}} ++ (BitVec.ofBool x{{[0-9]+}})
 // CHECK-DAG: .setWidth 16
 // CHECK-DAG: .signExtend 16
@@ -87,7 +90,9 @@ func.func @bits(%a: i8 {isa.input = "encoding[7:0]"},
     -> (!O {isa.output = "outcome"}, i8 {isa.output = "global:A"},
         i8 {isa.output = "global:B"}, i8 {isa.output = "global:C"},
         i16 {isa.output = "global:W"}, i1 {isa.output = "global:F"},
-        i12 {isa.output = "global:Rep"}, i14 {isa.output = "global:Cat"})
+        i12 {isa.output = "global:Rep"}, i14 {isa.output = "global:Cat"},
+        i12 {isa.output = "global:Clmul"}, i9 {isa.output = "global:Clmul1"},
+        i128 {isa.output = "global:Clmul64"})
     attributes {isa.encoding = "011000000000000xxxxxxxxxxxxxxxxx"} {
   %one = hw.constant 1 : i8
   %bnz = comb.or %b, %one : i8
@@ -135,9 +140,14 @@ func.func @bits(%a: i8 {isa.input = "encoding[7:0]"},
   %zc = arith.extui %c : i1 to i16
   %w1 = comb.add %za, %sa, %zc : i16
   %t = arith.trunci %w1 : i16 to i8
+  %cl = isa.clmul %b, %mid : (i8, i4) -> i12
+  %cl1 = isa.clmul %c, %a : (i1, i8) -> i9
+  %a64 = comb.replicate %a : (i8) -> i64
+  %b64 = comb.replicate %b : (i8) -> i64
+  %cl64 = isa.clmul %b64, %a64 : (i64, i64) -> i128
   %r = isa.enum.constant "Retired" : !O
-  return %r, %s1, %sel, %t, %w1, %f, %rep, %cat
-      : !O, i8, i8, i8, i16, i1, i12, i14
+  return %r, %s1, %sel, %t, %w1, %f, %rep, %cat, %cl, %cl1, %cl64
+      : !O, i8, i8, i8, i16, i1, i12, i14, i12, i9, i128
 }
 
 // CHECK-LABEL: def data

@@ -4023,6 +4023,44 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
                   });
     return result(bitsOf(p, r));
   }
+  if (isa<ap::BitsClmulOp>(op)) {
+    unsigned width = widthOfBits(operands[0]) + widthOfBits(operands[1]);
+    if (widthOfBits(operands[0]) == 0 || widthOfBits(operands[1]) == 0)
+      return result(PValue::of(RuntimeValue::bits(APInt(width, 0))));
+    // A static operand selects the shifted copies of the other, which are
+    // the same whichever operand is shifted.
+    for (size_t k = 0; k < 2; ++k) {
+      if (!operands[k].isStatic())
+        continue;
+      const APInt &c = operands[k].value.getBits();
+      if (c.isZero())
+        return result(PValue::of(RuntimeValue::bits(APInt(width, 0))));
+      Value other = bitsOperand(1 - k);
+      if (!other)
+        return false;
+      OpBuilder bld = at(p);
+      Value wide = comb::createZExt(bld, loc, other, width);
+      Value r;
+      for (unsigned i = 0; i < c.getBitWidth(); ++i) {
+        if (!c[i])
+          continue;
+        Value term =
+            i == 0 ? wide
+                   : comb::ShlOp::create(
+                         bld, loc, wide,
+                         hw::ConstantOp::create(bld, loc, APInt(width, i)))
+                         .getResult();
+        r = r ? comb::XorOp::create(bld, loc, r, term).getResult() : term;
+      }
+      return result(bitsOf(p, r));
+    }
+    Value a = bitsOperand(0), b = bitsOperand(1);
+    if (!a || !b)
+      return false;
+    OpBuilder bld = at(p);
+    Value r = ISA::ClmulOp::create(bld, loc, bld.getIntegerType(width), a, b);
+    return result(bitsOf(p, r));
+  }
   if (isa<ap::BitsNotOp>(op)) {
     std::optional<SmallVector<Segment>> segments =
         segmentsOf(p, operands[0], loc);

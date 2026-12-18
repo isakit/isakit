@@ -169,3 +169,11 @@ func.func @arbitrary_huge_ranges() -> !ap.int {
   %a = isa.arbitrary ranges [2147483648] : !ap.int
   return %a : !ap.int
 }
+
+// -----
+
+func.func @bad_clmul(%a: i64, %b: i64) -> i64 {
+  // expected-error @+1 {{expects a result as wide as both operands together}}
+  %p = isa.clmul %a, %b : (i64, i64) -> i64
+  return %p : i64
+}

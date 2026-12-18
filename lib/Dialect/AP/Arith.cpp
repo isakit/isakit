@@ -26,6 +26,18 @@ APInt num::lowestSetBit(const APInt &bits) {
 
 APInt num::countOnes(const APInt &bits) { return integer(bits.popcount()); }
 
+APInt num::clmul(const APInt &a, const APInt &b) {
+  unsigned width = a.getBitWidth() + b.getBitWidth();
+  APInt result(width, 0);
+  if (width == 0)
+    return result;
+  APInt wide = b.zext(width);
+  for (unsigned i = 0; i < a.getBitWidth(); ++i)
+    if (a[i])
+      result ^= wide.shl(i);
+  return result;
+}
+
 /// Sign-extends both values to a common width with `extra` spare bits.
 static std::pair<APInt, APInt> widen(const APInt &a, const APInt &b,
                                      unsigned extra = 0) {

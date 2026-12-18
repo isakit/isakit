@@ -475,6 +475,19 @@ def AP_BitsCountOnesOp
   let summary = "the number of set bits";
 }
 
+def AP_BitsClmulOp : AP_Op<"bits.clmul"> {
+  let summary = "carry-less multiplication";
+  let description = [{
+    The product of the inputs as polynomials over GF(2), whose width is the
+    sum of their widths: the exclusive or of `rhs`, zero extended to that
+    width and shifted left by `i`, for each set bit `i` of `lhs`.
+  }];
+  let arguments = (ins AP_BitsType:$lhs, AP_BitsType:$rhs);
+  let results = (outs AP_BitsType:$result);
+  let assemblyFormat = "$lhs `,` $rhs attr-dict";
+  let hasFolder = 1;
+}
+
 def AP_BitsAssumeWidthOp : AP_Op<"bits.assume_width"> {
   let summary = "a bitvector proved to have a width";
   let description = [{

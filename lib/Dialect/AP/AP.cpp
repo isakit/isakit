@@ -836,6 +836,14 @@ OpFoldResult BitsCountOnesOp::fold(FoldAdaptor adaptor) {
   return getInt(getContext(), num::countOnes(*a));
 }
 
+OpFoldResult BitsClmulOp::fold(FoldAdaptor adaptor) {
+  std::optional<APInt> a = bitsValue(adaptor.getLhs());
+  std::optional<APInt> b = bitsValue(adaptor.getRhs());
+  if (!a || !b || a->getBitWidth() + b->getBitWidth() > maxFoldBits)
+    return {};
+  return getBits(getContext(), num::clmul(*a, *b));
+}
+
 OpFoldResult BitsToSIntOp::fold(FoldAdaptor adaptor) {
   std::optional<APInt> a = bitsValue(adaptor.getOperand());
   if (!a || !foldable(*a))

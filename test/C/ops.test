@@ -9,6 +9,7 @@
 ; RUN: %t/checks | FileCheck %s --check-prefix=RESULT
 
 ; HEADER: typedef unsigned _BitInt(1) isakit_b1;
+; HEADER: static inline isakit_b128 isakit_clmul_64_64_128(isakit_b64 a, isakit_b64 b) {
 ; HEADER: #define ISAKIT_OUTCOME_Retired 2
 ; HEADER: #define ISAKIT_OUTCOME_Undecoded 3
 ; HEADER: typedef uint8_t isakit_e_Mode;

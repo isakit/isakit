@@ -1503,6 +1503,12 @@ Value BodyImporter::shapeOf(const asl::Type *type,
   return boolConst(true);
 }
 
+/// Returns whether a function of the specification, outside the standard
+/// library, has an operation of its own.
+static bool isSpecificationBuiltin(StringRef name) {
+  return name.split('-').first == "PolynomialMult";
+}
+
 std::optional<Value> BodyImporter::call(const asl::Call &call,
                                         const asl::Expr *e) {
   auto declIt = m.funcDecls.find(call.name);
@@ -1518,7 +1524,7 @@ std::optional<Value> BodyImporter::call(const asl::Call &call,
   SmallVector<Value> args;
   for (const asl::Expr *arg : call.args)
     args.push_back(expr(arg));
-  if (declIt->second->builtin)
+  if (declIt->second->builtin || isSpecificationBuiltin(call.name))
     if (std::optional<Value> result = builtin(call.name, operands, args))
       return e ? refine(*result, e->type) : *result;
   if (!declIt->second->body) {
@@ -1658,6 +1664,9 @@ std::optional<Value> BodyImporter::builtin(StringRef name,
       return ap::BitsLowestSetBitOp::create(b, loc, x).getResult();
     return ap::BitsCountOnesOp::create(b, loc, x).getResult();
   }
+  if (base == "PolynomialMult" && params.size() == 2 && args.size() == 2 &&
+      isBits(args[0]) && isBits(args[1]))
+    return ap::BitsClmulOp::create(b, loc, args[0], args[1]).getResult();
   // The alignments of bitvectors to powers of two keep or clear the bits
   // below a mask of ones shifted by the exponent.
   if ((base == "AlignDown" || base == "AlignUp" || base == "AlignDownP2" ||

@@ -33,6 +33,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <tuple>
 
 using namespace mlir;
 using namespace isakit::spec;
@@ -182,6 +183,8 @@ private:
   bool hadError = false;
 
   std::set<unsigned> widths;
+  /// The widths of the operands and the result of each carry-less product.
+  std::set<std::tuple<unsigned, unsigned, unsigned>> clmuls;
   SmallVector<ISA::EnumType> enums;
   llvm::StringMap<ISA::EnumType> enumsByName;
   llvm::StringSet<> labelNames;
@@ -223,6 +226,13 @@ private:
   std::string aggregateLiteral(Attribute attr, Type type);
   std::string operand(Value v);
   unsigned width(Value v) { return v.getType().getIntOrFloatBitWidth(); }
+  /// Returns the name of the helper of a carry-less product.
+  static std::string
+  clmulName(const std::tuple<unsigned, unsigned, unsigned> &key) {
+    auto [m, n, w] = key;
+    return "isakit_clmul_" + std::to_string(m) + "_" + std::to_string(n) + "_" +
+           std::to_string(w);
+  }
   std::string define(Value v);
   void line(const Twine &text) { body += text.str() + "\n"; }
   std::optional<std::string> expression(Operation &op);
@@ -616,6 +626,12 @@ std::optional<std::string> Emitter::expression(Operation &op) {
     return std::nullopt;
   };
 
+  if (auto clmul = dyn_cast<ISA::ClmulOp>(op)) {
+    std::tuple<unsigned, unsigned, unsigned> key = {
+        width(clmul.getLhs()), width(clmul.getRhs()), width(clmul)};
+    clmuls.insert(key);
+    return clmulName(key) + "(" + x(0) + ", " + x(1) + ")";
+  }
   if (isa<comb::AddOp>(op))
     return join("+");
   if (isa<comb::MulOp>(op))
@@ -1286,6 +1302,17 @@ void Emitter::emitHeader(llvm::raw_ostream &os) {
     os << "typedef unsigned _BitInt(" << std::max(w, 1u) << ") isakit_b" << w
        << ";\n";
   os << "\n";
+  for (const auto &key : clmuls) {
+    auto [m, n, w] = key;
+    std::string r = "isakit_b" + std::to_string(w);
+    os << "static inline " << r << " " << clmulName(key) << "(isakit_b" << m
+       << " a, isakit_b" << n << " b) {\n"
+       << "  " << r << " r = 0;\n"
+       << "  for (unsigned i = 0; i < " << m << "; ++i)\n"
+       << "    if ((a >> i) & 1)\n"
+       << "      r ^= (" << r << ")b << i;\n"
+       << "  return r;\n}\n\n";
+  }
 
   os << "typedef " << labelStorage(iface->outcomes.size())
      << " isakit_outcome;\n";
