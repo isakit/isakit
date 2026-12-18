@@ -3,7 +3,7 @@
 ISAKit provides scalable, industrial-grade compiler infrastructure for doing
 formal methods work with modern ISA specifications. It is an MLIR-based
 compiler for ISA specification languages that can convert semantics into Lean
-and SMT-LIB for use in automated proofs.
+and SMT-LIB for use in interactive and automated proofs.
 
 ISAKit currently supports Arm's ASL language, and can process the official Arm
 architecture semantics, as specified in ASL.
@@ -13,16 +13,9 @@ language frontends. The next goal is to support Intel's ISA language, used to
 specify Intel's official semantics of x86-64. In the future we may also support
 Sail in order to be able to import the official RISC-V specification.
 
-# Features
+![ISAKit compiler pipeline](assets/pipeline.svg)
 
-ISAKit includes powerful optimization and partial evaluation facilities. The
-ASL frontend consumes a serialized AST representation produced by Arm's
-`aslref` tool (ASL parsing and typechecking is handled by `aslref`). The
-representation is then imported into ISAKit's internal dialects. From there,
-the representation is optimized and then lowered to either SMT-LIB or Lean (or
-more backends in the future). Optimization makes use of MLIR's standard passes
-such as constant propagation and dead code elimination, and also applies
-CIRCT's extensive bitvector canonicalizations to simplify boolean expressions.
+---
 
 You can use ISAKit to prove things about the Arm specification itself or about
 Arm programs or Arm instructions.
@@ -33,6 +26,21 @@ heavily-optimized industrial-grade tools.
 
 ISAKit is currently heavily in development. Please use it and report your
 feedback.
+
+# Features
+
+* Powerful optimizations. ISAKit is built on top of MLIR's built-in
+optimization passes, as well as CIRCT's extensive combinational logic
+canonicalizations and simplifications.
+
+* First-class partial evaluation. You specify the encodings to
+evaluate, including with arbitary bits marked symbolic, and ISAKit will
+generate the semantics based on partial evaluation of the ISA specification.
+
+* Fast compilation (within reason). Generating combined and optimized semantics
+for 401 userspace instructions from the full Arm specification takes ~20s (AMD
+Ryzen 9 7950X). Generating the serialized Arm specification from the original
+ASL source code takes ~3s.
 
 # Specifications
 
@@ -52,7 +60,7 @@ TODO
 
 # Examples
 
-## Proof about Arm ADD
+## Lean Proof about Arm ADD
 
 Here is how you would prove that `ADD X3, X2, #n` results in a machine state of
 `X3 = X2 + n`.
@@ -183,7 +191,6 @@ cmake -G Ninja -S . -B build/isakit \
     -DMLIR_DIR=$PWD/build/llvm/lib/cmake/mlir \
     -DCIRCT_DIR=$PWD/build/circt/lib/cmake/circt
 cmake --build build/isakit
-cmake --build build/isakit --target check-isakit
 ```
 
 # Resources
