@@ -3,9 +3,10 @@
 # from the circt submodule and installs them into a prefix. The isakit step
 # builds isakit against that prefix and installs its distribution components
 # into a staging directory. The package step archives the staging directory
-# as a tarball, and its sysroot as a second tarball that the driver takes
-# with --sysroot, each with its checksum. The version step prints the version
-# of the CMake project.
+# without its sysroot as a tarball, and the sysroot as a second tarball, each
+# with its checksum. The sysroot holds specifications under their own licenses
+# and is distributed only in its own tarball. The version step prints the
+# version of the CMake project.
 #
 # Usage: dist/release.sh STEP...
 #
@@ -122,7 +123,8 @@ package() {
         exit 1
     fi
     mkdir -p "$WORK_DIR/dist"
-    tar -C "$WORK_DIR/stage" -cJf "$WORK_DIR/dist/$NAME.tar.xz" "$NAME"
+    tar -C "$WORK_DIR/stage" -cJf "$WORK_DIR/dist/$NAME.tar.xz" \
+        --exclude="$NAME/share/isakit/sysroot" "$NAME"
     tar -C "$STAGE_DIR/share/isakit" -cJf "$WORK_DIR/dist/$SYSROOT_NAME.tar.xz" \
         --transform "s,^sysroot,$SYSROOT_NAME," sysroot
     for archive in "$NAME.tar.xz" "$SYSROOT_NAME.tar.xz"; do

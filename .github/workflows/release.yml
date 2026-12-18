@@ -2,9 +2,11 @@
 # directory, and uploads them as the artifacts isakit-linux-x86_64 and
 # isakit-sysroot. A tag must name the version of the CMake project, as in
 # v0.1.0, and also creates a draft GitHub release with both tarballs, whose
-# notes are written by hand. A manual run names its tarballs after the version
-# and the commit, as in 0.1.0-dev.0123456789ab. The tarball runs on systems
-# with the glibc of the runner or newer.
+# notes are written by hand. The release tarball does not contain the
+# sysroot, so the sysroot can be withdrawn by deleting its asset alone. A
+# manual run names its tarballs after the version and the commit, as in
+# 0.1.0-dev.0123456789ab. The tarball runs on systems with the glibc of the
+# runner or newer.
 name: Release
 
 on:

@@ -210,9 +210,19 @@ Sail with a plugin that we provide.
 A prebuilt release of the ISAKit tool is available for download from the GitHub
 releases. The releases page also provides a prebuilt sysroot containing
 serialized forms of the ISA specifications that ISAKit supports, so you will
-also want to download that. If you rename the downloaded sysroot `sysroot/` in
-the downloaded toolchain directory, the `isakit` binary will automatically find
-it (otherwise you can specify the path with `--sysroot`).
+also want to download that. If you move the downloaded sysroot to
+`share/isakit/sysroot/` in the downloaded toolchain directory, the `isakit`
+binary will automatically find it (otherwise you can specify the path with
+`--sysroot` or the `ISAKIT_SYSROOT` environment variable).
+
+```
+tar -xJf isakit-0.1.0-linux-x86_64.tar.xz
+tar -xJf isakit-0.1.0-sysroot.tar.xz
+mv isakit-0.1.0-sysroot isakit-0.1.0-linux-x86_64/share/isakit/sysroot
+```
+
+You can check where `isakit` looks for the sysroot with `isakit
+--print-sysroot`.
 
 ## Building from source
 
@@ -305,4 +315,7 @@ Not at the moment. ISAKit models one core running sequentially.
 
 # AI Assistance
 
-This project has been written with significant AI assistance and review.
+This project has been written with significant AI assistance and review. It may
+be more accurate to say this was created with human assistance rather than AI
+assistance, although it is hard to judge the importance of human vs. AI
+contributions in this new age of wonders and terrors.
