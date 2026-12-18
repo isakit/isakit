@@ -90,6 +90,26 @@ if cc:
         config.available_features.add("c-compiler")
         config.substitutions.append(("%cc", cc + " -std=c23"))
 
+# The RISC-V user-mode runtime runs programs that clang builds for RV64 and
+# lld links.
+if cc and shutil.which("ld.lld"):
+    probe = subprocess.run(
+        [cc, "--target=riscv64-linux-gnu", "-c", "-x", "assembler", "-", "-o",
+         os.devnull],
+        input=b"nop\n",
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if probe.returncode == 0:
+        config.available_features.add("riscv-cc")
+        config.substitutions.append(
+            (
+                "%riscv_cc",
+                cc + " --target=riscv64-linux-gnu -mabi=lp64 -mno-relax"
+                " -nostdlib -static -fuse-ld=lld",
+            )
+        )
+
 # The user-mode runtime runs programs built by an AArch64 Linux compiler.
 aarch64_cc = shutil.which("aarch64-linux-gnu-gcc")
 if aarch64_cc:

@@ -1,0 +1,47 @@
+; The RISC-V user-mode runtime runs RV64 programs on a C model of the
+; sail-riscv model in user mode.
+; REQUIRES: sail, sail-riscv, c-compiler, riscv-cc
+; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
+; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
+; RUN:   -o %t.msgpack --isakit-encodings %t.json --all-modules \
+; RUN:   riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/riscv-user.yaml --c-project=%t.dir/emu --c-checks=100
+; RUN: FileCheck %s --check-prefix=MAKE < %t.dir/emu/Makefile
+; RUN: make -s -C %t.dir/emu CC="%cc" all check | FileCheck %s --check-prefix=CHECKS
+; RUN: %riscv_cc -march=rv64i %S/Inputs/riscv/hello.S -o %t.dir/hello
+; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/hello; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=HELLO
+; RUN: %riscv_cc -O2 -march=rv64ima_zicsr_zifencei -ffreestanding -fno-builtin \
+; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/program.c -o %t.dir/program
+; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/program a b; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM
+
+; A Sail specification takes the common runtime and the RISC-V one.
+; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv64/cuts.c runtime/riscv64/main.c
+
+; CHECKS: 100 of 100 checks passed
+
+; HELLO: Hello, RISC!
+; HELLO-NEXT: status 7
+
+; The results agree with qemu-riscv64.
+; PROGRAM: argc 3
+; PROGRAM-NEXT: primes 1229
+; PROGRAM-NEXT: collatz 524
+; PROGRAM-NEXT: fib 6765
+; PROGRAM-NEXT: div -123456
+; PROGRAM-NEXT: rem -789
+; PROGRAM-NEXT: divu 18446744073586094
+; PROGRAM-NEXT: mulh -7
+; PROGRAM-NEXT: lbu 250
+; PROGRAM-NEXT: lb -6
+; PROGRAM-NEXT: lhu 1027
+; PROGRAM-NEXT: lw 134678266
+; PROGRAM-NEXT: ld 578438748019294721
+; PROGRAM-NEXT: amoadd 45
+; PROGRAM-NEXT: cas 1099
+; PROGRAM-NEXT: amoorw 513
+; PROGRAM-NEXT: counters 1
+; PROGRAM-NEXT: status 3

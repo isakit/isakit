@@ -982,11 +982,14 @@ static bool writeCModel(const isakit::c::Files &files,
 
 /// Writes a Makefile next to the C model, with a copy of the user-mode
 /// runtime from the resource directory, that builds the model with the
-/// runtime and, with checks, the program of the checks.
+/// runtime and, with checks, the program of the checks. The runtime is its
+/// common part and the part of the guest architecture, RISC-V for a Sail
+/// specification and AArch64 otherwise.
 static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
                           bool checks) {
   SmallString<256> source(resourceDir);
   sys::path::append(source, "runtime");
+  StringRef arch = isSailFile(specFilename) ? "riscv64" : "aarch64";
   std::vector<std::string> runtime;
   std::error_code ec;
   for (sys::fs::recursive_directory_iterator it(source, ec), end;
@@ -995,6 +998,9 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
     if (ext != ".c" && ext != ".h")
       continue;
     StringRef relative = StringRef(it->path()).drop_front(source.size() + 1);
+    StringRef part = *sys::path::begin(relative);
+    if (part != "common" && part != arch)
+      continue;
     SmallString<256> to(cProject);
     sys::path::append(to, "runtime", relative);
     if (std::error_code e =

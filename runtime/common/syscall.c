@@ -1,9 +1,11 @@
 //===- syscall.c - Linux system calls of the user-mode runtime ------------===//
 //
-// Serves the AArch64 Linux system calls of a single-threaded program on the
-// host. Arguments and results that are pointers refer to guest memory, and
-// the structures whose layout differs between AArch64 and the host are
-// converted. Threads, signals, and new processes are not supported.
+// Serves the Linux system calls of a single-threaded program on the host, for
+// a guest architecture with the generic system call numbers and structures of
+// Linux, as AArch64 and RISC-V have. Arguments and results that are pointers
+// refer to guest memory, and the structures whose layout differs between the
+// guest and the host are converted. Threads, signals, and new processes are
+// not supported.
 //
 //===----------------------------------------------------------------------===//
 
@@ -113,25 +115,17 @@ enum {
   SYS_clone3 = 435,
 };
 
-// The flags of open that AArch64 and x86-64 encode differently.
-enum {
-  A64_O_DIRECTORY = 040000,
-  A64_O_NOFOLLOW = 0100000,
-  A64_O_DIRECT = 0200000,
-  A64_O_LARGEFILE = 0400000,
-};
-
 // The bit of O_LARGEFILE that the host kernel reports in the flags of a file.
 #if defined(__x86_64__)
 #define HOST_O_LARGEFILE 0100000
 #elif defined(__aarch64__)
-#define HOST_O_LARGEFILE A64_O_LARGEFILE
+#define HOST_O_LARGEFILE 0400000
 #else
 #define HOST_O_LARGEFILE 0
 #endif
 
-// The struct stat of AArch64, which follows the generic layout of Linux.
-struct a64_stat {
+// The struct stat of the guest, which follows the generic layout of Linux.
+struct guest_stat {
   uint64_t st_dev;
   uint64_t st_ino;
   uint32_t st_mode;
@@ -164,28 +158,30 @@ static const char *string(uint64_t address) {
 }
 
 static int open_flags(uint64_t flags) {
-  int host = (int)(flags & ~(uint64_t)(A64_O_DIRECTORY | A64_O_NOFOLLOW |
-                                       A64_O_DIRECT | A64_O_LARGEFILE));
-  if (flags & A64_O_DIRECTORY)
+  const struct guest_abi *g = &guest_abi;
+  int host = (int)(flags & ~(g->o_directory | g->o_nofollow | g->o_direct |
+                             g->o_largefile));
+  if (flags & g->o_directory)
     host |= O_DIRECTORY;
-  if (flags & A64_O_NOFOLLOW)
+  if (flags & g->o_nofollow)
     host |= O_NOFOLLOW;
-  if (flags & A64_O_DIRECT)
+  if (flags & g->o_direct)
     host |= O_DIRECT;
   return host;
 }
 
-static uint64_t a64_flags(int host) {
+static uint64_t guest_flags(int host) {
+  const struct guest_abi *g = &guest_abi;
   uint64_t flags = (uint64_t)host & ~(uint64_t)(O_DIRECTORY | O_NOFOLLOW |
                                                 O_DIRECT | HOST_O_LARGEFILE);
   if (host & O_DIRECTORY)
-    flags |= A64_O_DIRECTORY;
+    flags |= g->o_directory;
   if (host & O_NOFOLLOW)
-    flags |= A64_O_NOFOLLOW;
+    flags |= g->o_nofollow;
   if (host & O_DIRECT)
-    flags |= A64_O_DIRECT;
+    flags |= g->o_direct;
   if (host & HOST_O_LARGEFILE)
-    flags |= A64_O_LARGEFILE;
+    flags |= g->o_largefile;
   return flags;
 }
 
@@ -193,7 +189,7 @@ static int64_t put_stat(int64_t status, const struct stat *st,
                         uint64_t address) {
   if (status < 0)
     return -errno;
-  struct a64_stat out;
+  struct guest_stat out;
   memset(&out, 0, sizeof out);
   out.st_dev = st->st_dev;
   out.st_ino = st->st_ino;
@@ -279,7 +275,7 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     return result(dup3((int)a[0], (int)a[1], (int)a[2]));
   case SYS_fcntl:
     switch (a[1]) {
-    // The structures of locks and owners have the same layout on AArch64 and
+    // The structures of locks and owners have the same layout on the guest and
     // the host.
     case F_GETLK:
     case F_SETLK:
@@ -295,7 +291,7 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
                           pointer(a[2], sizeof(struct f_owner_ex))));
     case F_GETFL: {
       int flags = fcntl((int)a[0], F_GETFL);
-      return flags < 0 ? -errno : (int64_t)a64_flags(flags);
+      return flags < 0 ? -errno : (int64_t)guest_flags(flags);
     }
     case F_SETFL:
       return result(fcntl((int)a[0], F_SETFL, open_flags(a[2])));
@@ -411,7 +407,8 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
   // its default action, no signal blocked, and no alternate stack.
   case SYS_rt_sigaction:
     if (a[2])
-      memset(pointer(a[2], 32), 0, 32);
+      memset(pointer(a[2], guest_abi.sigaction_size), 0,
+             guest_abi.sigaction_size);
     return 0;
   case SYS_rt_sigprocmask:
     if (a[3] > 128)
@@ -470,7 +467,7 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     strcpy(u->nodename, "isakit");
     strcpy(u->release, "6.8.0");
     strcpy(u->version, "#1");
-    strcpy(u->machine, "aarch64");
+    strcpy(u->machine, guest_abi.machine);
     return 0;
   }
   case SYS_getrlimit:
@@ -523,6 +520,8 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     // The directory entries have the same layout on every architecture.
     return result(getdents64((int)a[0], pointer(a[1], a[2]), a[2]));
   default:
+    if (number == guest_abi.flush_icache)
+      return 0;
     if (getenv("ISAKIT_STATS"))
       fprintf(runtime_log, "isakit-user: unsupported system call %llu\n",
               (unsigned long long)number);
@@ -534,6 +533,8 @@ void syscall_run(struct isakit_state *s) {
   (void)s;
   uint64_t args[6];
   for (unsigned i = 0; i < 6; ++i)
-    args[i] = guest_register(i);
-  guest_set_register(0, (uint64_t)dispatch(guest_register(8), args));
+    args[i] = guest_register(guest_abi.first_argument + i);
+  guest_set_register(
+      guest_abi.result_register,
+      (uint64_t)dispatch(guest_register(guest_abi.number_register), args));
 }

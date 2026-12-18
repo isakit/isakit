@@ -18,7 +18,7 @@
 
 ; MAKE: MODEL = model.c model-1.c
 ; MAKE-SAME: model-16.c
-; MAKE: RUNTIME = runtime/user/cuts.c runtime/user/main.c runtime/user/memory.c runtime/user/syscall.c
+; MAKE: RUNTIME = runtime/aarch64/cuts.c runtime/aarch64/main.c runtime/common/memory.c runtime/common/syscall.c
 
 ; CHECKS: 100 of 100 checks passed
 

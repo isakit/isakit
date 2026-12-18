@@ -2,9 +2,9 @@
 ; does, tested on a model with only the state that user mode requires.
 ; REQUIRES: c-compiler
 ; RUN: rm -rf %t && mkdir -p %t
-; RUN: %cc -O1 -I%S/Inputs/runtime -I%isakit_src/runtime/user \
-; RUN:   %S/Inputs/runtime/driver.c %isakit_src/runtime/user/memory.c \
-; RUN:   %isakit_src/runtime/user/syscall.c -o %t/driver
+; RUN: %cc -O1 -I%S/Inputs/runtime -I%isakit_src/runtime/common \
+; RUN:   %S/Inputs/runtime/driver.c %isakit_src/runtime/common/memory.c \
+; RUN:   %isakit_src/runtime/common/syscall.c -o %t/driver
 ; RUN: %t/driver %t/file | FileCheck %s
 
 ; CHECK: brk zero 1

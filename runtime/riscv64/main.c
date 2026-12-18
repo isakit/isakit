@@ -1,13 +1,14 @@
-//===- main.c - User mode of the C runtime --------------------------------===//
+//===- main.c - RISC-V user mode of the C runtime -------------------------===//
 //
-// Loads a statically linked AArch64 Linux executable into the guest address
+// Loads a statically linked RV64 Linux executable into the guest address
 // space, builds its initial stack as the Linux ABI specifies, and runs it on
-// the model one instruction at a time. An instruction that does not branch
-// advances the PC, and a supervisor call runs the system call on the host.
+// the model one instruction at a time. A retired instruction has written the
+// PC, and an environment call from user mode runs the system call on the host
+// and resumes after the instruction.
 //
 //===----------------------------------------------------------------------===//
 
-#include "user.h"
+#include "riscv64.h"
 
 #include <elf.h>
 #include <fcntl.h>
@@ -19,24 +20,47 @@
 #include <time.h>
 #include <unistd.h>
 
-#if !defined(ISAKIT_STATE_PC) || !defined(ISAKIT_STATE_R) ||                   \
-    !defined(ISAKIT_STATE_SP_EL0)
-#error "user mode requires a model that holds PC, R, and SP_EL0"
+#if !defined(ISAKIT_STATE_PC) || !defined(ISAKIT_STATE_x1) ||                  \
+    !defined(ISAKIT_STATE_x2) || !defined(ISAKIT_STATE_x10) ||                 \
+    !defined(ISAKIT_STATE_x17) || !defined(ISAKIT_STATE_x31)
+#error "user mode requires a model that holds PC and the registers x1 to x31"
 #endif
 
-#if !defined(ISAKIT_CUT_Hint_Branch) ||                                        \
-    !defined(ISAKIT_CUT_AArch64_TakeException)
-#error "user mode requires the cuts Hint_Branch and AArch64_TakeException"
+#ifndef ISAKIT_CUT_isakit_trap
+#error "user mode requires the cut isakit_trap"
+#endif
+
+#ifndef EM_RISCV
+#define EM_RISCV 243
 #endif
 
 // The load address of a position-independent executable.
 #define GUEST_PIE_BASE UINT64_C(0x10000000)
 
-// The hardware capabilities of the linux-user configuration: FP, ASIMD,
-// CRC32, and ATOMICS.
-#define GUEST_HWCAP UINT64_C(0x183)
+// The hardware capabilities of the user configuration, one bit for each
+// letter of an extension: A, I, and M.
+#define GUEST_HWCAP                                                            \
+  ((UINT64_C(1) << ('a' - 'a')) | (UINT64_C(1) << ('i' - 'a')) |               \
+   (UINT64_C(1) << ('m' - 'a')))
 
-extern int undefined_system;
+// The frequency of the time CSR, in ticks per second.
+#define GUEST_TIMEBASE UINT64_C(10000000)
+
+// The exception code of an environment call from user mode.
+#define CAUSE_USER_ECALL 8
+
+const struct guest_abi guest_abi = {
+    .machine = "riscv64",
+    .number_register = 17,
+    .first_argument = 10,
+    .result_register = 10,
+    .o_directory = 0200000,
+    .o_nofollow = 0400000,
+    .o_direct = 040000,
+    .o_largefile = 0100000,
+    .sigaction_size = 24,
+    .flush_icache = 259,
+};
 
 // A direct-mapped cache of the roots of instructions, so that an instruction
 // is decoded once.
@@ -48,7 +72,7 @@ static struct {
 struct isakit_state *guest_state;
 FILE *runtime_log;
 const char *guest_path;
-static uint64_t steps;
+static uint64_t steps, retired;
 
 _Noreturn void fatal(const char *format, ...) {
   fflush(stdout);
@@ -63,13 +87,27 @@ _Noreturn void fatal(const char *format, ...) {
   exit(127);
 }
 
+// The registers x1 to x31 are separate fields of the state.
+static isakit_b64 *register_field(unsigned n) {
+  struct isakit_state *s = guest_state;
+  isakit_b64 *fields[32] = {
+      NULL,    &s->x1,  &s->x2,  &s->x3,  &s->x4,  &s->x5,  &s->x6,  &s->x7,
+      &s->x8,  &s->x9,  &s->x10, &s->x11, &s->x12, &s->x13, &s->x14, &s->x15,
+      &s->x16, &s->x17, &s->x18, &s->x19, &s->x20, &s->x21, &s->x22, &s->x23,
+      &s->x24, &s->x25, &s->x26, &s->x27, &s->x28, &s->x29, &s->x30, &s->x31,
+  };
+  return n < 32 ? fields[n] : NULL;
+}
+
 uint64_t guest_register(unsigned n) {
-  return n < 31 ? (uint64_t)guest_state->R.e[n] : 0;
+  isakit_b64 *field = register_field(n);
+  return field ? (uint64_t)*field : 0;
 }
 
 void guest_set_register(unsigned n, uint64_t value) {
-  if (n < 31)
-    guest_state->R.e[n] = value;
+  isakit_b64 *field = register_field(n);
+  if (field)
+    *field = value;
 }
 
 struct image {
@@ -94,8 +132,8 @@ static struct image load_elf(const char *path) {
 
   Elf64_Ehdr *eh = (Elf64_Ehdr *)file;
   if (size < sizeof *eh || memcmp(eh->e_ident, ELFMAG, SELFMAG) ||
-      eh->e_ident[EI_CLASS] != ELFCLASS64 || eh->e_machine != EM_AARCH64)
-    fatal("%s is not an AArch64 ELF executable", path);
+      eh->e_ident[EI_CLASS] != ELFCLASS64 || eh->e_machine != EM_RISCV)
+    fatal("%s is not an RV64 ELF executable", path);
   if (eh->e_phoff > size ||
       (uint64_t)eh->e_phnum * sizeof(Elf64_Phdr) > size - eh->e_phoff)
     fatal("%s has program headers outside the file", path);
@@ -151,7 +189,6 @@ static uint64_t build_stack(const struct image *image, int argc, char **argv,
     args[i] = push(&sp, argv[i], strlen(argv[i]) + 1);
   for (int i = envc - 1; i >= 0; --i)
     envs[i] = push(&sp, envp[i], strlen(envp[i]) + 1);
-  uint64_t platform = push(&sp, "aarch64", 8);
   uint8_t random_bytes[16];
   for (int i = 0; i < 16; ++i)
     random_bytes[i] = (uint8_t)rand();
@@ -171,12 +208,10 @@ static uint64_t build_stack(const struct image *image, int argc, char **argv,
       {AT_GID, (uint64_t)getgid()},
       {AT_EGID, (uint64_t)getegid()},
       {AT_HWCAP, GUEST_HWCAP},
-      {AT_HWCAP2, 0},
       {AT_CLKTCK, 100},
       {AT_SECURE, 0},
       {AT_RANDOM, random_address},
       {AT_EXECFN, args[0]},
-      {AT_PLATFORM, platform},
       {AT_NULL, 0},
   };
   uint64_t words = 1 + (uint64_t)argc + 1 + (uint64_t)envc + 1 +
@@ -198,46 +233,53 @@ static uint64_t build_stack(const struct image *image, int argc, char **argv,
   return sp;
 }
 
-// Sets the System registers that Linux configures for EL0.
-static void reset(struct isakit_state *s) {
-#ifdef ISAKIT_STATE_SCTLR_EL1
-  // RES1 bits, M, C, SA, SA0, I, DZE, UCT, nTWI, nTWE, and UCI.
-  s->SCTLR_EL1 = UINT64_C(0x30d00800) | UINT64_C(0x405d01d);
-#endif
-#ifdef ISAKIT_STATE_MPIDR_EL1
-  s->MPIDR_EL1 = UINT64_C(0x80000000);
-#endif
-#ifdef ISAKIT_STATE_TCR_EL1
-  // TBI0, so that the top byte of an address at EL0 is ignored.
-  s->TCR_EL1 = UINT64_C(1) << 37;
-#endif
-  (void)s;
+// The time CSR counts at the timebase frequency from the start of the run.
+static uint64_t guest_time(const struct timespec *start) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  uint64_t ns = (uint64_t)(now.tv_sec - start->tv_sec) * UINT64_C(1000000000) +
+                (uint64_t)now.tv_nsec - (uint64_t)start->tv_nsec;
+  return ns / (UINT64_C(1000000000) / GUEST_TIMEBASE);
 }
 
-// Counts an instruction and reports the speed periodically.
+// Reports the speed periodically, after an instruction that the count of
+// steps does not include yet.
 static void count(const struct timespec *start) {
-  if ((++steps & ((UINT64_C(1) << 26) - 1)) != 0)
+  uint64_t done = steps + 1;
+  if ((done & ((UINT64_C(1) << 26) - 1)) != 0)
     return;
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
   double elapsed = (double)(now.tv_sec - start->tv_sec) +
                    (double)(now.tv_nsec - start->tv_nsec) * 1e-9;
   fprintf(runtime_log, "isakit-user: %llu instructions, %.2f MIPS\n",
-          (unsigned long long)steps, (double)steps / elapsed * 1e-6);
+          (unsigned long long)done, (double)done / elapsed * 1e-6);
 }
 
-static const char *exception_name(unsigned type) {
-  switch (type) {
-  case ISAKIT_Exception_Uncategorized:
-    return "undefined instruction";
-  case ISAKIT_Exception_SPAlignment:
-    return "stack pointer alignment fault";
-  case ISAKIT_Exception_PCAlignment:
-    return "PC alignment fault";
-  case ISAKIT_Exception_DataAbort:
-    return "data abort";
-  case ISAKIT_Exception_SoftwareBreakpoint:
+static const char *cause_name(unsigned cause) {
+  switch (cause) {
+  case 0:
+    return "instruction address misaligned";
+  case 1:
+    return "instruction access fault";
+  case 2:
+    return "illegal instruction";
+  case 3:
     return "breakpoint";
+  case 4:
+    return "load address misaligned";
+  case 5:
+    return "load access fault";
+  case 6:
+    return "store address misaligned";
+  case 7:
+    return "store access fault";
+  case 12:
+    return "instruction page fault";
+  case 13:
+    return "load page fault";
+  case 15:
+    return "store page fault";
   default:
     return "exception";
   }
@@ -260,20 +302,33 @@ int main(int argc, char **argv) {
   struct image image = load_elf(argv[1]);
   guest_set_brk(image.end);
   extern char **environ;
-  s->SP_EL0 = build_stack(&image, argc - 1, argv + 1, environ);
+  s->x2 = build_stack(&image, argc - 1, argv + 1, environ);
   s->PC = image.entry;
-  reset(s);
 
   int stats = getenv("ISAKIT_STATS") != NULL;
   struct timespec start;
   clock_gettime(CLOCK_MONOTONIC, &start);
-  for (;;) {
+  for (;; ++steps) {
     uint64_t pc = s->PC;
     if (pc & 3)
-      fatal("PC alignment fault at PC 0x%llx", (unsigned long long)pc);
+      fatal("instruction address misaligned at PC 0x%llx",
+            (unsigned long long)pc);
     uint32_t instr;
     memcpy(&instr, guest_pointer(pc, 4), 4);
-    branch_taken = 0;
+    if ((instr & 3) != 3)
+      fatal("compressed instruction 0x%04x at PC 0x%llx, which the model "
+            "does not support",
+            instr & 0xffff, (unsigned long long)pc);
+#ifdef ISAKIT_STATE_mcycle
+    s->mcycle = steps;
+#endif
+#ifdef ISAKIT_STATE_minstret
+    s->minstret = retired;
+#endif
+#ifdef ISAKIT_STATE_mtime
+    if ((steps & 1023) == 0)
+      s->mtime = guest_time(&start);
+#endif
     unsigned slot = (instr * UINT32_C(2654435761)) >> 16;
     if (!decoded[slot].root || decoded[slot].instr != instr) {
       decoded[slot].instr = instr;
@@ -283,41 +338,26 @@ int main(int argc, char **argv) {
                                                 : ISAKIT_OUTCOME_Undecoded;
     if (stats)
       count(&start);
-    // Most instructions retire without branching.
-    if (outcome == ISAKIT_OUTCOME_Retired && !undefined_system) {
-      if (!branch_taken)
-        s->PC = pc + 4;
-      continue;
-    }
-#ifdef ISAKIT_OUTCOME_Exception_EndOfInstructionException
-    // An instruction that executes as a NOP ends early as retired.
-    if (outcome == ISAKIT_OUTCOME_Exception_EndOfInstructionException &&
-        s->payload.EndOfInstructionException.reason ==
-            ISAKIT_EndOfInstructionReason_Retired)
-      outcome = ISAKIT_OUTCOME_Retired;
-#endif
     if (outcome == ISAKIT_OUTCOME_Retired) {
-      if (undefined_system)
-        fatal("unsupported System register or instruction 0x%08x at PC "
-              "0x%llx",
-              instr, (unsigned long long)pc);
-      if (!branch_taken)
-        s->PC = pc + 4;
+      ++retired;
       continue;
     }
-    if (outcome == ISAKIT_OUTCOME_Cut_AArch64_TakeException) {
-      if (last_exception.type == ISAKIT_Exception_SupervisorCall) {
+    if (outcome == ISAKIT_OUTCOME_Cut_isakit_trap) {
+      if (last_trap.cause == CAUSE_USER_ECALL) {
         syscall_run(s);
+        reservation_clear();
         s->PC = pc + 4;
         continue;
       }
-      fatal("%s (exception %u, ISS 0x%llx, address 0x%llx) at PC 0x%llx, "
+      fatal("%s (exception code %u, trap value 0x%llx) at PC 0x%llx, "
             "instruction 0x%08x",
-            exception_name(last_exception.type), last_exception.type,
-            (unsigned long long)last_exception.iss,
-            (unsigned long long)last_exception.vaddress, (unsigned long long)pc,
-            instr);
+            cause_name(last_trap.cause), last_trap.cause,
+            (unsigned long long)last_trap.value, (unsigned long long)pc, instr);
     }
+    if (outcome == ISAKIT_OUTCOME_Undecoded)
+      fatal("instruction 0x%08x at PC 0x%llx, which the model does not "
+            "decode",
+            instr, (unsigned long long)pc);
     fatal("outcome %s at PC 0x%llx, instruction 0x%08x",
           isakit_outcome_names[outcome], (unsigned long long)pc, instr);
   }

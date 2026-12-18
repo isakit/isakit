@@ -9,6 +9,19 @@
 #include <string.h>
 #include <unistd.h>
 
+const struct guest_abi guest_abi = {
+    .machine = "aarch64",
+    .number_register = 8,
+    .first_argument = 0,
+    .result_register = 0,
+    .o_directory = 040000,
+    .o_nofollow = 0100000,
+    .o_direct = 0200000,
+    .o_largefile = 0400000,
+    .sigaction_size = 32,
+    .flush_icache = UINT64_MAX,
+};
+
 struct isakit_state *guest_state;
 FILE *runtime_log;
 const char *guest_path;
