@@ -98,6 +98,8 @@ struct Dyn {
   std::optional<Interval> range;
   /// The bits of a bitvector, least significant first.
   SmallVector<Segment> segments;
+  /// The labels an enumeration may hold, by index, when they are known.
+  std::optional<SmallVector<unsigned>> labels = std::nullopt;
 };
 
 struct Linear;
@@ -340,6 +342,8 @@ inline bool same(const PValue &a, const PValue &b) {
   case PValue::Kind::Dynamic:
     if (a.dyn == b.dyn)
       return true;
+    if (a.dyn->labels != b.dyn->labels)
+      return false;
     if (!a.dyn->segments.empty() || !b.dyn->segments.empty())
       return sameSegments(*a.dyn, *b.dyn);
     if (a.dyn->residual != b.dyn->residual)
@@ -676,7 +680,8 @@ private:
                                        Location loc);
   std::optional<RuntimeValue> lookahead(Path &p, Value v, Value forbidden,
                                         unsigned depth);
-  Type cutResultType(Path &p, Value result, Type type, Location loc);
+  Type cutResultType(Path &p, Value result, Type type, Location loc,
+                     SmallVectorImpl<std::optional<Interval>> &ranges);
   Type unionType(ArrayRef<PValue> vals, Type type);
 };
 

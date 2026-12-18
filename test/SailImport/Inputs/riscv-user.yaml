@@ -1,0 +1,14 @@
+include: ../../../spec/riscv/user.yaml
+encodings:
+  - LW
+  - SW
+  - AMOADD_W
+  - LR_W
+  - SC_W
+  - ECALL
+  - FENCE
+  - DIVW
+  - BEQ
+  - JALR
+  - encoding: '110000000001 xxxxx 010 xxxxx 1110011'
+    name: rdtime

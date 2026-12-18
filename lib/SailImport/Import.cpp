@@ -17,9 +17,11 @@
 //
 // A construct that cannot be imported is reported once per body, and the body
 // is dropped, so that the function or the global let becomes a declaration.
-// A function whose type cannot be lowered is not created, and each body that
-// calls it is dropped as well. A register whose type cannot be lowered is not
-// created, and one whose shape cannot be evaluated starts as poison.
+// A register whose type cannot be lowered is not created, and one whose shape
+// cannot be evaluated starts as poison. A use of such a register traps at the
+// innermost expression around it whose type lowers, as does a call to a
+// function whose type cannot be lowered when the call has a type that lowers,
+// and the rest of the body is imported.
 //
 //===----------------------------------------------------------------------===//
 
@@ -83,6 +85,9 @@ public:
   /// The result type of the function, or null in an initializer.
   Type resultType;
   bool failed = false;
+  /// Whether the body traps where it refers to a definition that could not be
+  /// imported.
+  bool partial = false;
 
   Value exp(const sail::Exp *e);
   Value expAt(const sail::Exp *e);
@@ -92,6 +97,7 @@ public:
     vars.insert(name, {v, isMutable});
   }
   Value fail(const Twine &message, Type type = {});
+  Value unsupported(const Twine &message, Type type);
   bool terminated();
   Value unit();
   Value tuple(ArrayRef<Value> elements);
@@ -147,11 +153,21 @@ private:
   Value join(Block *block, Value v);
 
   Value literal(const sail::Lit &lit);
-  Value readId(const sail::Id &id);
+  Value readId(const sail::Id &id, Type type = {});
   Value nexp(const sail::Nexp *n, bool quiet = false);
   Value constraint(const sail::Constraint *c, bool quiet = false);
   Value typeArgNexp(const sail::TypeArg *arg, bool quiet);
+  /// The type arguments of the type definitions that a refinement is inside,
+  /// each with the arguments of the scope it was written in.
+  struct RefineArgs
+      : llvm::StringMap<std::pair<const sail::Type *, const RefineArgs *>> {};
   Value refine(Value v, const sail::Type *t);
+  Value refineWith(Value v, const sail::Type *t, const RefineArgs &args,
+                   unsigned depth);
+  Value factNexp(const sail::TypeArg *arg);
+  /// The operation before which a refinement evaluates the operands of its
+  /// facts.
+  Operation *factPoint = nullptr;
   /// The shape of the argument of a type parameter, evaluated where the
   /// parameter is bound, or none when it has no shape.
   struct Fragment {
@@ -203,6 +219,9 @@ public:
                            ArrayRef<std::pair<StringRef, Type>> inst,
                            mlir::Location loc);
   var::GlobalOp getRegister(StringRef name);
+  StringRef unlowerableRegister(const sail::Exp *e);
+  bool importable(const sail::Exp *e, const TypeSubst &subst);
+  bool unlowerableRegisterId(const sail::Id &id);
   func::FuncOp getLet(StringRef name);
   func::FuncOp configAccessor(ArrayRef<StringRef> path, Type type,
                               mlir::Location loc);
@@ -260,6 +279,9 @@ private:
                  const TypeSubst &subst, unsigned depth);
   void indexDefs();
   void collectConfig(const sail::Exp *e);
+  /// The register whose type cannot be lowered that each expression refers
+  /// to, or an empty name.
+  DenseMap<const sail::Exp *, StringRef> unlowerableRefs;
   void importFunction(PendingBody &p);
   void finishConfig();
 };
@@ -660,8 +682,9 @@ func::FuncOp ModuleImporter::getLet(StringRef name) {
     else
       func::ReturnOp::create(body.b, body.loc, value);
   }
-  if (body.failed) {
+  if (body.failed || body.partial)
     ++failures;
+  if (body.failed) {
     op.getBody().dropAllReferences();
     op.getBody().getBlocks().clear();
     op.setPrivate();
@@ -688,16 +711,17 @@ func::FuncOp ModuleImporter::configAccessor(ArrayRef<StringRef> path, Type type,
   return op;
 }
 
-/// Adds the keys of the configuration reads in an expression to the fields of
-/// the configuration, unless their types cannot be lowered.
-void ModuleImporter::collectConfig(const sail::Exp *e) {
-  if (!e)
-    return;
+/// Calls a function on each expression directly inside an expression, and
+/// another on each identifier it assigns to.
+static void
+visitChildren(const sail::Exp *e,
+              llvm::function_ref<void(const sail::Exp *)> onExp,
+              llvm::function_ref<void(const sail::Id &)> onAssigned) {
   using K = sail::Exp::Kind;
   auto lexp = [&](const sail::LExp *l, auto &self) -> void {
     switch (l->kind) {
     case sail::LExp::Kind::Deref:
-      collectConfig(cast<sail::DerefLExp>(l)->exp);
+      onExp(cast<sail::DerefLExp>(l)->exp);
       return;
     case sail::LExp::Kind::Tuple:
     case sail::LExp::Kind::VectorConcat:
@@ -706,113 +730,113 @@ void ModuleImporter::collectConfig(const sail::Exp *e) {
       return;
     case sail::LExp::Kind::Vector:
       self(cast<sail::VectorLExp>(l)->lexp, self);
-      collectConfig(cast<sail::VectorLExp>(l)->index);
+      onExp(cast<sail::VectorLExp>(l)->index);
       return;
     case sail::LExp::Kind::VectorRange: {
       auto *r = cast<sail::VectorRangeLExp>(l);
       self(r->lexp, self);
-      collectConfig(r->high);
-      collectConfig(r->low);
+      onExp(r->high);
+      onExp(r->low);
       return;
     }
     case sail::LExp::Kind::Field:
       self(cast<sail::FieldLExp>(l)->lexp, self);
       return;
     case sail::LExp::Kind::Id:
+      onAssigned(cast<sail::IdLExp>(l)->id);
+      return;
     case sail::LExp::Kind::Typ:
+      onAssigned(cast<sail::TypLExp>(l)->id);
       return;
     }
   };
   switch (e->kind) {
   case K::Config:
-    if (Type type = lowerType(e->annot.type, {}))
-      configFields.insert(
-          {llvm::join(cast<sail::ConfigExp>(e)->key, "."), type});
     return;
   case K::Block:
   case K::Tuple:
   case K::Vector:
   case K::List:
     for (const sail::Exp *element : cast<sail::ListExp>(e)->elements)
-      collectConfig(element);
+      onExp(element);
     return;
   case K::Typ:
-    collectConfig(cast<sail::TypExp>(e)->exp);
+    onExp(cast<sail::TypExp>(e)->exp);
     return;
   case K::App:
     for (const sail::Exp *arg : cast<sail::AppExp>(e)->args)
-      collectConfig(arg);
+      onExp(arg);
     return;
   case K::If: {
     auto *i = cast<sail::IfExp>(e);
-    collectConfig(i->cond);
-    collectConfig(i->thenExp);
-    collectConfig(i->elseExp);
+    onExp(i->cond);
+    onExp(i->thenExp);
+    onExp(i->elseExp);
     return;
   }
   case K::Loop: {
     auto *l = cast<sail::LoopExp>(e);
-    collectConfig(l->measure);
-    collectConfig(l->cond);
-    collectConfig(l->body);
+    onExp(l->measure);
+    onExp(l->cond);
+    onExp(l->body);
     return;
   }
   case K::For: {
     auto *f = cast<sail::ForExp>(e);
-    collectConfig(f->from);
-    collectConfig(f->to);
-    collectConfig(f->step);
-    collectConfig(f->body);
+    onExp(f->from);
+    onExp(f->to);
+    onExp(f->step);
+    onExp(f->body);
     return;
   }
   case K::VectorAppend:
   case K::Cons:
   case K::Assert:
-    collectConfig(cast<sail::BinaryExp>(e)->lhs);
-    collectConfig(cast<sail::BinaryExp>(e)->rhs);
+    onExp(cast<sail::BinaryExp>(e)->lhs);
+    onExp(cast<sail::BinaryExp>(e)->rhs);
     return;
   case K::Struct:
     for (const sail::FExp *f : cast<sail::StructExp>(e)->fields)
-      collectConfig(f->value);
+      onExp(f->value);
     return;
   case K::StructUpdate:
-    collectConfig(cast<sail::StructUpdateExp>(e)->exp);
+    onExp(cast<sail::StructUpdateExp>(e)->exp);
     for (const sail::FExp *f : cast<sail::StructUpdateExp>(e)->fields)
-      collectConfig(f->value);
+      onExp(f->value);
     return;
   case K::Field:
-    collectConfig(cast<sail::FieldExp>(e)->exp);
+    onExp(cast<sail::FieldExp>(e)->exp);
     return;
   case K::Match:
   case K::Try:
-    collectConfig(cast<sail::MatchExp>(e)->exp);
+    onExp(cast<sail::MatchExp>(e)->exp);
     for (const sail::PExp *arm : cast<sail::MatchExp>(e)->arms) {
-      collectConfig(arm->guard);
-      collectConfig(arm->body);
+      onExp(arm->guard);
+      onExp(arm->body);
     }
     return;
   case K::Let:
   case K::InternalPlet:
-    collectConfig(cast<sail::LetExp>(e)->value);
-    collectConfig(cast<sail::LetExp>(e)->body);
+    onExp(cast<sail::LetExp>(e)->value);
+    onExp(cast<sail::LetExp>(e)->body);
     return;
   case K::Assign:
     lexp(cast<sail::AssignExp>(e)->lexp, lexp);
-    collectConfig(cast<sail::AssignExp>(e)->value);
+    onExp(cast<sail::AssignExp>(e)->value);
     return;
   case K::Var:
     lexp(cast<sail::VarExp>(e)->lexp, lexp);
-    collectConfig(cast<sail::VarExp>(e)->value);
-    collectConfig(cast<sail::VarExp>(e)->body);
+    onExp(cast<sail::VarExp>(e)->value);
+    onExp(cast<sail::VarExp>(e)->body);
     return;
   case K::Return:
   case K::Exit:
   case K::Throw:
   case K::InternalReturn:
-    collectConfig(cast<sail::UnaryExp>(e)->exp);
+    onExp(cast<sail::UnaryExp>(e)->exp);
     return;
   case K::InternalAssume:
-    collectConfig(cast<sail::InternalAssumeExp>(e)->exp);
+    onExp(cast<sail::InternalAssumeExp>(e)->exp);
     return;
   case K::Id:
   case K::Lit:
@@ -823,6 +847,72 @@ void ModuleImporter::collectConfig(const sail::Exp *e) {
   case K::Constraint:
     return;
   }
+}
+
+/// Adds the keys of the configuration reads in an expression to the fields of
+/// the configuration, unless their types cannot be lowered.
+void ModuleImporter::collectConfig(const sail::Exp *e) {
+  if (!e)
+    return;
+  if (auto *c = dyn_cast<sail::ConfigExp>(e)) {
+    if (Type type = lowerType(e->annot.type, {}))
+      configFields.insert({llvm::join(c->key, "."), type});
+    return;
+  }
+  visitChildren(
+      e, [&](const sail::Exp *child) { collectConfig(child); },
+      [](const sail::Id &) {});
+}
+
+/// Returns whether an expression imports without referring to a register
+/// whose type cannot be lowered outside an expression that can trap: it
+/// refers to none, its type lowers, or all of its children import.
+bool ModuleImporter::importable(const sail::Exp *e, const TypeSubst &subst) {
+  if (!e || unlowerableRegister(e).empty() || lowerType(e->annot.type, subst))
+    return true;
+  if (isa<sail::IdExp>(e))
+    return false;
+  bool all = true;
+  visitChildren(
+      e, [&](const sail::Exp *child) { all = all && importable(child, subst); },
+      [&](const sail::Id &id) { all = all && !unlowerableRegisterId(id); });
+  return all;
+}
+
+/// Returns whether an identifier names a register whose type cannot be
+/// lowered.
+bool ModuleImporter::unlowerableRegisterId(const sail::Id &id) {
+  const sail::RegisterDef *def = registerDefs.lookup(idName(id));
+  return def && !lowerType(def->type, {});
+}
+
+/// Returns a register whose type cannot be lowered that an expression reads
+/// or assigns, or an empty name.
+StringRef ModuleImporter::unlowerableRegister(const sail::Exp *e) {
+  if (!e)
+    return {};
+  auto it = unlowerableRefs.find(e);
+  if (it != unlowerableRefs.end())
+    return it->second;
+  auto unlowerable = [&](const sail::Id &id) -> StringRef {
+    return unlowerableRegisterId(id) ? id.name : StringRef();
+  };
+  StringRef found;
+  if (auto *i = dyn_cast<sail::IdExp>(e))
+    found = unlowerable(i->id);
+  else
+    visitChildren(
+        e,
+        [&](const sail::Exp *child) {
+          if (found.empty())
+            found = unlowerableRegister(child);
+        },
+        [&](const sail::Id &id) {
+          if (found.empty())
+            found = unlowerable(id);
+        });
+  unlowerableRefs[e] = found;
+  return found;
 }
 
 /// Creates the configuration global and the bodies of its accessors. The
@@ -955,8 +1045,11 @@ void ModuleImporter::importFunction(PendingBody &p) {
       }
     }
   }
-  if (!body.failed)
+  if (!body.failed) {
+    if (body.partial)
+      ++failures;
     return;
+  }
   ++failures;
   op.getBody().dropAllReferences();
   op.getBody().getBlocks().clear();
@@ -1042,6 +1135,23 @@ Value BodyImporter::fail(const Twine &message, Type type) {
     emitError(loc) << message;
   failed = true;
   return ub::PoisonOp::create(b, loc, type ? type : intType());
+}
+
+/// Ends the current block with a trap where the body refers to a definition
+/// that could not be imported, and continues in an unreachable block, so that
+/// the rest of the body is imported. Without the type of the reference, the
+/// body fails instead.
+Value BodyImporter::unsupported(const Twine &message, Type type) {
+  if (!type)
+    return fail(message);
+  if (!failed && !partial)
+    emitError(loc) << message;
+  partial = true;
+  if (!terminated())
+    ISA::UnreachableOp::create(b, loc, ("unsupported: " + message).str(),
+                               ISA::ErrorCode::UNR);
+  ensureOpen();
+  return ub::PoisonOp::create(b, loc, type);
 }
 
 Type BodyImporter::lower(const sail::Type *t) { return m.lowerType(t, subst); }
@@ -1598,42 +1708,172 @@ bool BodyImporter::shapeOf(const sail::Type *t, const TypeArgShapes &typeArgs,
 }
 
 /// Attaches the facts that a type gives about the result of a function
-/// without a body, as far as the type can be evaluated.
+/// without a body, as far as the type can be evaluated. Every field of a
+/// structure is extracted and refined, so that each one carries the facts of
+/// its type, and the structure is rebuilt from them. The operands of the facts
+/// are evaluated before the operation that defines the value, so that they
+/// are known when the result of a cut is typed.
 Value BodyImporter::refine(Value v, const sail::Type *t) {
-  for (unsigned depth = 0; t && depth < 16; ++depth) {
-    if (t->kind == sail::Type::Kind::Exist) {
-      t = t->result;
-      continue;
-    }
-    if (t->kind == sail::Type::Kind::Id) {
-      const sail::TypeDef *td = m.typeDef(idName(t->id));
-      if (td && td->kind == sail::TypeDef::Kind::Abbrev && td->quant.empty() &&
-          td->abbrev->kind == sail::TypeArg::Kind::Type) {
-        t = td->abbrev->type;
-        continue;
-      }
-    }
-    break;
+  Operation *saved = factPoint;
+  factPoint = v.getDefiningOp();
+  Value result = refineWith(v, t, {}, 0);
+  factPoint = saved;
+  return result;
+}
+
+/// Evaluates a numeric type argument of a fact.
+Value BodyImporter::factNexp(const sail::TypeArg *arg) {
+  OpBuilder::InsertionGuard guard(b);
+  if (factPoint)
+    b.setInsertionPoint(factPoint);
+  // The configuration accessors that a fact calls do not throw, so their
+  // calls need no handler, which would end the block.
+  Block *saved = handler;
+  handler = nullptr;
+  Value v = typeArgNexp(arg, true);
+  handler = saved;
+  return v;
+}
+
+Value BodyImporter::refineWith(Value v, const sail::Type *t,
+                               const RefineArgs &args, unsigned depth) {
+  if (!t || depth > 32)
+    return v;
+  if (t->kind == sail::Type::Kind::Exist)
+    return refineWith(v, t->result, args, depth + 1);
+  if (t->kind == sail::Type::Kind::Var) {
+    auto it = args.find(t->kid);
+    if (it == args.end())
+      return v;
+    return refineWith(v, it->second.first, *it->second.second, depth + 1);
   }
-  if (!t || t->kind != sail::Type::Kind::App)
+  auto structType = dyn_cast<hw::StructType>(v.getType());
+  auto refineFields = [&](auto typeOf, const RefineArgs &inner) -> Value {
+    SmallVector<Value> fields;
+    for (auto [i, field] : llvm::enumerate(structType.getElements())) {
+      Value f = hw::StructExtractOp::create(b, loc, v, field.name);
+      if (const sail::Type *ft = typeOf(i, field.name.getValue()))
+        f = refineWith(f, ft, inner, depth + 1);
+      fields.push_back(f);
+    }
+    return hw::StructCreateOp::create(b, loc, structType, fields);
+  };
+  if (t->kind == sail::Type::Kind::Tuple) {
+    if (!structType || structType.getElements().size() != t->types.size())
+      return v;
+    return refineFields(
+        [&](size_t i, StringRef) -> const sail::Type * { return t->types[i]; },
+        args);
+  }
+  if (t->kind != sail::Type::Kind::App && t->kind != sail::Type::Kind::Id)
     return v;
   std::string name = idName(t->id);
-  if ((name == "bitvector" || name == "bits") && t->args.size() == 1 &&
+  ArrayRef<const sail::TypeArg *> typeArgs =
+      t->kind == sail::Type::Kind::App ? t->args
+                                       : ArrayRef<const sail::TypeArg *>();
+  if ((name == "bitvector" || name == "bits") && typeArgs.size() == 1 &&
       isa<ap::BitsType>(v.getType())) {
-    if (Value width = typeArgNexp(t->args[0], true))
+    if (Value width = factNexp(typeArgs[0]))
       return ap::BitsAssumeWidthOp::create(b, loc, v, width);
     return v;
   }
-  if (name == "atom" && t->args.size() == 1 && isa<ap::IntType>(v.getType())) {
-    if (Value exact = typeArgNexp(t->args[0], true))
+  if (name == "atom" && typeArgs.size() == 1 && isa<ap::IntType>(v.getType())) {
+    if (Value exact = factNexp(typeArgs[0]))
       return ap::IntAssumeOp::create(b, loc, v, ValueRange{exact, exact});
     return v;
   }
-  if (name == "range" && t->args.size() == 2 && isa<ap::IntType>(v.getType())) {
-    Value lo = typeArgNexp(t->args[0], true);
-    Value hi = lo ? typeArgNexp(t->args[1], true) : Value();
+  if (name == "range" && typeArgs.size() == 2 &&
+      isa<ap::IntType>(v.getType())) {
+    Value lo = factNexp(typeArgs[0]);
+    Value hi = lo ? factNexp(typeArgs[1]) : Value();
     if (hi)
       return ap::IntAssumeOp::create(b, loc, v, ValueRange{lo, hi});
+    return v;
+  }
+  const sail::TypeDef *td = m.typeDef(name);
+  if (!td)
+    return v;
+  // The parameters of the definition are bound to the arguments, types to
+  // the argument with its scope and integers and booleans as type variables.
+  // Integer and boolean parameters are evaluated only when no type parameter
+  // could refer to a type variable of the same name.
+  RefineArgs inner;
+  SmallVector<std::pair<StringRef, Value>> numbers;
+  bool typeParams = llvm::any_of(td->quant, [](const sail::QuantItem &q) {
+    return !q.isConstraint && q.var.kind == sail::VarKind::Type;
+  });
+  unsigned index = 0;
+  for (const sail::QuantItem &q : td->quant) {
+    if (q.isConstraint)
+      continue;
+    if (index >= typeArgs.size())
+      return v;
+    const sail::TypeArg *arg = typeArgs[index++];
+    if (q.var.kind == sail::VarKind::Type) {
+      if (arg->kind != sail::TypeArg::Kind::Type)
+        return v;
+      inner[q.var.kid] = {arg->type, &args};
+    } else {
+      if (typeParams)
+        return v;
+      Value n;
+      if (q.var.kind == sail::VarKind::Int) {
+        n = factNexp(arg);
+      } else if (arg->kind == sail::TypeArg::Kind::Bool) {
+        OpBuilder::InsertionGuard guard(b);
+        if (factPoint)
+          b.setInsertionPoint(factPoint);
+        Block *saved = handler;
+        handler = nullptr;
+        n = constraint(arg->constraint, true);
+        handler = saved;
+      }
+      if (!n)
+        return v;
+      numbers.push_back({q.var.kid, n});
+    }
+  }
+  KidScope scope(kids);
+  for (auto [kid, n] : numbers)
+    kids.insert(kid, n);
+  switch (td->kind) {
+  case sail::TypeDef::Kind::Abbrev:
+    if (td->abbrev->kind != sail::TypeArg::Kind::Type)
+      return v;
+    return refineWith(v, td->abbrev->type, inner, depth + 1);
+  case sail::TypeDef::Kind::Record:
+    if (!structType)
+      return v;
+    return refineFields(
+        [&](size_t, StringRef field) -> const sail::Type * {
+          for (const sail::RecordField &f : td->fields)
+            if (f.id.name == field)
+              return f.type;
+          return nullptr;
+        },
+        inner);
+  case sail::TypeDef::Kind::Variant:
+    if (!structType)
+      return v;
+    return refineFields(
+        [&](size_t, StringRef field) -> const sail::Type * {
+          for (const sail::TypeUnion &tu : td->unions)
+            if (tu.id.name == field)
+              return tu.type;
+          return nullptr;
+        },
+        inner);
+  case sail::TypeDef::Kind::Bitfield:
+    if (!structType)
+      return v;
+    return refineFields(
+        [&](size_t, StringRef) -> const sail::Type * {
+          return td->bitfieldType;
+        },
+        inner);
+  case sail::TypeDef::Kind::Enum:
+  case sail::TypeDef::Kind::Abstract:
+    return v;
   }
   return v;
 }
@@ -1866,7 +2106,7 @@ Value BodyImporter::literal(const sail::Lit &lit) {
   return fail("unsupported literal");
 }
 
-Value BodyImporter::readId(const sail::Id &id) {
+Value BodyImporter::readId(const sail::Id &id, Type type) {
   std::string name = idName(id);
   Binding binding = vars.lookup(name);
   if (binding.value) {
@@ -1891,7 +2131,7 @@ Value BodyImporter::readId(const sail::Id &id) {
   }
   if (func::FuncOp let = m.getLet(name))
     return call(let, {});
-  return fail("unknown identifier " + name);
+  return unsupported("unknown identifier " + name, type);
 }
 
 Value BodyImporter::call(func::FuncOp callee, ArrayRef<Value> args) {
@@ -1913,6 +2153,29 @@ Value BodyImporter::call(func::FuncOp callee, ArrayRef<Value> args) {
 /// Imports an expression and continues in an open block, so that the caller
 /// may emit operations after an expression that throws or returns.
 Value BodyImporter::exp(const sail::Exp *e) {
+  // An expression that refers to a register whose type cannot be lowered
+  // traps when its type lowers and a child cannot be imported on its own.
+  StringRef reg = failed ? StringRef() : m.unlowerableRegister(e);
+  if (!reg.empty())
+    if (Type type = lower(e->annot.type)) {
+      bool trap = isa<sail::IdExp>(e);
+      visitChildren(
+          e,
+          [&](const sail::Exp *child) {
+            if (!m.importable(child, subst))
+              trap = true;
+          },
+          [&](const sail::Id &id) {
+            if (m.unlowerableRegisterId(id))
+              trap = true;
+          });
+      if (trap) {
+        LocGuard guard(*this, e->annot.loc);
+        return unsupported("a use of the register " + reg +
+                               ", whose type cannot be lowered",
+                           type);
+      }
+    }
   Value v = expAt(e);
   ensureOpen();
   return v;
@@ -1933,7 +2196,7 @@ Value BodyImporter::expAt(const sail::Exp *e) {
     return result ? result : unit();
   }
   case K::Id:
-    return readId(cast<sail::IdExp>(e)->id);
+    return readId(cast<sail::IdExp>(e)->id, lower(e->annot.type));
   case K::Lit:
     return literal(cast<sail::LitExp>(e)->lit);
   case K::Typ:
@@ -2342,7 +2605,7 @@ void BodyImporter::assign(const sail::LExp *le, Value v) {
       var::StoreOp::create(b, loc, v, ref);
       return;
     }
-    fail("assignment to an unknown variable " + name);
+    unsupported("assignment to an unknown variable " + name, v.getType());
     return;
   }
   case sail::LExp::Kind::Field: {
@@ -2473,7 +2736,7 @@ Value BodyImporter::app(const sail::AppExp *e) {
     inst.push_back({binding.kid, lower(binding.type)});
   func::FuncOp callee = m.getFunction(name, inst, loc);
   if (!callee)
-    return fail("cannot call " + name);
+    return unsupported("cannot call " + name, lower(e->annot.type));
   Value result = call(callee, args);
   if (m.isAbstract(name))
     result = refine(result, e->annot.type);
@@ -2600,6 +2863,9 @@ std::optional<Value> BodyImporter::builtin(StringRef name, ArrayRef<Value> args,
     return ap::BitsToUIntOp::create(b, loc, args[0]).getResult();
   if (name == "signed" && n(1) && bits(0))
     return ap::BitsToSIntOp::create(b, loc, args[0]).getResult();
+  if ((name == "dec_str" && n(1) && ints(0)) ||
+      (name == "bits_str" && n(1) && bits(0)))
+    return ISA::ToStringOp::create(b, loc, args[0]).getResult();
   if (name == "count_leading_zeros" && n(1) && bits(0))
     return ap::IntSubOp::create(
                b, loc,

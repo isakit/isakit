@@ -5,6 +5,7 @@
 ; RUN: isakit --encodings %t.json --encodings-of 'xxxxxxx xxxxx xxxxx 000 xxxxx 0000111' | FileCheck %s --check-prefix=LOADS
 ; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/addi.yaml --check 100 --emit mlir 2>%t.err | FileCheck %s
 ; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/rv64.yaml --select ADDI --check 100 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYMBOLIC
+; RUN: isakit --spec %t.msgpack --encodings %t.json --config %S/Inputs/riscv-user.yaml --check 50 --emit mlir 2>%t.err | FileCheck %s --check-prefix=USER
 ; REQUIRES: sail, sail-riscv
 
 ; The operations of the class itype are encodings of their own, and the prefetch hints
@@ -44,3 +45,27 @@
 ; ADDI selected by name leaves the registers to the encoding.
 ; SYMBOLIC: func.func @ADDI(%arg0: i5 {isa.input = "encoding[11:7]"}, %arg1: i17 {isa.input = "encoding[31:15]"}
 ; SYMBOLIC-SAME: attributes {isa.encoding = "xxxxxxxxxxxxxxxxx000xxxxx0010011"}
+
+; In user mode, loads, stores, and atomics reach memory through the physical
+; accesses that the machine cuts, LR and SC keep their reservations through
+; cuts, ECALL ends with the exception code 8, and rdtime reads mtime.
+; USER-LABEL: func.func @LW(
+; USER: isa.cut @mem_read(
+; USER-LABEL: func.func @SW(
+; USER: isa.cut @mem_write_value(
+; USER-LABEL: func.func @AMOADD_W(
+; USER: isa.cut @mem_read(
+; USER: isa.cut @mem_write_value(
+; USER-LABEL: func.func @LR_W(
+; USER: isa.cut @load_reservation(
+; USER-LABEL: func.func @SC_W(
+; USER: isa.cut @match_reservation(
+; USER-LABEL: func.func @ECALL(
+; USER-SAME: -> (!isa.enum<"Outcome", ["Cut_isakit_trap"]>
+; USER-DAG: %[[CODE:.*]] = hw.constant 8 : i6
+; USER-DAG: %[[VALUE:.*]] = hw.constant 0 : i64
+; USER: isa.cut @isakit_trap(%[[CODE]], %[[VALUE]])
+; USER-LABEL: func.func @FENCE(
+; USER-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+; USER-LABEL: func.func @rdtime(
+; USER-SAME: isa.input = "global:mtime"

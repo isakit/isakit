@@ -127,13 +127,20 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
     auto branch = dyn_cast<cf::CondBranchOp>(&op);
     if (branch) {
       PValue c = get(p, branch.getCondition());
+      // The failures of a branch report the frames of its path.
+      auto failHere = [&](const Twine &message) {
+        const Path *outer = active;
+        active = &p;
+        fail(op.getLoc(), message);
+        active = outer;
+      };
       if (c.fixed) {
-        fail(op.getLoc(), "branch on an ARBITRARY integer without a range");
+        failHere("branch on an ARBITRARY integer without a range");
         return {};
       }
       if (c.isStatic()) {
         if (c.value.isUnspecified()) {
-          fail(op.getLoc(), "branch on an unspecified value");
+          failHere("branch on an unspecified value");
           return {};
         }
         if (c.value.getBool())
@@ -487,10 +494,50 @@ void Specializer::refine(Path &p, Value condition, bool taken) {
       std::swap(lhs, rhs);
       std::swap(a, b);
     }
+    // A refined label also refines the field of the structure it was
+    // extracted from, which a later extraction reads.
+    std::function<void(Value, PValue)> setLabel = [&](Value v, PValue nv) {
+      set(p, v, nv);
+      auto extract = v.getDefiningOp<hw::StructExtractOp>();
+      if (!extract)
+        return;
+      auto &values = p.frames.back()->values;
+      auto it = values.find(extract.getInput());
+      if (it == values.end())
+        return;
+      std::optional<SmallVector<PValue>> elements =
+          elementsOf(it->second, extract.getInput().getType());
+      if (!elements || extract.getFieldIndex() >= elements->size())
+        return;
+      (*elements)[extract.getFieldIndex()] = nv;
+      setLabel(extract.getInput(), PValue::aggregate(std::vector<PValue>(
+                                       elements->begin(), elements->end())));
+    };
     if (taken && b.isStatic() && !a.isStatic())
-      set(p, lhs,
-          PValue::of(b.value).from(
-              a.kind == PValue::Kind::Dynamic ? a.dyn->residual : Value()));
+      setLabel(lhs, PValue::of(b.value).from(a.kind == PValue::Kind::Dynamic
+                                                 ? a.dyn->residual
+                                                 : Value()));
+    // A label that the branch rules out leaves the possible labels.
+    if (!taken && b.isStatic() &&
+        b.value.getKind() == RuntimeValue::Kind::Label &&
+        a.kind == PValue::Kind::Dynamic) {
+      Dyn rest = *a.dyn;
+      // Without known labels, the value may hold any label of its type.
+      if (!rest.labels) {
+        auto enumType = dyn_cast<ISA::EnumType>(lhs.getType());
+        if (!enumType)
+          return;
+        rest.labels.emplace();
+        for (unsigned i = 0, e = enumType.getLabels().size(); i < e; ++i)
+          rest.labels->push_back(i);
+      }
+      llvm::erase(*rest.labels, b.value.getLabel());
+      if (rest.labels->size() == 1)
+        setLabel(lhs, PValue::of(RuntimeValue::label(rest.labels->front()))
+                          .from(a.dyn->residual));
+      else
+        setLabel(lhs, PValue::dynamic(std::move(rest)));
+    }
   }
 }
 
@@ -676,9 +723,15 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
       auto name = callee.getArgAttrOfType<StringAttr>(i, "isa.name");
       names.push_back(name ? name : StringAttr::get(op.getContext()));
     }
+    // A cut that does not return has no results to type.
+    bool noreturn =
+        callee->hasAttr("isa.qualifier") &&
+        callee->getAttrOfType<StringAttr>("isa.qualifier").getValue() ==
+            "noreturn";
     SmallVector<Type> resultTypes;
-    for (Value r : op.getResults()) {
-      Type t = cutResultType(p, r, r.getType(), op.getLoc());
+    SmallVector<std::optional<Interval>> ranges;
+    for (Value r : noreturn ? ValueRange() : ValueRange(op.getResults())) {
+      Type t = cutResultType(p, r, r.getType(), op.getLoc(), ranges);
       if (!t)
         return Step::Failed;
       resultTypes.push_back(t);
@@ -693,17 +746,31 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
           return !llvm::cast<StringAttr>(n).getValue().empty();
         }))
       cut->setAttr("isa.names", b.getArrayAttr(names));
-    if (callee->hasAttr("isa.qualifier") &&
-        callee->getAttrOfType<StringAttr>("isa.qualifier").getValue() ==
-            "noreturn") {
+    // The ranges of the integer scalars of the results, in order, which a
+    // cut must respect.
+    if (llvm::any_of(ranges, [](const auto &r) { return r.has_value(); })) {
+      SmallVector<Attribute> attrs;
+      for (const std::optional<Interval> &r : ranges)
+        attrs.push_back(r ? Attribute(b.getArrayAttr(
+                                {ap::IntAttr::get(b.getContext(), r->lo),
+                                 ap::IntAttr::get(b.getContext(), r->hi)}))
+                          : Attribute(b.getUnitAttr()));
+      cut->setAttr("isa.ranges", b.getArrayAttr(attrs));
+    }
+    if (noreturn) {
       exitWith(p, "Cut_" + baseName(calleeName).str());
       return Step::Terminated;
     }
+    size_t scalar = 0;
     std::function<PValue(Value, Type)> lift = [&](Value r,
                                                   Type type) -> PValue {
+      if (!llvm::isa<hw::StructType>(type))
+        ++scalar;
       if (llvm::isa<ap::BitsType>(type))
         return bitsOf(p, r);
       if (llvm::isa<ap::IntType>(type)) {
+        if (scalar <= ranges.size() && ranges[scalar - 1])
+          return intValue(r, *ranges[scalar - 1]);
         unsigned width = r.getType().getIntOrFloatBitWidth();
         return intValue(r, {APInt::getSignedMinValue(width).sext(width + 1),
                             APInt::getSignedMaxValue(width).sext(width + 1)});
@@ -1885,6 +1952,52 @@ std::optional<Path> Specializer::mergeCluster(ArrayRef<Path *> paths,
   return result;
 }
 
+/// Returns whether the residuals of a dynamic value are defined on the
+/// chain of single predecessors above the insertion block of every path, so
+/// that they dominate a join of the paths.
+static bool definedOnEveryPath(const Dyn &d, ArrayRef<Path *> paths) {
+  SmallVector<Value> residuals;
+  if (d.residual)
+    residuals.push_back(d.residual);
+  for (const Segment &s : d.segments)
+    if (s.residual)
+      residuals.push_back(s.residual);
+  for (Value r : residuals) {
+    Block *home = r.getParentBlock();
+    for (Path *p : paths) {
+      Block *b = p->insert;
+      while (b && b != home)
+        b = b->getSinglePredecessor();
+      if (!b)
+        return false;
+    }
+  }
+  return true;
+}
+
+/// Returns the labels that merged values of an enumeration may hold, or
+/// nothing when one of them may hold any label. An unspecified value may
+/// hold any of the labels of the others.
+static std::optional<SmallVector<unsigned>> labelsOf(ArrayRef<PValue> vals,
+                                                     Type type) {
+  if (!llvm::isa<ISA::EnumType>(type))
+    return std::nullopt;
+  SmallVector<unsigned> labels;
+  for (const PValue &v : vals) {
+    if (v.isUnspecified())
+      continue;
+    if (v.isStatic() && v.value.getKind() == RuntimeValue::Kind::Label)
+      labels.push_back(v.value.getLabel());
+    else if (v.kind == PValue::Kind::Dynamic && v.dyn->labels)
+      labels.append(v.dyn->labels->begin(), v.dyn->labels->end());
+    else
+      return std::nullopt;
+  }
+  llvm::sort(labels);
+  labels.erase(llvm::unique(labels), labels.end());
+  return labels;
+}
+
 /// Merges the values of the copies, which depends on a fixed choice when one
 /// of them does.
 std::optional<PValue> Specializer::mergeValues(
@@ -1907,7 +2020,18 @@ std::optional<PValue> Specializer::mergeValuesOf(
       known.push_back(v);
   if (known.empty())
     return vals.front();
-  if (llvm::all_of(known, [&](const PValue &v) { return same(v, known[0]); })) {
+  // A value with residuals that only some copies hold may be defined on
+  // their paths alone, so it reaches the join through block arguments,
+  // unless its residuals are defined on every path. Inputs and statics are
+  // defined everywhere.
+  bool everyKnown = known.size() == vals.size();
+  bool local = known[0].kind == PValue::Kind::Aggregate ||
+               known[0].kind == PValue::Kind::Exception ||
+               known[0].kind == PValue::Kind::Real ||
+               (known[0].kind == PValue::Kind::Dynamic &&
+                !definedOnEveryPath(*known[0].dyn, paths));
+  if ((everyKnown || !local) &&
+      llvm::all_of(known, [&](const PValue &v) { return same(v, known[0]); })) {
     PValue result = known[0];
     if (llvm::any_of(
             vals, [&](const PValue &v) { return v.origin != result.origin; }))
@@ -1918,8 +2042,18 @@ std::optional<PValue> Specializer::mergeValuesOf(
     return mergeReals(paths, vals, join, incoming, loc);
   SmallVector<SmallVector<PValue>> elements;
   bool structured = true;
+  // An unspecified aggregate merges as elements that are all unspecified,
+  // as many as the other aggregates have.
+  std::optional<size_t> width;
+  for (const PValue &v : known)
+    if (std::optional<SmallVector<PValue>> e = elementsOf(v, type)) {
+      width = e->size();
+      break;
+    }
   for (const PValue &v : vals) {
     std::optional<SmallVector<PValue>> e = elementsOf(v, type);
+    if (!e && v.isUnspecified() && width)
+      e = SmallVector<PValue>(*width, v);
     if (!e) {
       structured = false;
       break;
@@ -1928,6 +2062,12 @@ std::optional<PValue> Specializer::mergeValuesOf(
   }
   if (structured) {
     size_t count = elements.front().size();
+    if (llvm::any_of(elements, [&](const SmallVector<PValue> &e) {
+          return e.size() != count;
+        })) {
+      fail(loc, "merge of arrays of different lengths");
+      return std::nullopt;
+    }
     std::vector<PValue> merged;
     for (size_t i = 0; i < count; ++i) {
       Type element;
@@ -1956,7 +2096,13 @@ std::optional<PValue> Specializer::mergeValuesOf(
       })) {
     StringAttr name;
     SmallVector<PValue> payloads;
+    // An unspecified copy holds an exception of the same type with an
+    // unspecified payload.
     for (const PValue &v : vals) {
+      if (v.isUnspecified()) {
+        payloads.push_back(v);
+        continue;
+      }
       StringAttr t = v.kind == PValue::Kind::Exception
                          ? v.name
                          : v.value.getExceptionType();
@@ -2024,7 +2170,7 @@ std::optional<PValue> Specializer::mergeValuesOf(
     } else if (llvm::isa<ap::BitsType>(type)) {
       return bitsOf(*paths.front(), common);
     } else {
-      return PValue::dynamic(Dyn{common, {}, {}});
+      return PValue::dynamic(Dyn{common, {}, {}, labelsOf(vals, type)});
     }
   }
   Type target;
@@ -2060,7 +2206,7 @@ std::optional<PValue> Specializer::mergeValuesOf(
     return intValue(arg, *range);
   if (llvm::isa<ap::BitsType>(type))
     return bitsOf(*paths.front(), arg);
-  return PValue::dynamic(Dyn{arg, {}, {}});
+  return PValue::dynamic(Dyn{arg, {}, {}, labelsOf(vals, type)});
 }
 
 //===----------------------------------------------------------------------===//
@@ -2075,8 +2221,12 @@ unsigned Specializer::rootInput(StringAttr global) {
   InputInfo info;
   info.global = global;
   info.type = op.getType();
-  if (Cell *cell = machine.getGlobal(global))
+  if (Cell *cell = machine.getGlobal(global)) {
     info.initial = cell->value;
+    for (auto &[path, range] : cell->ranges)
+      if (path.empty() && info.initial.getKind() == RuntimeValue::Kind::Int)
+        info.range = Interval{range.first, range.second};
+  }
   inputs.push_back(std::move(info));
   rootInputs[global] = inputs.size() - 1;
   return inputs.size() - 1;
@@ -2098,6 +2248,12 @@ unsigned Specializer::childInput(unsigned id, unsigned index) {
   if (inputs[id].initial.getKind() == RuntimeValue::Kind::Aggregate &&
       index < inputs[id].initial.getElements().size())
     child.initial = inputs[id].initial.getElements()[index];
+  // An integer of a global that starts ARBITRARY has the range of its type.
+  if (child.initial.getKind() == RuntimeValue::Kind::Int)
+    if (Cell *cell = machine.getGlobal(child.global))
+      for (auto &[path, range] : cell->ranges)
+        if (ArrayRef(path) == ArrayRef(child.path))
+          child.range = Interval{range.first, range.second};
   inputs.push_back(std::move(child));
   inputs[id].children[index] = inputs.size() - 1;
   return inputs.size() - 1;
@@ -2816,11 +2972,16 @@ Specializer::lookahead(Path &p, Value v, Value forbidden, unsigned depth) {
 }
 
 /// Returns the residual type of a result of a cut, which the facts the
-/// importer attaches to the result determine.
-Type Specializer::cutResultType(Path &p, Value result, Type type,
-                                Location loc) {
-  if (type.isInteger(1))
+/// importer attaches to the result determine, and appends the range of each
+/// scalar of the result in order, or nothing for a scalar that is not an
+/// integer.
+Type Specializer::cutResultType(
+    Path &p, Value result, Type type, Location loc,
+    SmallVectorImpl<std::optional<Interval>> &ranges) {
+  if (type.isInteger(1)) {
+    ranges.push_back(std::nullopt);
     return type;
+  }
   if (auto structType = llvm::dyn_cast<hw::StructType>(type)) {
     SmallVector<hw::StructType::FieldInfo> fields;
     for (auto [i, field] : llvm::enumerate(structType.getElements())) {
@@ -2828,7 +2989,7 @@ Type Specializer::cutResultType(Path &p, Value result, Type type,
       for (Operation *user : result.getUsers())
         if (auto extract = dyn_cast<hw::StructExtractOp>(user))
           if (extract.getFieldIndex() == i) {
-            t = cutResultType(p, extract.getResult(), field.type, loc);
+            t = cutResultType(p, extract.getResult(), field.type, loc, ranges);
             break;
           }
       if (!t) {
@@ -2840,15 +3001,19 @@ Type Specializer::cutResultType(Path &p, Value result, Type type,
     }
     return hw::StructType::get(builder.getContext(), fields);
   }
-  if (llvm::isa<ISA::EnumType>(type))
+  if (llvm::isa<ISA::EnumType>(type)) {
+    ranges.push_back(std::nullopt);
     return type;
+  }
   for (Operation *user : result.getUsers()) {
     if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user)) {
       std::optional<RuntimeValue> width =
           lookahead(p, assume.getWidth(), result, 0);
       if (width && width->getKind() == RuntimeValue::Kind::Int &&
-          !width->getInt().isNegative() && !width->getInt().isZero())
+          !width->getInt().isNegative() && !width->getInt().isZero()) {
+        ranges.push_back(std::nullopt);
         return builder.getIntegerType(width->getInt().getZExtValue());
+      }
     }
     if (auto assume = dyn_cast<ap::IntAssumeOp>(user)) {
       SmallVector<APInt> bounds;
@@ -2858,8 +3023,10 @@ Type Specializer::cutResultType(Path &p, Value result, Type type,
           break;
         bounds.push_back(b->getInt());
       }
-      if (bounds.size() == assume.getBounds().size() && !bounds.empty())
+      if (bounds.size() == assume.getBounds().size() && !bounds.empty()) {
+        ranges.push_back(span(bounds));
         return builder.getIntegerType(widthOf(span(bounds)));
+      }
     }
   }
   if (!failed)
@@ -4134,6 +4301,27 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
   if (auto cmp = dyn_cast<ap::BitsCmpOp>(op)) {
     if (widthOfBits(operands[0]) != widthOfBits(operands[1]))
       return unspecified();
+    // Bitvectors that differ in a bit both fix compare statically.
+    std::optional<SmallVector<Segment>> left = segmentsOf(p, operands[0], loc);
+    std::optional<SmallVector<Segment>> right = segmentsOf(p, operands[1], loc);
+    if (left && right) {
+      auto fixedBits = [](ArrayRef<Segment> segments) {
+        SmallVector<std::optional<bool>> bits;
+        for (const Segment &s : segments)
+          for (unsigned i = 0; i < s.width; ++i)
+            bits.push_back(s.constant ? std::optional<bool>((*s.constant)[i])
+                                      : std::nullopt);
+        return bits;
+      };
+      SmallVector<std::optional<bool>> l = fixedBits(*left);
+      SmallVector<std::optional<bool>> r = fixedBits(*right);
+      if (l.size() == r.size() && llvm::any_of(llvm::zip(l, r), [](auto pair) {
+            auto [x, y] = pair;
+            return x && y && *x != *y;
+          }))
+        return result(PValue::of(
+            RuntimeValue::boolean(cmp.getPredicate() != ap::Predicate::eq)));
+    }
     Value a = bitsOperand(0), b = bitsOperand(1);
     if (!a || !b)
       return false;
@@ -4317,8 +4505,25 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
       r = arith::XOrIOp::create(bld, loc, a, b);
     return result(PValue::dynamic(Dyn{r, {}, {}}));
   }
+  // A string has no residual form, so the printed form of a dynamic value is
+  // an unspecified string, as messages need.
+  if (isa<ISA::ToStringOp>(op))
+    return unspecified();
   if (auto eq = dyn_cast<ISA::EnumEqOp>(op)) {
     Type type = eq.getLhs().getType();
+    // A label outside the possible labels of the other operand compares
+    // statically, as does the only possible label.
+    for (unsigned i = 0; i < 2; ++i) {
+      const PValue &x = operands[i], &y = operands[1 - i];
+      if (x.kind != PValue::Kind::Dynamic || !x.dyn->labels || !y.isStatic() ||
+          y.value.getKind() != RuntimeValue::Kind::Label)
+        continue;
+      unsigned label = y.value.getLabel();
+      if (!llvm::is_contained(*x.dyn->labels, label))
+        return result(PValue::of(RuntimeValue::boolean(false)));
+      if (x.dyn->labels->size() == 1)
+        return result(PValue::of(RuntimeValue::boolean(true)));
+    }
     Value a = materialize(p, operands[0], type, type, loc);
     Value b = materialize(p, operands[1], type, type, loc);
     if (!a || !b)

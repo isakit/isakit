@@ -26,7 +26,7 @@
 
 // Functions that use a list or the value of an opaque type cannot be
 // imported, which the driver reports.
-// WARN: warning: 2 definitions could not be imported
+// WARN: warning: 2 definitions could not be imported in full
 
 // A pinned bitvector must have the width of the register.
 // PIN: specialization error: invalid value for S

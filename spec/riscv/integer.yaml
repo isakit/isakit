@@ -1,0 +1,81 @@
+# The integer instructions of RV64 programs in user mode: the base integer
+# instructions, M, A, and Zifencei, and the Zicsr instructions on the
+# floating-point and counter CSRs that user mode reads.
+include: user.yaml
+encodings:
+  - I
+  - M
+  - A
+  - Zifencei
+  - encoding: '000000000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_fflags
+  - encoding: '000000000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_frm
+  - encoding: '000000000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_fcsr
+  - encoding: '110000000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_cycle
+  - encoding: '110000000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_time
+  - encoding: '110000000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_instret
+  - encoding: '000000000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_fflags
+  - encoding: '000000000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_frm
+  - encoding: '000000000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_fcsr
+  - encoding: '110000000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_cycle
+  - encoding: '110000000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_time
+  - encoding: '110000000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_instret
+  - encoding: '000000000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_fflags
+  - encoding: '000000000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_frm
+  - encoding: '000000000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_fcsr
+  - encoding: '110000000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_cycle
+  - encoding: '110000000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_time
+  - encoding: '110000000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_instret
+  - encoding: '000000000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_fflags
+  - encoding: '000000000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_frm
+  - encoding: '000000000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_fcsr
+  - encoding: '110000000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_cycle
+  - encoding: '110000000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_time
+  - encoding: '110000000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_instret
+  - encoding: '000000000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_fflags
+  - encoding: '000000000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_frm
+  - encoding: '000000000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_fcsr
+  - encoding: '110000000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_cycle
+  - encoding: '110000000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_time
+  - encoding: '110000000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_instret
+  - encoding: '000000000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_fflags
+  - encoding: '000000000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_frm
+  - encoding: '000000000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_fcsr
+  - encoding: '110000000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_cycle
+  - encoding: '110000000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_time
+  - encoding: '110000000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_instret

@@ -133,6 +133,11 @@ struct Cell {
   RuntimeValue value;
   /// The global stored in the cell, or null for a local.
   mlir::StringAttr global;
+  /// The ranges of the integers of a global whose initializer yields an
+  /// ARBITRARY value, each with the path of fields to it.
+  std::vector<std::pair<llvm::SmallVector<unsigned>,
+                        std::pair<llvm::APInt, llvm::APInt>>>
+      ranges;
 };
 
 /// Returns whether two values are equal, comparing aggregates by their

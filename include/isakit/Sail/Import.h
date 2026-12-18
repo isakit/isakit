@@ -28,9 +28,10 @@ struct ImportOptions {
 
 struct ImportResult {
   mlir::OwningOpRef<mlir::ModuleOp> module;
-  /// The number of functions and globals that could not be imported. Each
-  /// failure is reported as a diagnostic, and a failed function is left as a
-  /// declaration.
+  /// The number of functions and globals that could not be imported in full.
+  /// Each failure is reported as a diagnostic. A failed function is left as a
+  /// declaration, and one that refers to a definition that could not be
+  /// imported traps where it does.
   unsigned failures = 0;
 };
 

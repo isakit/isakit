@@ -25,6 +25,7 @@
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 #include <random>
@@ -87,6 +88,11 @@ public:
   std::optional<RuntimeValue> escaped;
   /// The code of the last dynamic error.
   std::string errorCode;
+  /// The ARBITRARY operation that yields the value of the global being
+  /// initialized, whose integer ranges go into the cell of the global.
+  Operation *rangesOf = nullptr;
+  Cell *rangesCell = nullptr;
+  SmallVector<unsigned> arbitraryPath;
 
   bool runFrames();
   bool execute(Operation &op);
@@ -421,6 +427,16 @@ Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
     }
     if (nonEmpty.empty())
       return fail("ARBITRARY of an empty integer type");
+    if (rangesCell) {
+      APInt lo = nonEmpty.front().first, hi = nonEmpty.front().second;
+      for (auto &[l, h] : nonEmpty) {
+        if (num::compare(l, lo) < 0)
+          lo = l;
+        if (num::compare(h, hi) > 0)
+          hi = h;
+      }
+      rangesCell->ranges.push_back({arbitraryPath, {lo, hi}});
+    }
     if (!options.seed)
       return RuntimeValue::integer(nonEmpty.front().first);
     auto [low, high] = nonEmpty[random() % nonEmpty.size()];
@@ -444,6 +460,10 @@ Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
     std::optional<uint64_t> length = size(shape[operand++], options.maxLength);
     if (!length)
       return std::nullopt;
+    // The ranges of the elements of an array are not recorded.
+    Cell *saved = rangesCell;
+    rangesCell = nullptr;
+    llvm::scope_exit restore([&] { rangesCell = saved; });
     size_t elementOperand = operand, elementInteger = integer;
     Elements elements;
     for (uint64_t i = 0; i < *length; ++i) {
@@ -468,9 +488,11 @@ Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
   }
   if (auto structType = dyn_cast<circt::hw::StructType>(type)) {
     Elements fields;
-    for (auto field : structType.getElements()) {
+    for (auto [i, field] : llvm::enumerate(structType.getElements())) {
+      arbitraryPath.push_back(i);
       std::optional<RuntimeValue> value =
           arbitrary(field.type, shape, ranges, operand, integer, loc);
+      arbitraryPath.pop_back();
       if (!value)
         return std::nullopt;
       fields.push_back(std::move(*value));
@@ -1034,8 +1056,12 @@ bool Machine::Impl::execute(Operation &op) {
         if (o.getRanges())
           ranges.append(o.getRanges()->begin(), o.getRanges()->end());
         size_t operand = 0, integer = 0;
+        Cell *saved = rangesCell;
+        if (o != rangesOf)
+          rangesCell = nullptr;
         std::optional<RuntimeValue> value =
             arbitrary(o.getType(), shape, ranges, operand, integer, o.getLoc());
+        rangesCell = saved;
         return value && set(o, std::move(*value));
       })
       .Case([&](ISA::PrintOp o) {
@@ -1325,6 +1351,17 @@ bool Machine::Impl::initialize(
     globals[global.getSymNameAttr()] = cell;
   }
   for (auto global : module.getOps<var::GlobalOp>()) {
+    // An initializer that yields an ARBITRARY value records the ranges of its
+    // integers.
+    Operation *terminator = global.getInitializer().back().getTerminator();
+    rangesOf = terminator->getNumOperands() == 1
+                   ? terminator->getOperand(0).getDefiningOp<ISA::ArbitraryOp>()
+                   : nullptr;
+    rangesCell = rangesOf ? globals[global.getSymNameAttr()].get() : nullptr;
+    llvm::scope_exit clear([&] {
+      rangesOf = nullptr;
+      rangesCell = nullptr;
+    });
     stack.push_back(Frame{global, {}, {}, nullptr});
     enter(&global.getInitializer().front(), {});
     if (!runFrames()) {

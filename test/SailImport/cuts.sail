@@ -1,0 +1,155 @@
+// RUN: %sail --memo-z3-path %t.z3 --isakit -o %t.msgpack %s
+// RUN: isakit --spec %t.msgpack --config %S/Inputs/cuts.yaml --check 200 --emit mlir 2> %t.err | FileCheck %s
+// RUN: FileCheck %s --check-prefix=WARN < %t.err
+// REQUIRES: sail
+
+default Order dec
+
+$include <prelude.sail>
+$include <result.sail>
+
+register S : bits(8)
+register T : bits(8)
+
+type width : Int = config arch.width
+constraint width in {8, 16}
+register W : bits(width)
+
+union exception = {
+  Error_internal : string,
+}
+
+// A cut may return a union whose payloads carry facts, and a tuple with a
+// bounded integer that the checker draws within its range.
+val fetch : bits(8) -> result(bits(8), unit)
+val sample : unit -> (range(0, 5), bits(4))
+
+// The width of a cut result may read the configuration, also inside a try.
+val fetch_wide : unit -> bits(width)
+
+// A cut that does not return may stand where a value is expected.
+val halt : forall ('a : Type). unit -> 'a
+
+// The cut results take facts from their types.
+// The tag of a result that matches no earlier arm holds the label of the
+// last arm, so no match failure remains.
+// CHECK-LABEL: func.func @loads(
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+// CHECK: isa.cut @fetch({{.*}}) : (i8) -> !hw.struct<tag: !isa.enum<"result", ["Ok", "Err"]>, Ok: i8, Err: !hw.struct<>>
+// CHECK: isa.cut @sample(%{{.*}}) {isa.ranges = {{\[\[}}#ap.int<0> : !ap.int, #ap.int<5> : !ap.int], unit]} : (!hw.struct<>) -> !hw.struct<"0": i4, "1": i4>
+val loads : unit -> unit
+function loads() = {
+  match fetch(S) {
+    Ok(v) => T = v,
+    Err(_) => T = 0x00,
+  };
+  let (n, b) = sample();
+  if n == 5 then S = sail_zero_extend(b, 8) else S = 0x01
+}
+
+val pick : bool -> bits(8)
+function pick(c) = if c then halt() else 0x01
+
+// CHECK-LABEL: func.func @stops(
+// CHECK-SAME: !isa.enum<"Outcome", ["Cut_halt", "Retired"]>
+val stops : unit -> unit
+function stops() = T = pick(S == 0x00)
+
+// A register whose type cannot be lowered makes only its uses trap.
+register L : list(int) = [||]
+
+val count : bits(8) -> int
+function count(k) =
+  match k {
+    0x00 => match L { [||] => 0, _ => 1 },
+    _ => 2,
+  }
+
+// CHECK-LABEL: func.func @counts(
+// CHECK-SAME: !isa.enum<"Outcome", ["Error_UNR", "Retired"]>
+val counts : unit -> unit
+function counts() = if count(S) == 2 then T = 0x02 else T = 0x03
+
+// The message of a caught exception may print an integer.
+val raise_message : int -> unit
+function raise_message(n) = throw(Error_internal(concat_str("at ", dec_str(n))))
+
+// CHECK-LABEL: func.func @messages(
+// CHECK-SAME: !isa.enum<"Outcome", ["Retired"]>
+val messages : unit -> unit
+function messages() =
+  try raise_message(unsigned(S)) catch { Error_internal(_) => T = 0x04 }
+
+// A decoded instruction whose constructor depends on the input holds one
+// of the labels its decoding produces, so the other arms of a match fold.
+union regidx = { Regidx : bits(5) }
+union instr = { IA : bits(4), IB : bits(4), IC : regidx }
+
+val decode : bits(8) -> instr
+function decode(w) =
+  if w[7 .. 4] == 0x0 then IA(w[3 .. 0])
+  else if w[7 .. 4] == 0x1 then IB(w[3 .. 0])
+  else IC(Regidx(w[4 .. 0]))
+
+val reg_number : regidx -> bits(8)
+function reg_number(Regidx(r)) = sail_zero_extend(r, 8)
+
+val execute : instr -> bits(8)
+function execute(i) =
+  match i {
+    IA(x) => sail_zero_extend(x, 8),
+    IB(x) => sail_zero_extend(x, 8) + 0x10,
+    IC(r) => reg_number(r),
+  }
+
+// CHECK-LABEL: func.func @decodes(
+// CHECK-SAME: %arg0: i1 {isa.input = "encoding[4:4]"}
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+val decodes : bits(32) -> unit
+function decodes(w) = T = execute(decode(w[7 .. 0]))
+
+// A match that first tests a constructor the decoding cannot produce takes
+// neither that arm nor a match failure.
+val execute_first : instr -> bits(8)
+function execute_first(i) =
+  match i {
+    IC(r) => if reg_number(r) == 0x00 then 0x01 else 0x02,
+    IA(x) => sail_zero_extend(x, 8),
+    IB(x) => sail_zero_extend(x, 8) + 0x10,
+  }
+
+// CHECK-LABEL: func.func @decodes_first(
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+val decodes_first : bits(32) -> unit
+function decodes_first(w) = T = execute_first(decode(w[7 .. 0]))
+
+// CHECK-LABEL: func.func @catches(
+// CHECK: isa.cut @fetch_wide(%{{.*}}) : (!hw.struct<>) -> i16
+val catches : unit -> unit
+function catches() =
+  try { W = fetch_wide() } catch { Error_internal(_) => () }
+
+// A value that only one path defines reaches the join as a block argument.
+val maybe : unit -> option(bits(8))
+function maybe() =
+  if S == 0x00 then
+    match fetch(T) { Ok(v) => Some(v), Err(_) => None() }
+  else None()
+
+// CHECK-LABEL: func.func @joins(
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+val joins : unit -> unit
+function joins() = match maybe() { Some(v) => T = v, None() => T = 0x05 }
+
+// An integer of a register that starts arbitrary has the range of its type
+// where it is an input.
+register E : option(range(3, 31)) = None()
+
+// CHECK-LABEL: func.func @ranges(
+// CHECK-SAME: i6 {isa.input = "global:E.Some", isa.range = [#ap.int<3> : !ap.int, #ap.int<31> : !ap.int]}
+val ranges : unit -> unit
+function ranges() = if S == 0x00 then E = Some(4)
+
+// The definition that traps where it uses the register L is reported.
+// WARN: cuts.sail:{{.*}}: error: a use of the register L, whose type cannot be lowered
+// WARN: warning: 1 definitions could not be imported in full

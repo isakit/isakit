@@ -346,6 +346,9 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
       if (!v.isUnspecified() && v.getKind() != RuntimeValue::Kind::Aggregate)
         hash = llvm::hash_combine(hash, llvm::hash_value(residualBits(v)));
     std::mt19937_64 generator(hash);
+    // The ranges that the integer scalars of the results must lie in.
+    ArrayAttr ranges = op->getAttrOfType<ArrayAttr>("isa.ranges");
+    size_t scalar = 0;
     std::function<RuntimeValue(Type)> generate = [&](Type t) -> RuntimeValue {
       if (auto structType = llvm::dyn_cast<hw::StructType>(t)) {
         Elements fields;
@@ -353,13 +356,33 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
           fields.push_back(generate(field.type));
         return RuntimeValue::aggregate(std::move(fields));
       }
+      ArrayAttr range;
+      if (ranges && scalar < ranges.size())
+        range = llvm::dyn_cast<ArrayAttr>(ranges[scalar]);
+      ++scalar;
       if (auto enumType = llvm::dyn_cast<ISA::EnumType>(t))
         return RuntimeValue::label(generator() % enumType.getLabels().size());
       unsigned width = t.getIntOrFloatBitWidth();
       APInt v(width, 0);
-      for (unsigned b = 0; b < width; ++b)
-        if (generator() & 1)
-          v.setBit(b);
+      if (range) {
+        APInt lo = llvm::cast<ap::IntAttr>(range[0]).getValue();
+        APInt hi = llvm::cast<ap::IntAttr>(range[1]).getValue();
+        // An offset below the size of the range, from 64 more random bits
+        // than the size has.
+        APInt span = num::add(num::sub(hi, lo), num::integer(1));
+        unsigned bits = span.getActiveBits() + 64;
+        APInt draw(bits, 0);
+        for (unsigned low = 0; low < bits; low += 64)
+          draw.insertBits(
+              APInt(64, generator()).trunc(std::min(64u, bits - low)), low);
+        APInt offset = draw.urem(span.zextOrTrunc(bits));
+        v = num::add(lo, num::normalize(offset.zext(bits + 1)))
+                .sextOrTrunc(width);
+      } else {
+        for (unsigned b = 0; b < width; ++b)
+          if (generator() & 1)
+            v.setBit(b);
+      }
       return width == 1 ? RuntimeValue::boolean(v[0]) : RuntimeValue::bits(v);
     };
     for (Type t : op->getResultTypes())

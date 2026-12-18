@@ -847,7 +847,7 @@ loadSailSpec(mlir::MLIRContext &context, const isakit::spec::Config *config) {
       isakit::sail::importProgram(**program, context, options);
   if (result.failures)
     WithColor::warning(errs(), "isakit")
-        << result.failures << " definitions could not be imported\n";
+        << result.failures << " definitions could not be imported in full\n";
   if (failed(mlir::verify(*result.module)))
     return nullptr;
   return std::move(result.module);

@@ -1,0 +1,28 @@
+pinned:
+  config.arch.width: '16'
+cuts:
+  - fetch
+  - sample
+  - halt
+  - fetch_wide
+functions:
+  - name: loads
+    function: loads
+  - name: stops
+    function: stops
+  - name: counts
+    function: counts
+  - name: messages
+    function: messages
+  - name: decodes
+    function: decodes
+    encoding: 'xxxx xxxx xxxx xxxx xxxx xxxx 000x 0011'
+  - name: decodes_first
+    function: decodes_first
+    encoding: 'xxxx xxxx xxxx xxxx xxxx xxxx 000x 0011'
+  - name: catches
+    function: catches
+  - name: joins
+    function: joins
+  - name: ranges
+    function: ranges

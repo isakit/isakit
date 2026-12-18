@@ -1,0 +1,5 @@
+functions:
+  - name: raises
+    function: raises
+  - name: writes
+    function: writes
