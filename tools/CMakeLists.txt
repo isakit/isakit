@@ -1,5 +1,6 @@
 add_subdirectory(isakit)
 add_subdirectory(isakit-ast)
+add_subdirectory(isakit-c)
 add_subdirectory(isakit-import)
 add_subdirectory(isakit-lean)
 add_subdirectory(isakit-opt)

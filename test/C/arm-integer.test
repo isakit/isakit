@@ -1,0 +1,26 @@
+; The C model of the A64 integer configuration compiles and agrees with the
+; static IR on random inputs, through step for the roots that it decodes.
+; REQUIRES: aslref, arm-asl, c-compiler
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/integer.yaml \
+; RUN:   --encodings %t.json -o %t.static.mlir
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit-c %t.static.mlir -o %t.dir/a64.c --parts 3 --checks 400
+; RUN: FileCheck %s < %t.dir/a64.h
+; RUN: %cc -O1 %t.dir/a64.c %t.dir/a64-1.c %t.dir/a64-2.c %t.dir/a64-3.c \
+; RUN:   %t.dir/a64-checks.c -o %t.dir/checks
+; RUN: %t.dir/checks | FileCheck %s --check-prefix=RESULT
+
+; CHECK-LABEL: struct isakit_state {
+; CHECK-DAG: isakit_b64 PC;
+; CHECK-DAG: isakit_A{{[0-9]+}} R;
+; CHECK-DAG: #define ISAKIT_CUT_Mem_64 isakit_b64 isakit_cut_Mem_64(struct isakit_state *s, isakit_b64 a0, isakit_S{{[0-9]+}} a1)
+; CHECK-DAG: #define ISAKIT_CUT_Mem_set_64 void isakit_cut_Mem_set_64(struct isakit_state *s, isakit_b64 a0, isakit_b64 a1, isakit_S{{[0-9]+}} a2)
+; CHECK-DAG: isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr);
+
+; RESULT: 400 of 400 checks passed

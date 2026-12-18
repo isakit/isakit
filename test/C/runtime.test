@@ -1,0 +1,24 @@
+; The system calls and the memory of the user-mode runtime behave as Linux
+; does, tested on a model with only the state that user mode requires.
+; REQUIRES: c-compiler
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %cc -O1 -I%S/Inputs/runtime -I%isakit_src/runtime/user \
+; RUN:   %S/Inputs/runtime/driver.c %isakit_src/runtime/user/memory.c \
+; RUN:   %isakit_src/runtime/user/syscall.c -o %t/driver
+; RUN: %t/driver %t/file | FileCheck %s
+
+; CHECK: brk zero 1
+; CHECK-NEXT: munmap 0
+; CHECK-NEXT: remap zero 1
+; CHECK-NEXT: madvise zero 1
+; CHECK-NEXT: fixed 1
+; CHECK-NEXT: overlap 0
+; CHECK-NEXT: munmap0 -22
+; CHECK-NEXT: huge -12
+; CHECK-NEXT: badfd -9
+; CHECK-NEXT: sigaction zero 1
+; CHECK-NEXT: reopen 1
+; CHECK-NEXT: setlk 0
+; CHECK-NEXT: nofollow 0
+; CHECK-NEXT: getdents 1
+; CHECK-NEXT: exe 1

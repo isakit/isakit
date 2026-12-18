@@ -1,0 +1,36 @@
+; Every operation of the static IR has a C form, and the checks compare the
+; compiled model with the interpreter on random inputs.
+; REQUIRES: c-compiler
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: isakit-c %S/../Lean/ops.mlir -o %t/ops.c --checks 300
+; RUN: FileCheck %s --check-prefix=HEADER < %t/ops.h
+; RUN: FileCheck %s --check-prefix=SOURCE < %t/ops.c
+; RUN: %cc -O1 %t/ops.c %t/ops-checks.c -o %t/checks
+; RUN: %t/checks | FileCheck %s --check-prefix=RESULT
+
+; HEADER: typedef unsigned _BitInt(1) isakit_b1;
+; HEADER: #define ISAKIT_OUTCOME_Retired 2
+; HEADER: #define ISAKIT_OUTCOME_Undecoded 3
+; HEADER: typedef uint8_t isakit_e_Mode;
+; HEADER-NEXT: enum {
+; HEADER-NEXT:   ISAKIT_Mode_Off = 0,
+; HEADER-LABEL: struct isakit_state {
+; HEADER-DAG: struct isakit_state_Flags Flags;
+; HEADER-DAG: isakit_e_Mode Mode;
+; HEADER: struct isakit_impdefs impdef;
+; HEADER: struct isakit_payloads payload;
+; HEADER: #define ISAKIT_STATE_Flags_N 1
+; HEADER: #define ISAKIT_IMPDEF_Has_feature 1
+; HEADER: #define ISAKIT_CUT_Load_8 isakit_b8 isakit_cut_Load_8(struct isakit_state *s, isakit_b4 a0)
+; HEADER: struct isakit_result_Pair {
+; HEADER-NEXT: isakit_b8 r0;
+; HEADER: #define ISAKIT_CUT_Pair struct isakit_result_Pair isakit_cut_Pair(struct isakit_state *s, isakit_b1 a0)
+; HEADER: isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr);
+
+; SOURCE: const char *const isakit_outcome_names[] = {
+; SOURCE: isakit_outcome isakit_root_bits(struct isakit_state *s, uint32_t instr) {
+; SOURCE: (signed _BitInt(
+; SOURCE: isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr) {
+; SOURCE: return ISAKIT_OUTCOME_Undecoded;
+
+; RESULT: 300 of 300 checks passed

@@ -24,6 +24,23 @@
 ; RUN:   | FileCheck %s --check-prefix=ROOT
 ; RUN: not isakit a.mlir --lean-project=p -### 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=PROJECT-COMMANDS
+; RUN: not isakit a.mlir --emit=c 2>&1 | FileCheck %s --check-prefix=C-OUTPUT
+; RUN: not isakit a.mlir --c-project=p -o x.c 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=C-PROJECT
+; RUN: not isakit a.mlir --c-project=p --lean-project=q 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=C-BOTH
+; RUN: not isakit a.mlir --c-project=p -### 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=C-COMMANDS
+; RUN: not isakit a.mlir --c-checks=3 -o x.lean 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=C-CHECKS
+; RUN: not isakit a.mlir --lean-project=p --c-checks=3 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=C-CHECKS
+; RUN: not isakit a.mlir --lean-project=p --emit=c 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROJECT
+; RUN: not isakit a.mlir --c-project=p --root=r 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=ROOT
+; RUN: not isakit a.mlir --lean-project=p --root=r 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=ROOT
 ; RUN: not isakit a.mlir --list 2>&1 | FileCheck %s --check-prefix=LIST-INPUT
 ; RUN: not isakit --list 2>&1 | FileCheck %s --check-prefix=LIST-CONFIG
 ; RUN: not isakit --list --select ADD 2>&1 \
@@ -43,11 +60,16 @@
 ; CHECK-OPT: error: --check requires --spec or --target
 ; MLIR: error: the input is already static IR
 ; NO-CONFIG: error: --spec requires --config or --select
-; RUN-OPT: error: --run takes no --config, --select, --emit, --lean-project, --root, or -o
+; RUN-OPT: error: --run takes no --config, --select, --emit, --lean-project, --c-project, --root, or -o
 ; PROJECT: error: --lean-project writes a Lean model and takes no -o
 ; ROOT: error: --root selects the root of an SMT-LIB relation
 ; PROJECT-NS: error: --lean-project requires --namespace to be an identifier other than Isakit
 ; PROJECT-COMMANDS: error: -### does not support --lean-project
+; C-OUTPUT: error: the C backend writes several files and requires -o with a .c file
+; C-PROJECT: error: --c-project writes a C model and takes no -o
+; C-BOTH: error: pass either --lean-project or --c-project, not both
+; C-COMMANDS: error: -### does not support --c-project
+; C-CHECKS: error: --c-parts and --c-checks require the C backend
 ; LIST-INPUT: error: --list takes no input or --spec
 ; LIST-CONFIG: error: --list requires --config or --select
 ; LIST-TREE: error: --list requires --encodings

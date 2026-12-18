@@ -13,6 +13,7 @@ configure_lit_site_cfg(
 set(ISAKIT_TEST_DEPENDS
   isakit
   isakit-ast
+  isakit-c
   isakit-import
   isakit-lean
   isakit-opt

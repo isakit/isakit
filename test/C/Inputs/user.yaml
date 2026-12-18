@@ -1,0 +1,15 @@
+# The instructions of hello.S at EL0, with branches cut for the user-mode
+# runtime.
+include: ../../../spec/aarch64/el0.yaml
+cuts:
+  - Hint_Branch
+encodings:
+  - ADD_64_addsub_shift
+  - ADR_only_pcreladdr
+  - BL_only_branch_imm
+  - B_only_condbranch
+  - LDR_64_ldst_immpost
+  - MOVZ_64_movewide
+  - STR_64_ldst_immpre
+  - SUBS_64S_addsub_imm
+  - SVC_EX_exception

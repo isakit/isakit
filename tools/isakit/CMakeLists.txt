@@ -12,6 +12,7 @@ target_link_libraries(isakit PRIVATE
   IsakitASL
   IsakitASLImport
   IsakitISA
+  IsakitC
   IsakitLean
   IsakitModel
   IsakitSMT

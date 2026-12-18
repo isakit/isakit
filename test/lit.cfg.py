@@ -21,6 +21,7 @@ llvm_config.add_tool_substitutions(
     [
         "isakit",
         "isakit-ast",
+        "isakit-c",
         "isakit-import",
         "isakit-lean",
         "isakit-opt",
@@ -71,3 +72,26 @@ if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
     config.available_features.add("arm-asl")
     config.substitutions.append(("%arm_asl", arm_asl))
     config.substitutions.append(("%arm_files", " ".join(arm_files)))
+
+# Generated C models compile with a compiler that supports C23 bit-precise
+# integers.
+import shutil
+import subprocess
+
+cc = shutil.which("clang")
+if cc:
+    probe = subprocess.run(
+        [cc, "-std=c23", "-fsyntax-only", "-x", "c", "-"],
+        input=b"unsigned _BitInt(100) x;\n",
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if probe.returncode == 0:
+        config.available_features.add("c-compiler")
+        config.substitutions.append(("%cc", cc + " -std=c23"))
+
+# The user-mode runtime runs programs built by an AArch64 Linux compiler.
+aarch64_cc = shutil.which("aarch64-linux-gnu-gcc")
+if aarch64_cc:
+    config.available_features.add("aarch64-cc")
+    config.substitutions.append(("%aarch64_cc", aarch64_cc))

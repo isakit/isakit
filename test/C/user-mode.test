@@ -1,0 +1,26 @@
+; --c-project writes the C model with the user-mode runtime and a Makefile,
+; which builds a program that runs a static AArch64 Linux executable on the
+; model, and the checks of the model against the static IR.
+; REQUIRES: aslref, arm-asl, c-compiler, aarch64-cc
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/user.yaml --c-project=%t.dir/emu --c-checks=100
+; RUN: FileCheck %s --check-prefix=MAKE < %t.dir/emu/Makefile
+; RUN: make -s -C %t.dir/emu CC="%cc" all check | FileCheck %s --check-prefix=CHECKS
+; RUN: %aarch64_cc -nostdlib -static %S/Inputs/hello.S -o %t.dir/hello
+; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/hello; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=OUT
+
+; MAKE: MODEL = model.c model-1.c
+; MAKE-SAME: model-16.c
+; MAKE: RUNTIME = runtime/user/cuts.c runtime/user/main.c runtime/user/memory.c runtime/user/syscall.c
+
+; CHECKS: 100 of 100 checks passed
+
+; OUT: hello, isakit
+; OUT-NEXT: status 55

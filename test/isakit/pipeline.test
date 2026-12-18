@@ -1,5 +1,5 @@
-; The driver produces the same static IR, Lean model, and SMT-LIB relation as
-; the developer tools, writes the intermediate modules with --save-temps, and accepts them
+; The driver produces the same static IR, Lean model, SMT-LIB relation, and C
+; model as the developer tools, writes the intermediate modules with --save-temps, and accepts them
 ; again in the role their stage gives them.
 ;
 ; RUN: rm -rf %t && mkdir -p %t && cd %t
@@ -29,6 +29,21 @@
 ; RUN: diff expected.smt2 basic.smt2
 ; RUN: isakit basic.mlir --emit=smt --root=add_regs > from-static.smt2
 ; RUN: diff expected.smt2 from-static.smt2
+;
+; An output ending in .c is a C model, with its header, parts, and checks
+; next to it.
+; RUN: mkdir c-tool c-driver c-static c-repro
+; RUN: isakit-c expected.mlir -o c-tool/model.c --parts 2 --checks 10
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   -o c-driver/model.c --c-parts=2 --c-checks=10
+; RUN: diff -r c-tool c-driver
+; RUN: isakit basic.mlir --emit=c -o c-static/model.c --c-parts=2 --c-checks=10
+; RUN: diff -r c-tool c-static
+; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
+; RUN:   -o c-repro/model.c --c-parts=2 --c-checks=10 -### > repro-c.sh
+; RUN: FileCheck %s --check-prefix=C-COMMANDS < repro-c.sh
+; RUN: sh repro-c.sh
+; RUN: diff -r c-tool c-repro
 ;
 ; An output ending in .mlirbc is static IR in bytecode.
 ; RUN: isakit --spec=spec.msgpack --config=%S/../Specialize/Inputs/basic.yaml \
@@ -75,6 +90,8 @@
 ; CHECK: func.func @add_fixed
 ; DYNAMIC: error: dynamic.mlir is dynamic IR, pass it with --spec
 ; STATIC: error: basic.mlir is static IR, pass it without --spec
+; C-COMMANDS: isakit-spec model.dynamic.mlir --config {{.*}}basic.yaml -o model.static.mlir
+; C-COMMANDS-NEXT: isakit-c model.static.mlir -o c-repro/model.c --parts 2 --checks 10 --seed 1
 ; COMMANDS: isakit-import spec.msgpack -o repro.dynamic.mlir
 ; COMMANDS-NEXT: isakit-spec repro.dynamic.mlir --config {{.*}}basic.yaml -o repro.static.mlir
 ; COMMANDS-NEXT: isakit-lean repro.static.mlir --namespace Basic -o repro.lean

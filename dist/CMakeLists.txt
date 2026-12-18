@@ -40,6 +40,13 @@ foreach(file Isakit.lean lakefile.toml lake-manifest.json lean-toolchain
   isakit_copy_resource(${ISAKIT_SOURCE_DIR}/lean/${file} lean/${file})
 endforeach()
 
+file(GLOB_RECURSE runtime_files RELATIVE ${ISAKIT_SOURCE_DIR}/runtime
+     CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/runtime/*.c
+     ${ISAKIT_SOURCE_DIR}/runtime/*.h)
+foreach(file ${runtime_files})
+  isakit_copy_resource(${ISAKIT_SOURCE_DIR}/runtime/${file} runtime/${file})
+endforeach()
+
 set(aarch64_dir sysroot/aarch64)
 file(GLOB config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/aarch64
      CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/aarch64/*.yaml)
@@ -110,6 +117,7 @@ add_custom_target(isakit-resources ALL DEPENDS ${resources})
 install(TARGETS isakit RUNTIME DESTINATION bin COMPONENT isakit)
 set(ISAKIT_DEV_TOOLS
   isakit-ast
+  isakit-c
   isakit-import
   isakit-lean
   isakit-opt

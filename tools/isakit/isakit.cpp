@@ -12,6 +12,7 @@
 
 #include "isakit/ASL/Import.h"
 #include "isakit/ASL/Reader.h"
+#include "isakit/C/Emitter.h"
 #include "isakit/Dialect/AP/AP.h"
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Dialect/Var/Var.h"
@@ -53,7 +54,7 @@
 using namespace llvm;
 
 namespace {
-enum class EmitKind { Default, MLIR, Lean, SMT };
+enum class EmitKind { Default, MLIR, Lean, SMT, C };
 } // namespace
 
 static cl::OptionCategory category("isakit options");
@@ -83,7 +84,8 @@ static cl::opt<EmitKind>
     emit("emit", cl::desc("Output to produce"), cl::init(EmitKind::Default),
          cl::values(clEnumValN(EmitKind::MLIR, "mlir", "Static IR"),
                     clEnumValN(EmitKind::Lean, "lean", "Lean model"),
-                    clEnumValN(EmitKind::SMT, "smt", "SMT-LIB relation")),
+                    clEnumValN(EmitKind::SMT, "smt", "SMT-LIB relation"),
+                    clEnumValN(EmitKind::C, "c", "C model")),
          cl::cat(category));
 
 static cl::opt<std::string> outputFilename("o", cl::desc("Output file"),
@@ -135,6 +137,24 @@ static cl::opt<std::string>
                 cl::desc("Write the Lean model into a Lake project in this "
                          "directory"),
                 cl::value_desc("dir"), cl::cat(category));
+
+static cl::opt<std::string>
+    cProject("c-project",
+             cl::desc("Write the C model, the user-mode runtime, and a "
+                      "Makefile into this directory"),
+             cl::value_desc("dir"), cl::cat(category));
+
+static cl::opt<unsigned>
+    cParts("c-parts",
+           cl::desc("Spread the roots of the C model over this many files, "
+                    "16 by default for --c-project and 1 otherwise"),
+           cl::init(1), cl::cat(category));
+
+static cl::opt<unsigned>
+    cChecks("c-checks",
+            cl::desc("Write a program with this many checks of the C model "
+                     "against the static IR"),
+            cl::init(0), cl::cat(category));
 
 static cl::opt<unsigned>
     check("check",
@@ -289,6 +309,10 @@ static bool isSMTFile(StringRef path) {
   return sys::path::extension(path) == ".smt2";
 }
 
+static bool isCFile(StringRef path) {
+  return sys::path::extension(path) == ".c";
+}
+
 /// Returns whether a name is a Lean identifier that can name a module.
 static bool isLeanModuleName(StringRef name) {
   return !name.empty() && (isAlpha(name.front()) || name.front() == '_') &&
@@ -322,6 +346,8 @@ static std::string tempPath(StringRef suffix) {
   StringRef stem = "isakit";
   if (!leanProject.empty())
     stem = ns;
+  else if (!cProject.empty())
+    stem = "model";
   else if (outputFilename != "-")
     stem = sys::path::stem(outputFilename);
   else if (!configFilename.empty())
@@ -329,6 +355,28 @@ static std::string tempPath(StringRef suffix) {
   SmallString<256> path(saveTemps);
   sys::path::append(path, stem + suffix);
   return std::string(path);
+}
+
+/// Returns the path of the source file of the C model, from which the paths
+/// of its header, its other parts, and its checks follow.
+static std::string cSource() {
+  if (cProject.empty())
+    return outputFilename;
+  SmallString<256> path(cProject);
+  sys::path::append(path, "model.c");
+  return std::string(path);
+}
+
+/// Returns the path of a file of the C model: the source with the extension
+/// replaced by a suffix.
+static std::string cPath(StringRef suffix) {
+  SmallString<256> path(cSource());
+  sys::path::replace_extension(path, "");
+  return (path + suffix).str();
+}
+
+static unsigned cPartCount() {
+  return cParts.getNumOccurrences() || cProject.empty() ? cParts : 16;
 }
 
 static std::string leanProjectModel() {
@@ -513,6 +561,16 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
       print("isakit-opt",
             {staticIR, "--emit-bytecode", "-o", std::string(outputFilename)});
   }
+  if (kind == EmitKind::C) {
+    std::vector<std::string> args = {staticIR, "-o", cSource()};
+    if (cPartCount() > 1)
+      args.insert(args.end(), {"--parts", std::to_string(cPartCount())});
+    if (cChecks)
+      args.insert(args.end(),
+                  {"--checks", std::to_string(cChecks), "--seed", seedArg});
+    print("isakit-c", args);
+    return;
+  }
   if (kind == EmitKind::SMT) {
     std::vector<std::string> args = {staticIR};
     if (!smtRoot.empty())
@@ -633,6 +691,93 @@ static bool writeLeanProject(StringRef resourceDir) {
   return true;
 }
 
+/// Writes the files of a C model, with each further part of the source named
+/// after the source with its number.
+static bool writeCModel(const isakit::c::Files &files,
+                        SmallVectorImpl<std::string> &sources) {
+  auto write = [](StringRef path, StringRef text) {
+    std::error_code ec;
+    ToolOutputFile output(path, ec, sys::fs::OF_None);
+    if (ec)
+      return fail("cannot write " + path + ": " + ec.message());
+    output.os() << text;
+    output.keep();
+    return true;
+  };
+  if (!write(cPath(".h"), files.header))
+    return false;
+  for (auto [i, text] : llvm::enumerate(files.sources)) {
+    std::string path = i ? cPath("-" + std::to_string(i) + ".c") : cSource();
+    if (!write(path, text))
+      return false;
+    sources.push_back(std::string(sys::path::filename(path)));
+  }
+  return files.checks.empty() || write(cPath("-checks.c"), files.checks);
+}
+
+/// Writes a Makefile next to the C model, with a copy of the user-mode
+/// runtime from the resource directory, that builds the model with the
+/// runtime and, with checks, the program of the checks.
+static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
+                          bool checks) {
+  SmallString<256> source(resourceDir);
+  sys::path::append(source, "runtime");
+  std::vector<std::string> runtime;
+  std::error_code ec;
+  for (sys::fs::recursive_directory_iterator it(source, ec), end;
+       it != end && !ec; it.increment(ec)) {
+    StringRef ext = sys::path::extension(it->path());
+    if (ext != ".c" && ext != ".h")
+      continue;
+    StringRef relative = StringRef(it->path()).drop_front(source.size() + 1);
+    SmallString<256> to(cProject);
+    sys::path::append(to, "runtime", relative);
+    if (std::error_code e =
+            sys::fs::create_directories(sys::path::parent_path(to)))
+      return fail("cannot create " + sys::path::parent_path(to) + ": " +
+                  e.message());
+    if (std::error_code e = sys::fs::copy_file(it->path(), to))
+      return fail("cannot copy " + it->path() + " to " + to + ": " +
+                  e.message());
+    if (ext == ".c")
+      runtime.push_back(("runtime/" + relative).str());
+  }
+  if (ec)
+    return fail("cannot read " + source + ": " + ec.message());
+  llvm::sort(runtime);
+
+  SmallString<256> makefile(cProject);
+  sys::path::append(makefile, "Makefile");
+  ToolOutputFile output(makefile, ec, sys::fs::OF_None);
+  if (ec)
+    return fail("cannot write " + makefile + ": " + ec.message());
+  raw_ostream &os = output.os();
+  os << "# Generated by isakit. Builds the model with the user-mode "
+        "runtime.\n\n"
+     << "CC = clang\nCFLAGS = -std=c23 -O2\n\n"
+     << "MODEL = " << llvm::join(sources, " ") << "\n"
+     << "RUNTIME = " << llvm::join(runtime, " ") << "\n\n"
+     << "all: isakit-user\n\n"
+     << "$(MODEL:.c=.o)" << (checks ? " model-checks.o" : "")
+     << ": %.o: %.c model.h\n"
+     << "\t$(CC) $(CFLAGS) -c $< -o $@\n\n"
+     << "$(RUNTIME:.c=.o): %.o: %.c model.h $(wildcard runtime/*/*.h)\n"
+     << "\t$(CC) $(CFLAGS) -I. -c $< -o $@\n\n"
+     << "isakit-user: $(MODEL:.c=.o) $(RUNTIME:.c=.o)\n"
+     << "\t$(CC) $(CFLAGS) $^ -o $@\n\n";
+  std::string clean = "isakit-user";
+  if (checks) {
+    os << "model-checks: model-checks.o $(MODEL:.c=.o)\n"
+       << "\t$(CC) $(CFLAGS) $^ -o $@\n\n"
+       << "check: model-checks\n\t./model-checks\n\n";
+    clean += " model-checks";
+  }
+  os << "clean:\n\trm -f " << clean << " *.o runtime/*/*.o\n\n"
+     << ".PHONY: all" << (checks ? " check" : "") << " clean\n";
+  output.keep();
+  return true;
+}
+
 static int runSpec(mlir::ModuleOp module) {
   StageTimer timer("run");
   isakit::spec::EvaluatorOptions options;
@@ -683,10 +828,10 @@ static std::optional<EmitKind> validate() {
   }
   if (run) {
     if (!configFilename.empty() || !selections.empty() ||
-        emit != EmitKind::Default || !leanProject.empty() || !smtRoot.empty() ||
-        outputFilename != "-") {
+        emit != EmitKind::Default || !leanProject.empty() ||
+        !cProject.empty() || !smtRoot.empty() || outputFilename != "-") {
       error("--run takes no --config, --select, --emit, --lean-project, "
-            "--root, or -o");
+            "--c-project, --root, or -o");
       return std::nullopt;
     }
     return EmitKind::Default;
@@ -696,9 +841,29 @@ static std::optional<EmitKind> validate() {
     return std::nullopt;
   }
   EmitKind kind = emit;
+  if (!leanProject.empty() && !cProject.empty()) {
+    error("pass either --lean-project or --c-project, not both");
+    return std::nullopt;
+  }
+  if (!cProject.empty()) {
+    if ((kind != EmitKind::Default && kind != EmitKind::C) ||
+        outputFilename != "-") {
+      error("--c-project writes a C model and takes no -o");
+      return std::nullopt;
+    }
+    if (printCommands) {
+      error("-### does not support --c-project");
+      return std::nullopt;
+    }
+    if (!smtRoot.empty()) {
+      error("--root selects the root of an SMT-LIB relation");
+      return std::nullopt;
+    }
+    return EmitKind::C;
+  }
   if (!leanProject.empty()) {
     if (kind == EmitKind::MLIR || kind == EmitKind::SMT ||
-        outputFilename != "-") {
+        kind == EmitKind::C || outputFilename != "-") {
       error("--lean-project writes a Lean model and takes no -o");
       return std::nullopt;
     }
@@ -711,12 +876,30 @@ static std::optional<EmitKind> validate() {
       error("-### does not support --lean-project");
       return std::nullopt;
     }
+    if (cChecks || cParts.getNumOccurrences()) {
+      error("--c-parts and --c-checks require the C backend");
+      return std::nullopt;
+    }
+    if (!smtRoot.empty()) {
+      error("--root selects the root of an SMT-LIB relation");
+      return std::nullopt;
+    }
     return EmitKind::Lean;
   }
   if (kind == EmitKind::Default) {
     kind = isMLIRFile(outputFilename)  ? EmitKind::MLIR
            : isSMTFile(outputFilename) ? EmitKind::SMT
+           : isCFile(outputFilename)   ? EmitKind::C
                                        : EmitKind::Lean;
+  }
+  if (kind == EmitKind::C && !isCFile(outputFilename)) {
+    error("the C backend writes several files and requires -o with a .c "
+          "file");
+    return std::nullopt;
+  }
+  if ((cChecks || cParts.getNumOccurrences()) && kind != EmitKind::C) {
+    error("--c-parts and --c-checks require the C backend");
+    return std::nullopt;
   }
   if (!smtRoot.empty() && kind != EmitKind::SMT) {
     error("--root selects the root of an SMT-LIB relation");
@@ -890,6 +1073,27 @@ int main(int argc, char **argv) {
       return error("cannot write " + outputFilename + ": " + ec.message());
     output.os() << relation;
     output.keep();
+    return 0;
+  }
+
+  if (*kind == EmitKind::C) {
+    StageTimer timer("emit c");
+    isakit::c::EmitOptions options;
+    options.header = std::string(sys::path::filename(cPath(".h")));
+    options.parts = cPartCount();
+    options.checks = cChecks;
+    options.seed = seed;
+    isakit::c::Files files;
+    if (failed(isakit::c::emit(*staticModule, options, files, errs())))
+      return 1;
+    if (!cProject.empty())
+      if (std::error_code ec = sys::fs::create_directories(cProject))
+        return error("cannot create " + cProject + ": " + ec.message());
+    SmallVector<std::string> sources;
+    if (!writeCModel(files, sources))
+      return 1;
+    if (!cProject.empty() && !writeCProject(resourceDir, sources, cChecks))
+      return 1;
     return 0;
   }
 
