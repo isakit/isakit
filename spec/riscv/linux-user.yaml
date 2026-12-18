@@ -1,8 +1,9 @@
-# RV64GC programs in user mode under Linux, for the user mode of the C
-# runtime: the integer instructions along with the single- and
-# double-precision floating-point instructions and their compressed loads and
-# stores. The other instructions of the floating-point group belong to
-# extensions that the hart does not implement and are illegal.
+# RV64 programs in user mode under Linux, for the user mode of the C runtime:
+# the integer instructions along with the single- and double-precision
+# floating-point instructions, their compressed loads and stores, Zfa, and the
+# half-precision loads, stores, moves, and conversions of Zfhmin. The other
+# half-precision instructions of the floating-point group belong to Zfh,
+# which the hart does not implement, and are illegal.
 include: integer.yaml
 encodings:
   - FD

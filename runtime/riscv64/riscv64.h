@@ -20,7 +20,14 @@ struct guest_trap {
 
 extern struct guest_trap last_trap;
 
+// The frequency of the time CSR, in ticks per second.
+#define GUEST_TIMEBASE UINT64_C(10000000)
+
 // Clears the reservation of LR, as Linux does on every return from a trap.
 void reservation_clear(void);
+
+// Runs the system calls that only RISC-V has, and returns -ENOSYS for the
+// others.
+int64_t riscv64_syscall(uint64_t number, const uint64_t *args);
 
 #endif // ISAKIT_RISCV64_H

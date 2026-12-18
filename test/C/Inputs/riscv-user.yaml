@@ -1,13 +1,30 @@
 # The instructions of the RISC-V programs of riscv-user.test: the base integer
 # instructions, M, the atomics on words and doublewords, the compressed
-# instructions, the hints of Zihintntl, the counters, the floating-point
-# instructions, and the accesses to the floating-point CSRs.
+# instructions, the scalar extensions of RVA23U64, the instructions of the
+# control-flow integrity extensions that take words of AUIPC and of the
+# may-be-operations, the counters, the floating-point instructions, and the
+# accesses to the floating-point CSRs.
 include: ../../../spec/riscv/user.yaml
 encodings:
   - I
   - M
   - C
   - Zihintntl
+  - B
+  - Zicond
+  - Zimop
+  - Zcmop
+  - Zihintpause
+  - Zawrs
+  - Zicbom
+  - Zicboz
+  - Zicbop
+  - LPAD
+  - SSPUSH
+  - SSPOPCHK
+  - SSRDP
+  - C_SSPUSH
+  - C_SSPOPCHK
   - FD
   - 'xxxxx xx xxxxx xxxxx 01x xxxxx 0101111'
   - encoding: '110000000000 00000 010 xxxxx 1110011'

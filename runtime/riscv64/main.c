@@ -56,9 +56,6 @@
   (GUEST_HWCAP_BIT('a') | GUEST_HWCAP_BIT('c') | GUEST_HWCAP_BIT('i') |        \
    GUEST_HWCAP_BIT('m') | GUEST_HWCAP_F | GUEST_HWCAP_D)
 
-// The frequency of the time CSR, in ticks per second.
-#define GUEST_TIMEBASE UINT64_C(10000000)
-
 // The exception code of an environment call from user mode.
 #define CAUSE_USER_ECALL 8
 
@@ -73,6 +70,7 @@ const struct guest_abi guest_abi = {
     .o_largefile = 0100000,
     .sigaction_size = 24,
     .flush_icache = 259,
+    .arch_syscall = riscv64_syscall,
 };
 
 // A direct-mapped cache of the roots of instructions, so that an instruction

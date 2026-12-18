@@ -1,6 +1,10 @@
 # The integer instructions of RV64 programs in user mode: the base integer
-# instructions, M, A, the compressed instructions, Zifencei, and the hints of
-# Zihintntl, which run as no-ops on a hart without it, and the Zicsr
+# instructions, M, A, the compressed instructions, Zifencei, the scalar
+# integer extensions of RVA23U64, B, Zicond, Zimop, Zcmop, Zihintpause,
+# Zihintntl, Zawrs, and the cache-block instructions, the instructions of the
+# control-flow integrity extensions, which on a hart without them run as the
+# AUIPC and may-be-operations whose words they take or, for the shadow stack
+# AMOs, are illegal, and the Zicsr
 # instructions on the floating-point and counter CSRs that user mode reads.
 include: user.yaml
 encodings:
@@ -10,6 +14,16 @@ encodings:
   - C
   - Zifencei
   - Zihintntl
+  - B
+  - Zicond
+  - Zimop
+  - Zcmop
+  - Zihintpause
+  - Zawrs
+  - Zicbom
+  - Zicboz
+  - Zicbop
+  - cfi
   - encoding: '000000000001 xxxxx 001 xxxxx 1110011'
     name: csrrw_fflags
   - encoding: '000000000010 xxxxx 001 xxxxx 1110011'

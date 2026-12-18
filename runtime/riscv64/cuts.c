@@ -22,10 +22,11 @@ static uint64_t reservation_address;
 
 void reservation_clear(void) { reservation_valid = 0; }
 
-// The accesses of the user configuration are at most 8 bytes wide, and a
-// little-endian host stores a value as RISC-V does.
-static void check_width(uint64_t width) {
-  if (width > 8)
+// The value of an access has the type of the widest access of the model, and
+// a little-endian host stores it as RISC-V does, with the bytes of a narrower
+// access at its start.
+static void check_width(uint64_t width, size_t size) {
+  if (width > size)
     fatal("memory access of %llu bytes", (unsigned long long)width);
 }
 
@@ -42,11 +43,9 @@ ISAKIT_CUT_mem_read {
   (void)a6;
   (void)a7;
   typeof(isakit_cut_mem_read(s, a0, a1, a2, a3, a4, a5, a6, a7)) r = {};
-  uint64_t value = 0;
-  check_width((uint64_t)a4);
-  memcpy(&value, guest_pointer(a3.Physaddr, (uint64_t)a4), (size_t)a4);
+  check_width((uint64_t)a4, sizeof(r.Ok));
+  memcpy(&r.Ok, guest_pointer(a3.Physaddr, (uint64_t)a4), (size_t)a4);
   r.tag = ISAKIT_result_Ok;
-  r.Ok = value;
   return r;
 }
 #endif
@@ -84,9 +83,8 @@ ISAKIT_CUT_mem_write_value {
   (void)a8;
   typeof(isakit_cut_mem_write_value(s, a0, a1, a2, a3, a4, a5, a6, a7,
                                     a8)) r = {};
-  uint64_t value = (uint64_t)a2;
-  check_width((uint64_t)a1);
-  memcpy(guest_pointer(a0.Physaddr, (uint64_t)a1), &value, (size_t)a1);
+  check_width((uint64_t)a1, sizeof(a2));
+  memcpy(guest_pointer(a0.Physaddr, (uint64_t)a1), &a2, (size_t)a1);
   r.tag = ISAKIT_result_Ok;
   r.Ok = 1;
   return r;

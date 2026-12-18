@@ -51,6 +51,9 @@ struct guest_abi {
   // the decode cache keyed by instruction words makes do nothing, or
   // UINT64_MAX when the architecture has none.
   uint64_t flush_icache;
+  // Runs a system call specific to the architecture and returns -ENOSYS for
+  // any other number, or is null when the architecture has none.
+  int64_t (*arch_syscall)(uint64_t number, const uint64_t *args);
 };
 
 extern const struct guest_abi guest_abi;

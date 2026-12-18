@@ -1,26 +1,30 @@
 # An RV64GC hart running in user mode, as Linux runs a program. The hart
-# implements M, A, F, D, C, Zicsr, Zifencei, Zicntr, Zihpm, and supervisor
-# mode with Sv39, and no other extension, and no PMP entries. The other
-# configuration values are those of the default RV64 configuration of
-# sail-riscv. Address translation is bare, the floating-point state is
-# dirty, the cycle, time, and instret counters are readable, the record of
-# the last event CSR written starts empty, as at the start of every step, and
-# no landing pad is expected.
+# implements M, A, F, D, C, Zicsr, Zifencei, Zicntr, Zihpm, supervisor mode
+# with Sv39, and the scalar extensions of the RVA23U64 profile: B, Zicond,
+# Zcb, Zimop, Zcmop, Zihintpause, Zihintntl, Zawrs, Zfa, Zfhmin, Zicbom,
+# Zicbop, Zicboz, and the extensions that only name properties of the hart.
+# It has no other extension and no PMP entries. The other configuration
+# values are those of the default RV64 configuration of sail-riscv. Address
+# translation is bare, the floating-point state is dirty, the cycle, time,
+# and instret counters are readable, senvcfg lets user mode run CBO.ZERO,
+# CBO.CLEAN, and CBO.FLUSH but not CBO.INVAL, as Linux does, the record of the
+# last event CSR written starts empty, as at the start of every step, and no
+# landing pad is expected.
 #
 # Memory is cut at the physical accesses after translation, at the PMA check,
 # and at the address that an exception reports, along with the reservations
 # of LR and SC and the entropy source. The floating-point operations, which
 # the model declares as external functions, are cut as well. Traps end an
 # instruction with their exception code, exceptions of the model end it as
-# model errors, memory barriers do nothing, and experimental extensions are
-# disabled.
+# model errors, memory barriers do nothing, WRS.NTO and WRS.STO do not wait,
+# and experimental extensions are disabled.
 pinned:
   cur_privilege: 'User'
-  misa.bits: '1000000000000000000000000000000000000000000101000001000100101101'
+  misa.bits: '1000000000000000000000000000000000000000000101000001000100101111'
   mstatus.bits: '1000000000000000000000000000101000000000000000000110000000000000'
   satp: '0000000000000000000000000000000000000000000000000000000000000000'
-  menvcfg.bits: '0000000000000000000000000000000000000000000000000000000000000000'
-  senvcfg.bits: '0000000000000000000000000000000000000000000000000000000000000000'
+  menvcfg.bits: '0000000000000000000000000000000000000000000000000000000011010000'
+  senvcfg.bits: '0000000000000000000000000000000000000000000000000000000011000000'
   mcounteren.bits: '00000000000000000000000000000111'
   scounteren.bits: '00000000000000000000000000000111'
   hcounteren.bits: '00000000000000000000000000000000'
@@ -88,7 +92,7 @@ pinned:
   config.extensions.A.mutable_misa: 'true'
   config.extensions.A.supported: 'true'
   config.extensions.B.mutable_misa: 'true'
-  config.extensions.B.supported: 'false'
+  config.extensions.B.supported: 'true'
   config.extensions.C.mutable_misa: 'true'
   config.extensions.D.mutable_misa: 'true'
   config.extensions.D.supported: 'true'
@@ -226,50 +230,50 @@ pinned:
   config.extensions.Zacas.supported: 'false'
   config.extensions.Zalrsc.supported: 'false'
   config.extensions.Zama16b.supported: 'false'
-  config.extensions.Zawrs.nto.is_nop: 'false'
-  config.extensions.Zawrs.sto.is_nop: 'false'
-  config.extensions.Zawrs.supported: 'false'
-  config.extensions.Zba.supported: 'false'
-  config.extensions.Zbb.supported: 'false'
+  config.extensions.Zawrs.nto.is_nop: 'true'
+  config.extensions.Zawrs.sto.is_nop: 'true'
+  config.extensions.Zawrs.supported: 'true'
+  config.extensions.Zba.supported: 'true'
+  config.extensions.Zbb.supported: 'true'
   config.extensions.Zbc.supported: 'false'
   config.extensions.Zbkb.supported: 'false'
   config.extensions.Zbkc.supported: 'false'
   config.extensions.Zbkx.supported: 'false'
-  config.extensions.Zbs.supported: 'false'
+  config.extensions.Zbs.supported: 'true'
   config.extensions.Zca.supported: 'true'
-  config.extensions.Zcb.supported: 'false'
+  config.extensions.Zcb.supported: 'true'
   config.extensions.Zcd.supported: 'true'
   config.extensions.Zcf.supported: 'false'
-  config.extensions.Zcmop.supported: 'false'
+  config.extensions.Zcmop.supported: 'true'
   config.extensions.Zdinx.supported: 'false'
-  config.extensions.Zfa.supported: 'false'
+  config.extensions.Zfa.supported: 'true'
   config.extensions.Zfbfmin.supported: 'false'
   config.extensions.Zfh.supported: 'false'
-  config.extensions.Zfhmin.supported: 'false'
+  config.extensions.Zfhmin.supported: 'true'
   config.extensions.Zfinx.supported: 'false'
   config.extensions.Zhinx.supported: 'false'
   config.extensions.Zhinxmin.supported: 'false'
   config.extensions.Zibi.supported: 'false'
-  config.extensions.Zic64b.supported: 'false'
-  config.extensions.Zicbom.supported: 'false'
-  config.extensions.Zicbop.supported: 'false'
-  config.extensions.Zicboz.supported: 'false'
-  config.extensions.Ziccamoa.supported: 'false'
+  config.extensions.Zic64b.supported: 'true'
+  config.extensions.Zicbom.supported: 'true'
+  config.extensions.Zicbop.supported: 'true'
+  config.extensions.Zicboz.supported: 'true'
+  config.extensions.Ziccamoa.supported: 'true'
   config.extensions.Ziccamoc.supported: 'false'
-  config.extensions.Ziccif.supported: 'false'
-  config.extensions.Zicclsm.supported: 'false'
-  config.extensions.Ziccrse.supported: 'false'
+  config.extensions.Ziccif.supported: 'true'
+  config.extensions.Zicclsm.supported: 'true'
+  config.extensions.Ziccrse.supported: 'true'
   config.extensions.Zicfilp.supported: 'false'
   config.extensions.Zicfiss.supported: 'false'
   config.extensions.Zicntr.supported: 'true'
-  config.extensions.Zicond.supported: 'false'
+  config.extensions.Zicond.supported: 'true'
   config.extensions.Zicsr.supported: 'true'
   config.extensions.Zifencei.supported: 'true'
-  config.extensions.Zihintntl.supported: 'false'
-  config.extensions.Zihintpause.supported: 'false'
+  config.extensions.Zihintntl.supported: 'true'
+  config.extensions.Zihintpause.supported: 'true'
   config.extensions.Zihpm.supported: 'true'
   config.extensions.Zilx.supported: 'false'
-  config.extensions.Zimop.supported: 'false'
+  config.extensions.Zimop.supported: 'true'
   config.extensions.Zknd.supported: 'false'
   config.extensions.Zkne.supported: 'false'
   config.extensions.Zknh.supported: 'false'
@@ -280,7 +284,7 @@ pinned:
   config.extensions.Zkr.useed_reset_value: 'false'
   config.extensions.Zksed.supported: 'false'
   config.extensions.Zksh.supported: 'false'
-  config.extensions.Zkt.supported: 'false'
+  config.extensions.Zkt.supported: 'true'
   config.extensions.Zmmul.supported: 'false'
   config.extensions.Zvabd.supported: 'false'
   config.extensions.Zvbb.supported: 'false'

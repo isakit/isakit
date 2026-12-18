@@ -522,6 +522,11 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
   default:
     if (number == guest_abi.flush_icache)
       return 0;
+    if (guest_abi.arch_syscall) {
+      int64_t value = guest_abi.arch_syscall(number, a);
+      if (value != -ENOSYS)
+        return value;
+    }
     if (getenv("ISAKIT_STATS"))
       fprintf(runtime_log, "isakit-user: unsupported system call %llu\n",
               (unsigned long long)number);

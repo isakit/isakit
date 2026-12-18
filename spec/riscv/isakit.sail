@@ -35,8 +35,21 @@ function isakit_execute(i) =
   }
 
 /*!
+Whether an instruction that enters a wait state retires at once instead, as
+the configuration chooses for each reason of the wait.
+*/
+val isakit_wait_is_nop : WaitReason -> bool
+function isakit_wait_is_nop(wr) =
+  match wr {
+    WAIT_WFI => config platform.wfi_is_nop,
+    WAIT_WRS_STO => config extensions.Zawrs.sto.is_nop,
+    WAIT_WRS_NTO => config extensions.Zawrs.nto.is_nop,
+  }
+
+/*!
 Ends an instruction with its result. A retired instruction advances the
-program counter. An instruction that traps, including one that is illegal,
+program counter, as does one that enters a wait state that the configuration
+makes a no-op. An instruction that traps, including one that is illegal,
 ends through `isakit_trap` with the instruction bits as the trap value of an
 illegal one, and any other result ends it through `isakit_unretired`.
 */
@@ -44,6 +57,7 @@ val isakit_finish : (ExecutionResult, xlenbits) -> unit
 function isakit_finish(result, bits) =
   match result {
     Retire_Success() => tick_pc(),
+    Enter_Wait(wr) if isakit_wait_is_nop(wr) => tick_pc(),
     Trap(_, c, _) => isakit_trap(exceptionType_bits(c.trap), c.excinfo),
     Illegal_Instruction() => isakit_trap(exceptionType_bits(E_Illegal_Instr()), bits),
     Virtual_Instruction() => isakit_trap(exceptionType_bits(E_Virtual_Instr()), bits),

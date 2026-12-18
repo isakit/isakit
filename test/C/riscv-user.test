@@ -24,9 +24,22 @@
 ; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/float.c -o %t.dir/float
 ; RUN: %t.dir/emu/isakit-user %t.dir/float > %t.dir/float.out
 ; RUN: diff %S/Inputs/riscv/float.expected %t.dir/float.out
+; The program for the scalar extensions of RVA23U64 agrees with
+; qemu-riscv64 -cpu max.
+; RUN: %riscv_cc -O2 -ffreestanding -fno-builtin \
+; RUN:   -march=rv64gc_zba_zbb_zbs_zicond_zcb_zfa_zfhmin_zicbom_zicboz_zicbop_zihintpause_zawrs \
+; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/scalar.c -o %t.dir/scalar
+; RUN: %t.dir/emu/isakit-user %t.dir/scalar > %t.dir/scalar.out
+; RUN: diff %S/Inputs/riscv/scalar.expected %t.dir/scalar.out
+; RUN: %riscv_cc -O2 -march=rv64gc -ffreestanding -fno-builtin \
+; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/mop.c -o %t.dir/mop
+; RUN: %t.dir/emu/isakit-user %t.dir/mop | FileCheck %s --check-prefix=MOP
+; RUN: %riscv_cc -O2 -march=rv64gc -ffreestanding -fno-builtin \
+; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/hwprobe.c -o %t.dir/hwprobe
+; RUN: %t.dir/emu/isakit-user %t.dir/hwprobe | FileCheck %s --check-prefix=HWPROBE
 
 ; A Sail specification takes the common runtime and the RISC-V one.
-; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv64/cuts.c runtime/riscv64/float.c runtime/riscv64/main.c runtime/riscv64/softfloat/f16_add.c
+; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv64/cuts.c runtime/riscv64/float.c runtime/riscv64/hwprobe.c runtime/riscv64/main.c runtime/riscv64/softfloat/f16_add.c
 
 ; CHECKS: 100 of 100 checks passed
 
@@ -52,3 +65,48 @@
 ; PROGRAM-NEXT: amoorw 513
 ; PROGRAM-NEXT: counters 1
 ; PROGRAM-NEXT: status 3
+
+; The may-be-operations write 0 to their destination, and the words of the
+; control-flow integrity extensions and C.MOP leave a0 as it is.
+; MOP: mop.r.0 0000000000000000
+; MOP-NEXT: mop.r.17 0000000000000000
+; MOP-NEXT: mop.r.31 0000000000000000
+; MOP-NEXT: mop.rr.0 0000000000000000
+; MOP-NEXT: mop.rr.6 0000000000000000
+; MOP-NEXT: ssrdp 0000000000000000
+; MOP-NEXT: sspopchk 0000000000001234
+; MOP-NEXT: sspush 0000000000001234
+; MOP-NEXT: c.mop.3 0000000000001234
+; MOP-NEXT: c.sspush 0000000000001234
+; MOP-NEXT: c.sspopchk 0000000000001234
+; MOP-NEXT: lpad 0000000000001234
+
+; riscv_hwprobe reports the values of every key, the key -1 for an unknown
+; key, and the extensions of the hart in IMA_EXT_0, accepts a CPU set that
+; holds CPU 0, and rejects other sets, missing pairs, and flags.
+; HWPROBE: status 0000000000000000
+; HWPROBE-NEXT: 0000000000000000 0000000000000000
+; HWPROBE-NEXT: 0000000000000001 0000000000000000
+; HWPROBE-NEXT: 0000000000000002 0000000000000000
+; HWPROBE-NEXT: 0000000000000003 0000000000000001
+; HWPROBE-NEXT: 0000000000000004 138dbc193001007b
+; HWPROBE-NEXT: 0000000000000005 0000000000000003
+; HWPROBE-NEXT: 0000000000000006 0000000000000040
+; HWPROBE-NEXT: 0000000000000007 0000000fffffffff
+; HWPROBE-NEXT: 0000000000000008 0000000000989680
+; HWPROBE-NEXT: 0000000000000009 0000000000000003
+; HWPROBE-NEXT: 000000000000000a 0000000000000004
+; HWPROBE-NEXT: 000000000000000b 0000000000000000
+; HWPROBE-NEXT: 000000000000000c 0000000000000040
+; HWPROBE-NEXT: 000000000000000d 0000000000000000
+; HWPROBE-NEXT: 000000000000000e 0000000000000000
+; HWPROBE-NEXT: 000000000000000f 0000000000000040
+; HWPROBE-NEXT: 0000000000000010 0000000000000000
+; HWPROBE-NEXT: ffffffffffffffff 0000000000000000
+; HWPROBE-NEXT: empty 0000000000000000
+; HWPROBE-NEXT: cpu0 0000000000000000
+; HWPROBE-NEXT: cpu1 ffffffffffffffea
+; HWPROBE-NEXT: nosize ffffffffffffffea
+; HWPROBE-NEXT: noset fffffffffffffff2
+; HWPROBE-NEXT: nopairs fffffffffffffff2
+; HWPROBE-NEXT: flags ffffffffffffffea
