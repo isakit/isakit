@@ -34,8 +34,8 @@
   <text class="heading" x="865" y="26" text-anchor="middle">BACKENDS</text>
 
   <rect class="frontend" x="20" y="54" width="170" height="54" rx="8"/>
-  <text class="title" x="105" y="77" text-anchor="middle">ASL</text>
-  <text class="sub" x="105" y="96" text-anchor="middle">Arm</text>
+  <text class="title" x="105" y="77" text-anchor="middle">Arm ASL</text>
+  <text class="sub" x="105" y="96" text-anchor="middle">AArch64</text>
 
   <rect class="planned" fill="none" x="20" y="123" width="170" height="54" rx="8"/>
   <text class="planned-title" x="105" y="146" text-anchor="middle">Intel ISA language</text>
@@ -55,18 +55,17 @@
   <rect class="group" x="265" y="44" width="160" height="212" rx="10"/>
   <rect class="dialect" x="283" y="62" width="124" height="52" rx="6"/>
   <text class="title" x="345" y="84" text-anchor="middle">ap</text>
-  <text class="sub" x="345" y="102" text-anchor="middle">arbitrary precision</text>
+  <text class="sub" x="345" y="102" text-anchor="middle">Arbitrary precision</text>
   <rect class="dialect" x="283" y="124" width="124" height="52" rx="6"/>
   <text class="title" x="345" y="146" text-anchor="middle">var</text>
-  <text class="sub" x="345" y="164" text-anchor="middle">mutable state</text>
+  <text class="sub" x="345" y="164" text-anchor="middle">Mutable state</text>
   <rect class="dialect" x="283" y="186" width="124" height="52" rx="6"/>
   <text class="title" x="345" y="208" text-anchor="middle">isa</text>
   <text class="sub" x="345" y="226" text-anchor="middle">ISA semantics</text>
 
   <path class="edge" fill="none" d="M 425 150 L 527 150"/>
   <path class="head" d="M 535 150 L 526 145.5 L 526 154.5 z"/>
-  <text class="label" x="480" y="140" text-anchor="middle">partial</text>
-  <text class="label" x="480" y="168" text-anchor="middle">evaluation</text>
+  <text class="label" x="480" y="141" text-anchor="middle">partial evaluation</text>
 
   <rect class="group" x="535" y="44" width="160" height="212" rx="10"/>
   <rect class="dialect" x="553" y="62" width="124" height="52" rx="6"/>
@@ -88,13 +87,13 @@
 
   <rect class="backend" x="780" y="54" width="170" height="54" rx="8"/>
   <text class="title" x="865" y="77" text-anchor="middle">Lean 4</text>
-  <text class="sub" x="865" y="96" text-anchor="middle">interactive proofs</text>
+  <text class="sub" x="865" y="96" text-anchor="middle">Interactive proofs</text>
 
   <rect class="backend" x="780" y="123" width="170" height="54" rx="8"/>
   <text class="title" x="865" y="146" text-anchor="middle">SMT-LIB</text>
-  <text class="sub" x="865" y="165" text-anchor="middle">automated proofs</text>
+  <text class="sub" x="865" y="165" text-anchor="middle">Automated proofs</text>
 
   <rect class="planned" fill="none" x="780" y="192" width="170" height="54" rx="8"/>
   <text class="planned-title" x="865" y="215" text-anchor="middle">C</text>
-  <text class="planned-sub" x="865" y="234" text-anchor="middle">simulation</text>
+  <text class="planned-sub" x="865" y="234" text-anchor="middle">Simulation</text>
 </svg>
