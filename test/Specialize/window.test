@@ -1,0 +1,81 @@
+; A configuration and its encoding tree declare an instruction window wider
+; than 32 bits for an instruction set of variable length, and the roots take
+; the whole window, of which their patterns fix the opcode byte.
+; REQUIRES: aslref
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %aslref --no-exec --serialize-bin %t/vle.msgpack %S/Inputs/window/vle.asl
+; RUN: isakit-import %t/vle.msgpack -o %t/vle.mlir
+; RUN: isakit-spec %t/vle.mlir --config %S/Inputs/window/vle.yaml \
+; RUN:   --encodings %S/Inputs/window/vle-encodings.json --check 300 \
+; RUN:   | FileCheck %s
+; RUN: isakit-spec %t/vle.mlir --config %S/Inputs/window/function.yaml \
+; RUN:   --check 100 | FileCheck %s --check-prefix=FUNCTION
+; RUN: isakit-spec %t/vle.mlir --encodings %S/Inputs/window/vle-encodings.json \
+; RUN:   --select NOP --check 20 | FileCheck %s --check-prefix=SELECT
+;
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/mismatch.yaml \
+; RUN:   --encodings %S/Inputs/window/vle-encodings.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=MISMATCH
+; RUN: not isakit-spec %t/vle.mlir --config \
+; RUN:   %S/Inputs/window/short-pattern.yaml --encodings \
+; RUN:   %S/Inputs/window/vle-encodings.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SHORT-PATTERN
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/vle.yaml \
+; RUN:   --encodings %S/Inputs/window/vle-encodings.json --select 00000001 \
+; RUN:   2>&1 | FileCheck %s --check-prefix=SHORT-PATTERN
+; RUN: not isakit-spec %t/vle.mlir --config \
+; RUN:   %S/Inputs/window/short-encoding.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SHORT-ENCODING
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/odd-window.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=ODD
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/vle.yaml \
+; RUN:   --encodings %S/Inputs/window/odd-window.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=ODD
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/undeclared.yaml \
+; RUN:   --encodings %S/Inputs/window/vle-encodings.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=UNDECLARED
+; RUN: not isakit-spec %t/vle.mlir --config \
+; RUN:   %S/Inputs/window/empty-encoding.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=EMPTY
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/split64.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=SPLIT
+; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/overlap.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=OVERLAP
+; RUN: not isakit --config=%S/Inputs/window/vle.yaml \
+; RUN:   --encodings=%S/Inputs/window/vle-encodings.json --program=%t/none \
+; RUN:   --symbol=f --list 2>&1 | FileCheck %s --check-prefix=PROGRAM
+
+; An excluded pattern of the configuration becomes an exclusion of the
+; roots it overlaps, and the bytes after the opcode are one input.
+; CHECK-LABEL: func.func @ADD_RR(
+; CHECK-SAME: isa.input = "encoding[119:8]"
+; CHECK-SAME: isa.encoding = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00000001", isa.exclude = ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx000000000001"]
+; CHECK: hw.constant 2 : i64
+; CHECK-LABEL: func.func @ADD_IMM(
+; CHECK: hw.constant 5 : i64
+; CHECK: comb.extract %arg0 from 0 : (i112) -> i32
+; CHECK-LABEL: func.func @SUB_RR(
+; CHECK-LABEL: func.func @XOR_RR(
+; CHECK-LABEL: func.func @NOP(
+; CHECK-SAME: isa.encoding = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx10010000"
+; CHECK-LABEL: func.func @JMP(
+; CHECK-SAME: isa.exclude = ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1111111011101011"]
+
+; A root by function takes the window of the configuration, and a split
+; range is a bit range of the window.
+; FUNCTION: func.func @add_rr(%arg0: i2 {isa.input = "encoding[9:8]"}, %arg1: i110 {isa.input = "encoding[119:10]"}
+; FUNCTION-SAME: isa.encoding = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00000001"
+
+; A selection without a configuration takes the window of the tree.
+; SELECT: func.func @NOP(
+; SELECT-SAME: isa.encoding = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx10010000"
+
+; MISMATCH: error: the encoding tree has a window of 120 bits, but the configuration has a window of 32 bits
+; SHORT-PATTERN: error: the pattern 00000001 does not have the 120 bits of the window
+; SHORT-ENCODING: error: {{.*}}short-encoding.yaml: the encoding of add_rr has 32 bits, but the window has 120
+; ODD: error: {{.*}}odd-window.{{yaml|json}}: the window is a multiple of 8 bits up to 1024
+; UNDECLARED: error: the encoding of add_rr has 32 bits, but the encoding tree has a window of 120 bits, which the configuration declares with window
+; EMPTY: error: {{.*}}empty-encoding.yaml: an encoding has characters among 0, 1, and x
+; SPLIT: error: too many assignments of split bits
+; OVERLAP: error: {{.*}}overlap.yaml: two splits of add_rr overlap
+; PROGRAM: error: --program requires an instruction window of 32 bits

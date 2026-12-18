@@ -22,8 +22,8 @@ namespace isakit::spec {
 struct Root {
   std::string name;
   std::string function;
-  /// The encoding pattern, most significant bit first, with spaces removed.
-  /// Empty when the root takes no instruction.
+  /// The encoding pattern of the instruction window, most significant bit
+  /// first, with spaces removed. Empty when the root takes no instruction.
   std::string encoding;
   /// The patterns the instruction does not match, from the condition of an
   /// encoding of an encoding tree.
@@ -38,8 +38,8 @@ struct Root {
 
 /// A selection of encodings of an encoding tree.
 struct Selection {
-  /// A pattern of 32 bits, or the name of an encoding, an encoding class, or
-  /// a group of the tree.
+  /// A pattern of the instruction window, or the name of an encoding, an
+  /// encoding class, or a group of the tree.
   std::string selector;
   /// The name of the root of the one encoding the selection selects, or
   /// empty for the name of the encoding.
@@ -47,6 +47,12 @@ struct Selection {
 };
 
 struct Config {
+  /// The width in bits of the instruction window, the little-endian load of
+  /// the bytes at the PC that a root takes as its instruction. Every pattern
+  /// of the configuration and of its encoding tree has this many bits. A
+  /// configuration that does not declare it takes the window of its tree.
+  unsigned window = 32;
+  bool windowDeclared = false;
   bool defaultFeature = false;
   /// Whether the features that the selected encodings need are implemented,
   /// unless `features` says otherwise.

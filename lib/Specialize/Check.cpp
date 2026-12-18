@@ -405,7 +405,8 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   // Prepare the dynamic run.
   for (auto &[name, value] : initial)
     reference.getGlobal(name)->value = value;
-  APInt instruction(32, 0);
+  unsigned window = root.encoding.empty() ? 32 : root.encoding.size();
+  APInt instruction(window, 0);
   llvm::StringMap<RuntimeValue> choices;
   for (auto [i, arg] : llvm::enumerate(args)) {
     StringRef name = fn.getArgAttrOfType<StringAttr>(i, "isa.input").getValue();
@@ -446,8 +447,8 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
     cell->value = withLeaf(cell->value, where.path, RuntimeValue::bits(bits));
   }
   if (!root.encoding.empty())
-    for (unsigned bit = 0; bit < 32; ++bit)
-      if (root.encoding[31 - bit] == '1')
+    for (unsigned bit = 0; bit < window; ++bit)
+      if (root.encoding[window - 1 - bit] == '1')
         instruction.setBit(bit);
   DenseMap<StringAttr, RuntimeValue> before;
   for (auto &[name, value] : initial)

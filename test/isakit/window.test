@@ -1,0 +1,39 @@
+; The models of roots with an instruction window of 120 bits take the window
+; as a bitvector of 120 bits in Lean and SMT-LIB and as a bit-precise integer
+; in C, and step decodes it with the patterns of the roots.
+; REQUIRES: aslref, lean, c-compiler, z3
+; RUN: rm -rf %t && mkdir -p %t/c
+; RUN: %aslref --no-exec --serialize-bin %t/vle.msgpack \
+; RUN:   %S/../Specialize/Inputs/window/vle.asl
+; RUN: isakit --spec=%t/vle.msgpack \
+; RUN:   --config=%S/../Specialize/Inputs/window/vle.yaml \
+; RUN:   --encodings=%S/../Specialize/Inputs/window/vle-encodings.json \
+; RUN:   -o %t/vle.mlir
+; RUN: isakit %t/vle.mlir --namespace=Vle --lean-tests=60 -o %t/vle.lean 2>&1 \
+; RUN:   | count 0
+; RUN: FileCheck %s --check-prefix=LEAN < %t/vle.lean
+; RUN: cd %isakit_lean && %lean %t/vle.lean
+; RUN: isakit %t/vle.mlir --emit=smt --root=ADD_RR -o %t/vle.smt2
+; RUN: FileCheck %s --check-prefix=SMT < %t/vle.smt2
+; RUN: echo "(check-sat)" > %t/sat.smt2
+; RUN: cat %t/vle.smt2 %t/sat.smt2 | %z3 -in | FileCheck %s --check-prefix=SAT
+; RUN: isakit %t/vle.mlir --emit=c -o %t/c/vle.c --c-checks=200
+; RUN: FileCheck %s --check-prefix=C < %t/c/vle.c
+; RUN: %cc -O1 %t/c/vle.c %t/c/vle-checks.c -o %t/c/checks
+; RUN: %t/c/checks | FileCheck %s --check-prefix=RESULT
+
+; LEAN: def ADD_RR {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 120) : Result E :=
+; LEAN: def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 120) : Result E :=
+; LEAN-NEXT: if instr &&& 255#120 == 1#120 && !(instr &&& 0xFFF#120 == 1#120) then Vle.ADD_RR s e instr else
+; LEAN-NOT: def stepAdvance
+
+; SMT: (declare-const enc0 (_ BitVec 120))
+; SAT: sat
+
+; The decision tree tests a bit of the window that splits the roots.
+; C: isakit_outcome isakit_root_ADD_RR(struct isakit_state *s, isakit_b120 instr) {
+; C: isakit_root_fn isakit_decode(isakit_b120 instr) {
+; C-NEXT: if ((instr >> 5) & 1) {
+; C-NEXT: if ((instr & ((isakit_b120)0xFFuwb)) == ((isakit_b120)0x29uwb))
+
+; RESULT: 200 of 200 checks passed

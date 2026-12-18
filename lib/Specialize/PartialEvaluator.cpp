@@ -4656,6 +4656,7 @@ bool Specializer::specializeRoot(const Root &root) {
     std::optional<size_t> split;
   };
   SmallVector<Run> runs;
+  unsigned window = root.encoding.size();
   if (!root.encoding.empty()) {
     auto splitOf = [&](unsigned bit) -> std::optional<size_t> {
       for (auto [i, s] : llvm::enumerate(root.splits))
@@ -4663,8 +4664,8 @@ bool Specializer::specializeRoot(const Root &root) {
           return i;
       return std::nullopt;
     };
-    for (unsigned bit = 0; bit < 32; ++bit) {
-      if (root.encoding[31 - bit] != 'x')
+    for (unsigned bit = 0; bit < window; ++bit) {
+      if (root.encoding[window - 1 - bit] != 'x')
         continue;
       std::optional<size_t> split = splitOf(bit);
       if (!runs.empty() && runs.back().low + runs.back().width == bit &&
@@ -4683,11 +4684,12 @@ bool Specializer::specializeRoot(const Root &root) {
 
   // Each assignment of the split ranges is specialized separately, after a
   // dispatch on their values.
-  uint64_t assignments = 1;
+  unsigned splitBits = 0;
   for (auto [high, low] : root.splits)
-    assignments <<= (high - low + 1);
-  if (assignments > 256)
+    splitBits += high - low + 1;
+  if (splitBits > 8)
     return fail(loc, "too many assignments of split bits");
+  uint64_t assignments = uint64_t(1) << splitBits;
   Block *dispatch = entry;
   for (uint64_t a = 0; a < assignments && !failed; ++a) {
     auto valueOf = [&](size_t split) {
@@ -4730,7 +4732,7 @@ bool Specializer::specializeRoot(const Root &root) {
     if (!root.encoding.empty()) {
       SmallVector<Segment> segments;
       size_t next = 0;
-      for (unsigned bit = 0; bit < 32;) {
+      for (unsigned bit = 0; bit < window;) {
         if (next < runs.size() && runs[next].low == bit) {
           Run &run = runs[next++];
           Segment s;
@@ -4748,7 +4750,7 @@ bool Specializer::specializeRoot(const Root &root) {
         }
         Segment s;
         s.width = 1;
-        s.constant = APInt(1, root.encoding[31 - bit] == '1');
+        s.constant = APInt(1, root.encoding[window - 1 - bit] == '1');
         segments.push_back(s);
         ++bit;
       }

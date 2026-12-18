@@ -120,6 +120,9 @@ public:
   llvm::SmallVector<std::string> outcomes;
   /// The type of the payload of each exception type that some root raises.
   llvm::MapVector<llvm::StringRef, mlir::Type> payloads;
+  /// The width in bits of the instruction window that the roots take, from
+  /// the length of their encodings, or 32 when no root has one.
+  unsigned window = 32;
 
   /// Returns the field at an access path.
   const StateField &field(llvm::StringRef access) const {

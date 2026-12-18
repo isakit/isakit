@@ -33,7 +33,7 @@ std::optional<std::string> merge(llvm::StringRef a, llvm::StringRef b) {
   return out;
 }
 
-/// Returns whether every word that matches `specific` matches `general`.
+/// Returns whether every window that matches `specific` matches `general`.
 bool contains(llvm::StringRef general, llvm::StringRef specific) {
   for (size_t i = 0; i < general.size(); ++i)
     if (general[i] != 'x' && general[i] != specific[i])
@@ -41,13 +41,13 @@ bool contains(llvm::StringRef general, llvm::StringRef specific) {
   return true;
 }
 
-bool isPattern(llvm::StringRef pattern) {
-  return pattern.size() == 32 && llvm::all_of(pattern, [](char c) {
+bool isPattern(llvm::StringRef pattern, unsigned window) {
+  return pattern.size() == window && llvm::all_of(pattern, [](char c) {
            return c == '0' || c == '1' || c == 'x';
          });
 }
 
-/// Returns whether excluded patterns cover every word of a pattern, by
+/// Returns whether excluded patterns cover every window of a pattern, by
 /// splitting the pattern on a bit an exclusion fixes until each exclusion
 /// contains the pattern or leaves it.
 bool covered(const std::string &pattern, llvm::ArrayRef<std::string> exclude) {
@@ -72,13 +72,14 @@ bool covered(const std::string &pattern, llvm::ArrayRef<std::string> exclude) {
 
 class Reader {
 public:
-  explicit Reader(llvm::StringRef name) : name(name) {}
+  Reader(llvm::StringRef name, unsigned window) : name(name), window(window) {}
 
   llvm::Error node(const json::Object &object, EncodingTree &tree,
                    std::vector<std::string> &path);
 
 private:
   llvm::StringRef name;
+  unsigned window;
 
   llvm::Error error(const llvm::Twine &message) {
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
@@ -92,13 +93,15 @@ llvm::Expected<Condition> Reader::condition(const json::Object &object) {
   std::optional<llvm::StringRef> pattern =
       c ? c->getString("pattern") : std::nullopt;
   const json::Array *exclude = c ? c->getArray("exclude") : nullptr;
-  if (!pattern || !isPattern(*pattern) || !exclude)
-    return error("a node or an encoding needs a condition");
+  if (!pattern || !isPattern(*pattern, window) || !exclude)
+    return error("a node or an encoding needs a condition of " +
+                 llvm::Twine(window) + " bits");
   Condition result{pattern->str(), {}};
   for (const json::Value &e : *exclude) {
     std::optional<llvm::StringRef> p = e.getAsString();
-    if (!p || !isPattern(*p))
-      return error("an exclusion is a pattern of 32 bits");
+    if (!p || !isPattern(*p, window))
+      return error("an exclusion is a pattern of " + llvm::Twine(window) +
+                   " bits");
     result.exclude.push_back(p->str());
   }
   return result;
@@ -156,9 +159,9 @@ llvm::Error Reader::node(const json::Object &object, EncodingTree &tree,
             o ? o->getString("feature") : std::nullopt;
         std::optional<llvm::StringRef> pattern =
             o ? o->getString("pattern") : std::nullopt;
-        if (!feature || !pattern || !isPattern(*pattern))
-          return error("a decode feature has a feature and a pattern of 32 "
-                       "bits");
+        if (!feature || !pattern || !isPattern(*pattern, window))
+          return error("a decode feature has a feature and a pattern of " +
+                       llvm::Twine(window) + " bits");
         decodeFeatures.emplace_back(feature->str(), pattern->str());
       }
     }
@@ -212,8 +215,16 @@ isakit::spec::parseEncodings(llvm::StringRef text, llvm::StringRef name) {
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
                                    name + ": not an encoding tree of format 1");
   EncodingTree tree;
+  if (const json::Value *window = document->get("window")) {
+    std::optional<int64_t> bits = window->getAsInteger();
+    if (!bits || *bits <= 0 || *bits % 8 != 0 || *bits > 1024)
+      return llvm::createStringError(
+          llvm::inconvertibleErrorCode(),
+          name + ": the window is a multiple of 8 bits up to 1024");
+    tree.window = *bits;
+  }
   std::vector<std::string> path;
-  if (llvm::Error e = Reader(name).node(*root, tree, path))
+  if (llvm::Error e = Reader(name, tree.window).node(*root, tree, path))
     return std::move(e);
   llvm::StringMap<unsigned> counts, seen;
   for (const TreeEncoding &e : tree.encodings)
@@ -240,14 +251,23 @@ llvm::Expected<EncodingTree> isakit::spec::readEncodings(llvm::StringRef path) {
 }
 
 /// Returns the pattern a selector writes, with its spaces and underscores
-/// removed, or nothing when the selector is a name.
-static std::optional<std::string> patternOf(llvm::StringRef selector) {
+/// removed, or nothing when the selector is a name. A pattern must have a
+/// bit for each bit of the window.
+static llvm::Expected<std::optional<std::string>>
+patternOf(llvm::StringRef selector, unsigned window) {
   std::string pattern;
   for (char c : selector)
     if (c != ' ' && c != '_')
       pattern.push_back(c);
-  if (!isPattern(pattern))
+  if (pattern.empty() || !llvm::all_of(pattern, [](char c) {
+        return c == '0' || c == '1' || c == 'x';
+      }))
     return std::nullopt;
+  if (pattern.size() != window)
+    return llvm::createStringError(
+        llvm::inconvertibleErrorCode(),
+        "the pattern " + pattern + " does not have the " + llvm::Twine(window) +
+            " bits of the window");
   return pattern;
 }
 
@@ -262,13 +282,18 @@ llvm::Expected<std::vector<const TreeEncoding *>>
 isakit::spec::lookupEncodings(const EncodingTree &tree,
                               llvm::StringRef selector) {
   std::vector<const TreeEncoding *> result;
-  if (std::optional<std::string> pattern = patternOf(selector)) {
+  llvm::Expected<std::optional<std::string>> pattern =
+      patternOf(selector, tree.window);
+  if (!pattern)
+    return pattern.takeError();
+  if (*pattern) {
+    std::string &p = **pattern;
     for (const TreeEncoding &e : tree.encodings)
-      if (conjoin({*pattern, {}}, e.condition))
+      if (conjoin({p, {}}, e.condition))
         result.push_back(&e);
     if (result.empty())
       return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                     "the pattern " + *pattern +
+                                     "the pattern " + p +
                                          " selects no encoding of the tree");
     return result;
   }
@@ -307,6 +332,21 @@ llvm::Error isakit::spec::expandRoots(Config &config,
   auto error = [](const llvm::Twine &message) {
     return llvm::createStringError(llvm::inconvertibleErrorCode(), message);
   };
+  if (!config.windowDeclared) {
+    config.window = tree.window;
+    for (const Root &r : config.roots)
+      if (!r.encoding.empty() && r.encoding.size() != tree.window)
+        return error("the encoding of " + r.name + " has " +
+                     llvm::Twine(r.encoding.size()) +
+                     " bits, but the encoding tree has a window of " +
+                     llvm::Twine(tree.window) +
+                     " bits, which the configuration declares with window");
+  } else if (config.window != tree.window) {
+    return error("the encoding tree has a window of " +
+                 llvm::Twine(tree.window) +
+                 " bits, but the configuration has a window of " +
+                 llvm::Twine(config.window) + " bits");
+  }
   llvm::StringSet<> classes;
   for (const TreeEncoding &encoding : tree.encodings)
     classes.insert(encoding.instructionClass);
@@ -315,11 +355,15 @@ llvm::Error isakit::spec::expandRoots(Config &config,
       return error("the tree has no class " + c);
   // An excluded pattern becomes an exclusion of every condition, and an
   // excluded name leaves out the encodings it names.
-  Condition outside{std::string(32, 'x'), {}};
+  Condition outside{std::string(tree.window, 'x'), {}};
   std::vector<std::string> excludedNames;
   for (const std::string &x : config.excluded) {
-    if (std::optional<std::string> pattern = patternOf(x)) {
-      outside.exclude.push_back(*pattern);
+    llvm::Expected<std::optional<std::string>> pattern =
+        patternOf(x, tree.window);
+    if (!pattern)
+      return pattern.takeError();
+    if (*pattern) {
+      outside.exclude.push_back(**pattern);
       continue;
     }
     if (llvm::none_of(tree.encodings,
@@ -330,7 +374,11 @@ llvm::Error isakit::spec::expandRoots(Config &config,
   // The conditions of the roots of each encoding.
   llvm::StringMap<std::vector<Condition>> selected;
   for (const Selection &selection : config.selections) {
-    std::optional<std::string> pattern = patternOf(selection.selector);
+    llvm::Expected<std::optional<std::string>> written =
+        patternOf(selection.selector, tree.window);
+    if (!written)
+      return written.takeError();
+    std::optional<std::string> pattern = *written;
     std::vector<Root> expanded;
     for (const TreeEncoding &encoding : tree.encodings) {
       if (!pattern && !isNamed(encoding, selection.selector))
@@ -342,8 +390,9 @@ llvm::Error isakit::spec::expandRoots(Config &config,
             return isNamed(encoding, x);
           }))
         continue;
-      std::optional<Condition> condition = conjoin(
-          {pattern.value_or(std::string(32, 'x')), {}}, encoding.condition);
+      std::optional<Condition> condition =
+          conjoin({pattern.value_or(std::string(tree.window, 'x')), {}},
+                  encoding.condition);
       if (condition)
         condition = conjoin(*condition, outside);
       if (!condition)

@@ -13,7 +13,7 @@
 // LIMIT: !isa.enum<"Outcome", ["Error_LE", "Retired"]>
 
 // LOOP: specialization error: loop with a dynamic condition
-// ENCODING: an encoding has 32 characters among 0, 1, and x
+// ENCODING: the encoding of short has 8 bits, but the window has 32
 var R : array[[4]] of bits(8);
 
 func instr_count(instruction: bits(32))

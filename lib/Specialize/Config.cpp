@@ -192,11 +192,11 @@ llvm::Error Reader::readFunction(yaml::Node *node, Config &config) {
       for (char c : *value)
         if (c != ' ' && c != '_')
           root.encoding.push_back(c);
-      if (root.encoding.size() != 32 || llvm::any_of(root.encoding, [](char c) {
+      if (root.encoding.empty() || llvm::any_of(root.encoding, [](char c) {
             return c != '0' && c != '1' && c != 'x';
           }))
         return error(entry.getValue(),
-                     "an encoding has 32 characters among 0, 1, and x");
+                     "an encoding has characters among 0, 1, and x");
     } else {
       return error(entry.getKey(),
                    "unknown key " + *key + " in an entry of functions");
@@ -206,13 +206,6 @@ llvm::Error Reader::readFunction(yaml::Node *node, Config &config) {
     return error(node, "an entry of functions needs a function");
   if (root.name.empty())
     root.name = root.function;
-  for (auto [high, low] : root.splits) {
-    if (root.encoding.empty() || high > 31)
-      return error(node, "a split needs an encoding bit range");
-    for (unsigned bit = low; bit <= high; ++bit)
-      if (root.encoding[31 - bit] != 'x')
-        return error(node, "a split covers a fixed encoding bit");
-  }
   if (!llvm::any_of(config.roots, [&](const Root &r) {
         return r.name == root.name && r.function == root.function &&
                r.encoding == root.encoding && r.splits == root.splits;
@@ -276,7 +269,17 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
           return e;
       continue;
     }
-    if (*key == "features") {
+    if (*key == "window") {
+      llvm::Expected<std::string> text = scalar(value);
+      if (!text)
+        return text.takeError();
+      unsigned window = 0;
+      if (llvm::StringRef(*text).getAsInteger(10, window) || window == 0 ||
+          window % 8 != 0 || window > 1024)
+        return error(value, "the window is a multiple of 8 bits up to 1024");
+      config.window = window;
+      config.windowDeclared = true;
+    } else if (*key == "features") {
       if (llvm::Error e = readFeatures(value, config))
         return e;
     } else if (*key == "impdef") {
@@ -349,12 +352,33 @@ llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
   Config config;
   if (llvm::Error e = parseInto(text, name, config, 0))
     return std::move(e);
+  auto error = [&](const llvm::Twine &message) {
+    return llvm::createStringError(llvm::inconvertibleErrorCode(),
+                                   name + ": " + message);
+  };
   llvm::StringSet<> names;
-  for (const Root &root : config.roots)
+  for (const Root &root : config.roots) {
     if (!names.insert(root.name).second)
-      return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                     name + ": two functions are named " +
-                                         root.name);
+      return error("two functions are named " + root.name);
+    if (!root.encoding.empty() && root.encoding.size() != config.window)
+      return error("the encoding of " + root.name + " has " +
+                   llvm::Twine(root.encoding.size()) +
+                   " bits, but the window has " + llvm::Twine(config.window));
+    std::vector<bool> split(config.window, false);
+    for (auto [high, low] : root.splits) {
+      if (root.encoding.empty() || high >= config.window)
+        return error("a split of " + root.name +
+                     " needs an encoding bit range");
+      for (unsigned bit = low; bit <= high; ++bit) {
+        if (root.encoding[config.window - 1 - bit] != 'x')
+          return error("a split of " + root.name +
+                       " covers a fixed encoding bit");
+        if (split[bit])
+          return error("two splits of " + root.name + " overlap");
+        split[bit] = true;
+      }
+    }
+  }
   return config;
 }
 

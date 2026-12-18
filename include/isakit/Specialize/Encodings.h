@@ -20,8 +20,9 @@
 
 namespace isakit::spec {
 
-/// The words that match a pattern of 32 characters among 0, 1, and x, most
-/// significant bit first, and match none of the excluded patterns.
+/// The instruction windows that match a pattern of characters among 0, 1, and
+/// x, one for each bit of the window, most significant bit first, and match
+/// none of the excluded patterns.
 struct Condition {
   std::string pattern;
   std::vector<std::string> exclude;
@@ -58,6 +59,8 @@ struct TreeEncoding {
 };
 
 struct EncodingTree {
+  /// The width in bits of the instruction window of the patterns.
+  unsigned window = 32;
   /// The allocated encodings in the order of the tree.
   std::vector<TreeEncoding> encodings;
 };
@@ -66,9 +69,9 @@ llvm::Expected<EncodingTree> readEncodings(llvm::StringRef path);
 llvm::Expected<EncodingTree> parseEncodings(llvm::StringRef text,
                                             llvm::StringRef name = "<tree>");
 
-/// Returns the allocated encodings that a selector names. A pattern of 32
-/// bits selects the encodings whose conditions it intersects, and a name the
-/// encoding, the encoding class, or the group of the tree of that name.
+/// Returns the allocated encodings that a selector names. A pattern of the
+/// window selects the encodings whose conditions it intersects, and a name
+/// the encoding, the encoding class, or the group of the tree of that name.
 llvm::Expected<std::vector<const TreeEncoding *>>
 lookupEncodings(const EncodingTree &tree, llvm::StringRef selector);
 
@@ -78,11 +81,13 @@ bool needsEncodings(const Config &config);
 
 /// Adds a root for each allocated encoding of the tree that a selection of
 /// the configuration selects and its classes and exclusions leave in. A
-/// pattern selects the encodings whose conditions it intersects and a name
-/// those it names. The features of an encoding do not affect the selection,
-/// since its decode checks them, and with `selectedFeatures` the
-/// configuration implements every feature a selected encoding names, and
-/// every feature of its decode whose check applies to a selected word.
+/// configuration that declares no window takes the window of the tree, and
+/// one that declares a window fails unless it is that of the tree. A pattern
+/// selects the encodings whose conditions it intersects and a name those it
+/// names. The features of an encoding do not affect the selection, since its
+/// decode checks them, and with `selectedFeatures` the configuration
+/// implements every feature a selected encoding names, and every feature of
+/// its decode whose check applies to a selected window.
 llvm::Error expandRoots(Config &config, const EncodingTree &tree);
 
 /// Expands the roots of a configuration with the tree at a path, which may

@@ -553,6 +553,8 @@ static bool addProgram(isakit::spec::Config &config,
                        std::vector<isakit::lean::Instruction> &instructions) {
   if (programSymbols.empty())
     return fail("--program requires --symbol");
+  if (config.window != 32)
+    return fail("--program requires an instruction window of 32 bits");
   std::vector<Function> functions;
   for (const std::string &name : programSymbols) {
     if (llvm::any_of(functions,
@@ -584,6 +586,8 @@ static bool addProgram(isakit::spec::Config &config,
       isakit::spec::readEncodings(encodingsFilename);
   if (!tree)
     return fail(toString(tree.takeError()));
+  if (tree->window != 32)
+    return fail("--program requires an instruction window of 32 bits");
   isakit::spec::Config existing = config;
   if (Error e = isakit::spec::expandRoots(existing, *tree))
     return fail(toString(std::move(e)));

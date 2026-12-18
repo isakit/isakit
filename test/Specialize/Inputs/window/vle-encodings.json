@@ -1,0 +1,146 @@
+{
+ "format": 1,
+ "isa": "VLE",
+ "release": null,
+ "window": 120,
+ "root": {
+  "name": "root",
+  "condition": {
+   "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exclude": []
+  },
+  "children": [
+   {
+    "name": "alu",
+    "condition": {
+     "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    },
+    "children": [
+     {
+      "iclass": "add",
+      "condition": {
+       "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00000x01",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "ADD_RR",
+        "function": "Execute",
+        "condition": {
+         "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00000001",
+         "exclude": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx000000000001"
+         ]
+        },
+        "class": "general",
+        "title": "ADD",
+        "assembly": "ADD <Rd>, <Rs>"
+       },
+       {
+        "name": "ADD_IMM",
+        "function": "Execute",
+        "condition": {
+         "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00000101",
+         "exclude": []
+        },
+        "class": "general",
+        "title": "ADD",
+        "assembly": "ADD R0, #<imm32>"
+       }
+      ]
+     },
+     {
+      "iclass": "sub",
+      "condition": {
+       "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00101001",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "SUB_RR",
+        "function": "Execute",
+        "condition": {
+         "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00101001",
+         "exclude": []
+        },
+        "class": "general",
+        "title": "SUB",
+        "assembly": "SUB <Rd>, <Rs>"
+       }
+      ]
+     },
+     {
+      "iclass": "xor",
+      "condition": {
+       "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00110001",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "XOR_RR",
+        "function": "Execute",
+        "condition": {
+         "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00110001",
+         "exclude": []
+        },
+        "class": "general",
+        "title": "XOR",
+        "assembly": "XOR <Rd>, <Rs>"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "misc",
+    "condition": {
+     "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    },
+    "children": [
+     {
+      "iclass": "nop",
+      "condition": {
+       "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx10010000",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "NOP",
+        "function": "Execute",
+        "condition": {
+         "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx10010000",
+         "exclude": []
+        },
+        "class": "general",
+        "title": "NOP",
+        "assembly": "NOP"
+       }
+      ]
+     },
+     {
+      "iclass": "jmp",
+      "condition": {
+       "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11101011",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "JMP",
+        "function": "Execute",
+        "condition": {
+         "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11101011",
+         "exclude": []
+        },
+        "class": "general",
+        "title": "JMP",
+        "assembly": "JMP <rel8>"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

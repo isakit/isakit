@@ -345,7 +345,7 @@ LogicalResult Emitter::run(llvm::raw_ostream &os) {
   }
   Value instruction;
   if (takesInstruction(root)) {
-    instruction = declare(b.getIntegerType(32), "enc0").front();
+    instruction = declare(b.getIntegerType(iface->window), "enc0").front();
     if (std::optional<Encoding> encoding = encodingOf(root)) {
       auto fixed = [&](const APInt &mask, const APInt &value) -> Value {
         return smt::EqOp::create(

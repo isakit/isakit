@@ -250,6 +250,10 @@ private:
   std::string methodFor(Operation *op);
   std::string addMethod(Method method, StringRef key);
   std::string rootName(func::FuncOp func);
+  /// Returns the type of the instruction window that the roots take.
+  std::string windowType() const {
+    return "BitVec " + std::to_string(iface->window);
+  }
 
   void line(unsigned indent, const Twine &text);
   std::string fresh() {
@@ -1036,7 +1040,7 @@ bool Emitter::emitFunction(func::FuncOp func) {
                 "unstructured control flow in " + func.getSymName());
   bool encoded = takesInstruction(func);
   signature = std::string(" {E : Type} [Env E] (s : State) (e : E)") +
-              (encoded ? " (enc : BitVec 32)" : "");
+              (encoded ? " (enc : " + windowType() + ")" : "");
   arguments = encoded ? "s e enc" : "s e";
   if (func->hasAttr("isa.fixed"))
     line(0, "/-- This model takes zero for an ARBITRARY integer without a "
@@ -1223,8 +1227,8 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
 }
 
 void Emitter::emitStep(llvm::raw_ostream &os) {
-  os << "def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) "
-        ": Result E :=\n";
+  os << "def step {E : Type} [Env E] (s : State) (e : E) (instr : "
+     << windowType() << ") : Result E :=\n";
   for (func::FuncOp func : iface->roots) {
     std::optional<Encoding> encoding = encodingOf(func);
     if (!encoding)
@@ -1244,16 +1248,19 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
 
 /// Writes `stepAdvance`, which runs `step` and advances the PC past an
 /// instruction that retires without branching, and returns whether the model
-/// has it. A model whose state has no PC or whose roots never retire has no
-/// `stepAdvance`, and neither has one whose roots write the PC without a way
-/// to tell a branch apart. A model of a Sail specification whose roots that
-/// retire all write the PC has `stepAdvance` equal to `step`.
+/// has it. A model whose state has no PC, whose roots never retire, or whose
+/// instruction window is not a word of 32 bits has no `stepAdvance`, and
+/// neither has one whose roots write the PC without a way to tell a branch
+/// apart. A model of a Sail specification whose roots that retire all write
+/// the PC has `stepAdvance` equal to `step`.
 bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   auto hasField = [&](StringRef name) {
     return llvm::any_of(iface->fields,
                         [&](const StateField &f) { return f.name == name; });
   };
   if (!hasField("PC") || !llvm::is_contained(iface->outcomes, "Retired"))
+    return false;
+  if (iface->window != 32)
     return false;
   // The roots of a Sail specification that retire write the PC, as the roots
   // of spec/riscv/isakit.sail do through tick_pc.
@@ -1533,6 +1540,9 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   }
   if (options.instructions.empty())
     return fail(module.getLoc(), "the program has no instructions");
+  if (iface->window != 32)
+    return fail(module.getLoc(),
+                "a program needs roots with an instruction window of 32 bits");
   os << "/-- The offset and the word of every instruction of " << functions;
   if (options.symbols.size() > 1)
     os << ",\nwith offsets from `" << options.symbols.front() << "`";
@@ -1874,15 +1884,15 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
   std::string ns = qualifiedIdentifier(options.ns);
   os << "namespace Checks\n\n";
   os << "set_option maxHeartbeats 0 in\n";
-  os << "def step (s : State) (t : Isakit.Tape) (instr : BitVec 32) : "
-        "Result Isakit.Tape :=\n  "
-     << "_root_." << ns << ".step s t instr\n\n";
+  os << "def step (s : State) (t : Isakit.Tape) (instr : " << windowType()
+     << ") : Result Isakit.Tape :=\n  " << "_root_." << ns
+     << ".step s t instr\n\n";
   for (func::FuncOp func : iface->roots) {
     bool encoded = takesInstruction(func);
     os << "set_option maxHeartbeats 0 in\n";
     os << "def " << identifier(func.getSymName())
        << " (s : State) (t : Isakit.Tape)"
-       << (encoded ? " (enc : BitVec 32)" : "")
+       << (encoded ? " (enc : " + windowType() + ")" : "")
        << " : Result Isakit.Tape :=\n  _root_." << rootName(func) << " s t"
        << (encoded ? " enc" : "") << "\n\n";
   }
@@ -1925,7 +1935,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
   for (unsigned trial = 0; trial < options.tests; ++trial) {
     func::FuncOp func = functions[trial % functions.size()];
     SmallVector<RuntimeValue> args;
-    APInt instruction(32, 0);
+    APInt instruction(iface->window, 0);
     if (std::optional<Encoding> encoding = encodingOf(func))
       instruction = encoding->value;
     llvm::MapVector<StringRef, std::string> state;

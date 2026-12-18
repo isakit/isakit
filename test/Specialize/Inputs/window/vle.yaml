@@ -1,0 +1,6 @@
+window: 120
+exclude:
+  - 'xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx 11111110 11101011'
+encodings:
+  - alu
+  - misc

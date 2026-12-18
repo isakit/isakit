@@ -26,6 +26,7 @@
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/RegionGraphTraits.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/StringSet.h"
@@ -247,9 +248,17 @@ private:
 
   void emitHeader(llvm::raw_ostream &os);
   void emitState(llvm::raw_ostream &os);
+  /// Returns the C type of the instruction window that the roots take.
+  std::string windowType() const {
+    return iface->window == 32 ? "uint32_t"
+                               : "isakit_b" + std::to_string(iface->window);
+  }
+  /// Returns a constant of the instruction window.
+  std::string windowLiteral(const APInt &v);
+  std::string matchCondition(const Encoding &e);
   void emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
-                  ArrayRef<unsigned> set, uint32_t known, unsigned indent,
-                  llvm::raw_ostream &os);
+                  ArrayRef<unsigned> set, const llvm::BitVector &known,
+                  unsigned indent, llvm::raw_ostream &os);
   void emitStep(llvm::raw_ostream &os);
 
   void encodeWords(const RuntimeValue &v, Type type,
@@ -495,6 +504,8 @@ LogicalResult Emitter::collect() {
   if (failed(collected))
     return failure();
   iface = std::move(*collected);
+  if (iface->window != 32)
+    widths.insert(iface->window);
   // Arrays of the state whose elements the roots access one at a time have
   // types of their own.
   for (const StateField &field : iface->fields)
@@ -1205,8 +1216,8 @@ bool Emitter::emitFunction(func::FuncOp func, std::string &out) {
   if (func->hasAttr("isa.fixed"))
     out += "// This root takes zero for an ARBITRARY integer without a "
            "range, so it\n// holds for that choice only.\n";
-  out += "isakit_outcome " + rootName(func) +
-         "(struct isakit_state *s, uint32_t instr) {\n";
+  out += "isakit_outcome " + rootName(func) + "(struct isakit_state *s, " +
+         windowType() + " instr) {\n";
   out += decls;
   out += body;
   out += "}\n\n";
@@ -1368,28 +1379,34 @@ void Emitter::emitHeader(llvm::raw_ostream &os) {
     os << "\n";
   }
 
+  std::string window = windowType();
   for (func::FuncOp func : iface->roots)
-    os << "isakit_outcome " << rootName(func)
-       << "(struct isakit_state *s, uint32_t instr);\n";
+    os << "isakit_outcome " << rootName(func) << "(struct isakit_state *s, "
+       << window << " instr);\n";
   os << "\ntypedef isakit_outcome (*isakit_root_fn)(struct isakit_state *s, "
-        "uint32_t instr);\n\n";
+     << window << " instr);\n\n";
   os << "// Returns the root of the encoding of an instruction, or a null "
         "pointer\n// when no root decodes it.\n";
-  os << "isakit_root_fn isakit_decode(uint32_t instr);\n\n";
+  os << "isakit_root_fn isakit_decode(" << window << " instr);\n\n";
   os << "// Decodes an instruction and runs the root of its encoding.\n";
-  os << "isakit_outcome isakit_step(struct isakit_state *s, uint32_t "
-        "instr);\n\n";
+  os << "isakit_outcome isakit_step(struct isakit_state *s, " << window
+     << " instr);\n\n";
   os << "#endif // ISAKIT_MODEL_H\n";
 }
 
-/// Returns the condition under which an instruction matches an encoding.
-static std::string matchCondition(const Encoding &e) {
-  auto hex = [](const APInt &v) {
+std::string Emitter::windowLiteral(const APInt &v) {
+  if (iface->window == 32)
     return "0x" + llvm::toString(v, 16, /*Signed=*/false) + "u";
-  };
-  std::string text = "(instr & " + hex(e.mask) + ") == " + hex(e.value);
+  return literal(v);
+}
+
+/// Returns the condition under which an instruction matches an encoding.
+std::string Emitter::matchCondition(const Encoding &e) {
+  std::string text =
+      "(instr & " + windowLiteral(e.mask) + ") == " + windowLiteral(e.value);
   for (auto &[mask, value] : e.exclude)
-    text += " && (instr & " + hex(mask) + ") != " + hex(value);
+    text +=
+        " && (instr & " + windowLiteral(mask) + ") != " + windowLiteral(value);
   return text;
 }
 
@@ -1399,14 +1416,14 @@ static std::string matchCondition(const Encoding &e) {
 /// that no bit splits, tests the roots in turn, which is correct because
 /// their conditions are disjoint.
 void Emitter::emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
-                         ArrayRef<unsigned> set, uint32_t known,
+                         ArrayRef<unsigned> set, const llvm::BitVector &known,
                          unsigned indent, llvm::raw_ostream &os) {
   std::string pad(indent, ' ');
   std::optional<unsigned> best;
   size_t bestCost = set.size();
   if (set.size() > 4) {
-    for (unsigned bit = 0; bit < 32; ++bit) {
-      if (known & (1u << bit))
+    for (unsigned bit = 0; bit < iface->window; ++bit) {
+      if (known[bit])
         continue;
       size_t zeros = 0, ones = 0, free = 0;
       for (unsigned i : set) {
@@ -1442,10 +1459,15 @@ void Emitter::emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
     if (!e.mask[*best] || e.value[*best])
       ones.push_back(i);
   }
-  os << pad << "if (instr & (1u << " << *best << ")) {\n";
-  emitDecode(roots, ones, known | (1u << *best), indent + 2, os);
+  if (iface->window == 32)
+    os << pad << "if (instr & (1u << " << *best << ")) {\n";
+  else
+    os << pad << "if ((instr >> " << *best << ") & 1) {\n";
+  llvm::BitVector next = known;
+  next.set(*best);
+  emitDecode(roots, ones, next, indent + 2, os);
   os << pad << "} else {\n";
-  emitDecode(roots, zeros, known | (1u << *best), indent + 2, os);
+  emitDecode(roots, zeros, next, indent + 2, os);
   os << pad << "}\n";
 }
 
@@ -1457,10 +1479,12 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
   SmallVector<unsigned> set;
   for (unsigned i = 0; i < roots.size(); ++i)
     set.push_back(i);
-  os << "isakit_root_fn isakit_decode(uint32_t instr) {\n";
-  emitDecode(roots, set, 0, 2, os);
+  std::string window = windowType();
+  os << "isakit_root_fn isakit_decode(" << window << " instr) {\n";
+  emitDecode(roots, set, llvm::BitVector(iface->window), 2, os);
   os << "}\n\n";
-  os << "isakit_outcome isakit_step(struct isakit_state *s, uint32_t instr) "
+  os << "isakit_outcome isakit_step(struct isakit_state *s, " << window
+     << " instr) "
         "{\n"
         "  isakit_root_fn root = isakit_decode(instr);\n"
         "  return root ? root(s, instr) : ISAKIT_OUTCOME_Undecoded;\n}\n";
@@ -1746,7 +1770,7 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
   for (unsigned trial = 0; trial < total; ++trial) {
     func::FuncOp func = iface->roots[trial % iface->roots.size()];
     SmallVector<RuntimeValue> args;
-    APInt instruction(32, 0);
+    APInt instruction(iface->window, 0);
     if (std::optional<Encoding> encoding = encodingOf(func))
       instruction = encoding->value;
     std::string setup;
@@ -1829,16 +1853,17 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
             .str();
 
     // The root runs through step when step decodes the instruction to it.
-    std::string call = rootName(func) + "(&s, " +
-                       std::to_string(instruction.getZExtValue()) + "u)";
+    std::string word = iface->window == 32
+                           ? std::to_string(instruction.getZExtValue()) + "u"
+                           : literal(instruction);
+    std::string call = rootName(func) + "(&s, " + word + ")";
     if (takesInstruction(func)) {
       for (func::FuncOp other : iface->roots) {
         std::optional<Encoding> encoding = encodingOf(other);
         if (!encoding || !encoding->matches(instruction))
           continue;
         if (other.getSymName() == func.getSymName())
-          call = "isakit_step(&s, " +
-                 std::to_string(instruction.getZExtValue()) + "u)";
+          call = "isakit_step(&s, " + word + ")";
         break;
       }
     }

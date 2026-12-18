@@ -36,9 +36,10 @@ bool isakit::model::takesInstruction(func::FuncOp func) {
 
 /// Returns the mask and the value of the fixed bits of a pattern.
 static std::pair<APInt, APInt> patternBits(StringRef pattern) {
-  APInt mask(32, 0), value(32, 0);
-  for (unsigned bit = 0; bit < 32; ++bit) {
-    char c = pattern[31 - bit];
+  unsigned width = pattern.size();
+  APInt mask(width, 0), value(width, 0);
+  for (unsigned bit = 0; bit < width; ++bit) {
+    char c = pattern[width - 1 - bit];
     if (c != 'x')
       mask.setBit(bit);
     if (c == '1')
@@ -336,8 +337,23 @@ LogicalResult Interface::Builder::assignFields() {
 }
 
 FailureOr<Interface> Interface::Builder::run() {
+  std::optional<unsigned> window;
   for (auto func : module.getOps<func::FuncOp>()) {
     result.roots.push_back(func);
+    if (auto pattern = func->getAttrOfType<StringAttr>("isa.encoding")) {
+      unsigned width = pattern.getValue().size();
+      if (width == 0 || width % 8 != 0) {
+        fail(func.getLoc(), "the encoding of " + func.getSymName() +
+                                " is not a window of whole bytes");
+        return failure();
+      }
+      if (window && *window != width) {
+        fail(func.getLoc(), "the encoding of " + func.getSymName() +
+                                " does not have the window of the other roots");
+        return failure();
+      }
+      window = width;
+    }
     func.walk([&](Operation *op) {
       for (Type t : op->getResultTypes())
         collectOutcomes(t);
@@ -353,6 +369,34 @@ FailureOr<Interface> Interface::Builder::run() {
     collectState(func);
     if (hadError)
       return failure();
+  }
+  result.window = window.value_or(32);
+  // The exclusions and the encoding inputs of every root lie within the
+  // window.
+  for (func::FuncOp func : result.roots) {
+    if (auto exclude = func->getAttrOfType<ArrayAttr>("isa.exclude"))
+      for (Attribute e : exclude)
+        if (cast<StringAttr>(e).getValue().size() != result.window) {
+          fail(func.getLoc(), "an exclusion of " + func.getSymName() +
+                                  " does not have the window of its encoding");
+          return failure();
+        }
+    for (unsigned i = 0; i < func.getNumArguments(); ++i) {
+      auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input");
+      StringRef range = name ? name.getValue() : "";
+      if (!range.consume_front("encoding["))
+        continue;
+      auto [high, low] = range.drop_back().split(':');
+      unsigned h = 0, l = 0;
+      auto type = dyn_cast<IntegerType>(func.getArgumentTypes()[i]);
+      if (high.getAsInteger(10, h) || low.getAsInteger(10, l) || l > h ||
+          h >= result.window || !type || type.getWidth() != h - l + 1) {
+        fail(func.getLoc(), "the input " + name.getValue() + " of " +
+                                func.getSymName() +
+                                " is not a range of the window");
+        return failure();
+      }
+    }
   }
   if (failed(assignFields()))
     return failure();
