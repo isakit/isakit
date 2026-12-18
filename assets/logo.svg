@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -100 440 440" width="440" height="440">
+  <style>
+    svg { color: #1f2328; }
+    @media (prefers-color-scheme: dark) { svg { color: #e6edf3; } }
+  </style>
+  <defs>
+    <clipPath id="line1"><rect x="224" y="30" width="168" height="80"/></clipPath>
+    <clipPath id="line2"><rect x="224" y="130" width="168" height="80"/></clipPath>
+  </defs>
+  <g fill="none" stroke="currentColor" stroke-width="12">
+    <rect x="46" y="56" width="128" height="128" rx="14"/>
+    <path d="M20 78H40M20 106H40M20 134H40M20 162H40
+             M180 78H200M180 106H200M180 134H200M180 162H200
+             M68 30V50M96 30V50M124 30V50M152 30V50
+             M68 190V210M96 190V210M124 190V210M152 190V210"/>
+  </g>
+  <rect x="82" y="92" width="56" height="56" rx="6" fill="currentColor"/>
+  <g fill="none" stroke="currentColor" stroke-width="12" clip-path="url(#line1)">
+    <path d="M230 30V110"/>
+    <path d="M308 36H276A14 14 0 0 0 262 50V56A14 14 0 0 0 276 70H288A14 14 0 0 1 302 84V90A14 14 0 0 1 288 104H256"/>
+    <path d="M331 20L360 110L389 20"/>
+    <path d="M344 64H376"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="12" clip-path="url(#line2)">
+    <path d="M230 130V210"/>
+    <path d="M275.6 122L230 170L275.6 218"/>
+    <path d="M302 130V210"/>
+    <path d="M328 136H392M360 136V210"/>
+  </g>
+</svg>

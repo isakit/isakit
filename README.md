@@ -153,6 +153,11 @@ aarch64-linux-gnu-gcc -static -O2 hello.c -o hello
 
 This should print `Hello, world!`.
 
+Generated simulators have been tested on the GCC torture suite and a subset of
+the LLVM test suite (programs that don't run too long), as well as Coremark.
+See [isakit/isakit-test-suite](https://github.com/isakit/isakit-test-suite) for
+details.
+
 # Specifications
 
 This section describes the ISA specifications we support, and caveats about
@@ -173,6 +178,12 @@ tools](https://support.arm.com/architectures/a-profile-architecture#Downloads).
 We use 2026-06 release because that is the version supported by `aslref` (the
 [Arm reference ASL interpreter](https://github.com/herd/herdtools7)). The
 specification is processed by `aslref` to produce the messagepack format.
+
+In order to generate efficient code, by default ISAKit recognizes a number of
+ASL builtins, which have more efficient backend-specific implementations (e.g.,
+`HighestBitSet` becomes an equivalent SMT bit operation). This means ISAKit's
+builtin implementations are part of the TCB, rather than using the Arm's ASL
+implementations directly.
 
 ## x86-64
 
