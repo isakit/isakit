@@ -1,0 +1,36 @@
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec > /dev/null
+
+; The specialization of the register form of ADD agrees with interpreter mode
+; on random inputs.
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/add.msgpack %S/Inputs/add.isa
+; RUN: not isakit-import %t/add.msgpack -o %t/add.mlir 2>&1 | FileCheck %s --check-prefix=IMPORT
+; RUN: isakit-spec %t/add.mlir --config %S/Inputs/add.yaml --check 500 -o %t/add.static.mlir
+; RUN: FileCheck %s < %t/add.static.mlir
+
+; Interpreter mode agrees with iii on the instruction run by the driver.
+; RUN: env III=%iii ISA_PATH=%isa_tools %isakit_src/spec/x86_64/check.sh %t/spec %S/Inputs/add.isa %S/Inputs/add-driver.isa --exec 'let r := main?();' > %t/expected
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/driver.msgpack %S/Inputs/add.isa %S/Inputs/add-driver.isa
+; RUN: not isakit-import %t/driver.msgpack -o %t/driver.mlir 2>&1 | FileCheck %s --check-prefix=IMPORT
+; RUN: isakit-run %t/driver.mlir > %t/actual
+; RUN: diff %t/expected %t/actual
+; RUN: wc -l < %t/actual | FileCheck %s --check-prefix=LINES
+; REQUIRES: iii-serialize, iii, intel-sdm
+
+; The two functions that index a bitvector with a bitvector fail to import, as
+; in IntelImport/x86-spec.test, and none of them is reachable from ADD.
+; IMPORT: error: 2 declarations could not be imported
+
+; The registers are read and written through the case statements of Read_GPR
+; and Write_GPR, whose unmatched branches the specializer keeps although the
+; index has 16 values.
+; CHECK-LABEL: func.func @add_r64_r64(
+; CHECK-SAME: i6 {isa.input = "encoding[5:0]"}, %{{.*}}: i1 {isa.input = "encoding[16:16]"}, %{{.*}}: i1 {isa.input = "encoding[18:18]"}, %{{.*}}: i64 {isa.input = "global:RIP"}
+; CHECK-SAME: i64 {isa.input = "global:RFLAGS"}
+; CHECK-SAME: -> (!isa.enum<"Outcome", ["Error_UNR", "Retired"]>
+; CHECK-SAME: i64 {isa.output = "global:Next_IP"}, i64 {isa.output = "global:RFLAGS"})
+; CHECK: comb.add
+; CHECK-NOT: ap.
+
+; LINES: {{^ *200$}}

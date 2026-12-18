@@ -1,0 +1,54 @@
+// Runs the register form of ADD on pseudo-random registers, flags, and
+// encodings, and prints the registers, the flags, and the next instruction
+// pointer after each run.
+var Test::Seed : Bits(64);
+
+function Test::Next() -> Bits(64)
+begin
+    Test::Seed := Test::Seed * 0x5851F42D4C957F2D + 0x14057B7EF767814F;
+    return Test::Seed;
+end
+
+function Test::Print(x : Bits(64))
+begin
+    Std::Print::Integer::Dec(Unsigned(x));
+    Std::Print::String(" ");
+end
+
+function main?() -> Integer
+begin
+    CR0 := 0x0000000080000001;
+    IA32_EFER := 0x0000000000000500;
+    CS.descriptor := 0x00209A0000000000;
+    Test::Seed := 0x0123456789ABCDEF;
+    for trial := 1 to 200 do
+        for i := 0 to 15 do
+            GPR[i] := Test::Next();
+        endfor;
+        // The flags start random, with the reserved bit 1 set.
+        RFLAGS := Test::Next() or 0x0000000000000002;
+        RIP := Test::Next();
+        // The encoding fields come from the high bits, since the low bits of
+        // the generator repeat with short periods.
+        let r := Test::Next();
+        var word : Bits(32) := 0x00480100 or (Std::Bits::Zero(13) ++ r[63] ++ 0b0 ++ r[62] ++ 0b00000000 ++ 0b11 ++ r[61:56]);
+        // Every fourth run adds two of RAX, RCX, and RDX, which hold values
+        // that make carries, overflows, and zero results.
+        if trial % 4 == 0 then
+            GPR[0] := 0xFFFFFFFFFFFFFFFF;
+            GPR[1] := 0x0000000000000001;
+            GPR[2] := 0x7FFFFFFFFFFFFFFF;
+            let k := trial / 4;
+            let modrm := 192 + (k % 3) * 8 + (k / 3) % 3;
+            word := 0x00480100 or Std::Bits::From_Integer(modrm, 32);
+        endif;
+        Test::ADD_Register?(word);
+        for i := 0 to 15 do
+            Test::Print(GPR[i]);
+        endfor;
+        Test::Print(RFLAGS);
+        Test::Print(Next_IP);
+        Std::Print::String("\n");
+    endfor;
+    return 0;
+end

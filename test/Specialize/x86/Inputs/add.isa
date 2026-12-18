@@ -1,0 +1,13 @@
+// Runs the register form of ADD r/m64, r64 for a word that holds the REX
+// prefix, the opcode, and the ModRM byte in its low three bytes.
+function Test::ADD_Register?(instruction : Bits(32))
+begin
+    var context := Initial_Instruction_Context();
+    context.rex_prefix_present := True;
+    context.rex_w := instruction[19];
+    context.rex_r3 := instruction[18];
+    context.rex_b3 := instruction[16];
+    context.operand_size := 64;
+    let modrm := instruction[7:0];
+    IForm::ADD_GPRv_GPRv_01?(RIP + 3, context, instruction[15:8], modrm[7:6], modrm[5:3], modrm[2:0]);
+end
