@@ -80,6 +80,7 @@ build_toolchain() {
         -DMLIR_INCLUDE_TESTS=OFF \
         -DLLVM_ENABLE_ZLIB=OFF \
         -DLLVM_ENABLE_ZSTD=OFF \
+        -DLLVM_ENABLE_LZMA=OFF \
         -DLLVM_ENABLE_LIBXML2=OFF \
         -DLLVM_ENABLE_LIBEDIT=OFF \
         -DLLVM_ENABLE_LIBPFM=OFF
