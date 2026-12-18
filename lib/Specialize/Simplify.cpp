@@ -7,10 +7,12 @@
 
 mlir::LogicalResult isakit::spec::simplify(mlir::ModuleOp module) {
   mlir::PassManager pm(module.getContext());
-  pm.addPass(mlir::createCanonicalizerPass());
-  pm.addPass(mlir::createCSEPass());
+  // Each top-level operation is simplified independently and in parallel.
+  mlir::OpPassManager &functions = pm.nestAny();
+  functions.addPass(mlir::createCanonicalizerPass());
+  functions.addPass(mlir::createCSEPass());
   // Values that CSE merges may make operations foldable, such as a comparison
   // of a value with itself.
-  pm.addPass(mlir::createCanonicalizerPass());
+  functions.addPass(mlir::createCanonicalizerPass());
   return pm.run(module);
 }
