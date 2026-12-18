@@ -1,4 +1,4 @@
-# Builds LLVM, MLIR, and CIRCT from the circt submodule with dist/release.sh
+# Builds LLVM, MLIR, and CIRCT from the circt submodule with dist/toolchain.sh
 # and caches the installation by the CIRCT revision and the script. Callers
 # restore the cache under the key this workflow outputs.
 name: Toolchain
@@ -28,7 +28,7 @@ jobs:
         id: revision
         run: |
           circt=$(git rev-parse HEAD:circt)
-          echo "key=toolchain-ubuntu-22.04-$circt-${{ hashFiles('dist/release.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=toolchain-ubuntu-22.04-$circt-${{ hashFiles('dist/toolchain.sh') }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@v4
         id: cache
@@ -49,7 +49,7 @@ jobs:
         run: |
           git submodule update --init --recursive --depth 1
           WORK_DIR="$RUNNER_TEMP/release" TOOLCHAIN_DIR="$PWD/toolchain" \
-            dist/release.sh toolchain
+            dist/toolchain.sh
 
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
