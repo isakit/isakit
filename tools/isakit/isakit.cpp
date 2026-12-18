@@ -995,7 +995,7 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
   for (sys::fs::recursive_directory_iterator it(source, ec), end;
        it != end && !ec; it.increment(ec)) {
     StringRef ext = sys::path::extension(it->path());
-    if (ext != ".c" && ext != ".h")
+    if (ext != ".c" && ext != ".h" && ext != ".txt")
       continue;
     StringRef relative = StringRef(it->path()).drop_front(source.size() + 1);
     StringRef part = *sys::path::begin(relative);
@@ -1037,7 +1037,8 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
      << "all: isakit-user\n\n"
      << "$(MODEL:.c=.o): %.o: %.c model.h\n"
      << "\t$(CC) $(CFLAGS) -c $< -o $@\n\n"
-     << "$(RUNTIME:.c=.o): %.o: %.c model.h $(wildcard runtime/*/*.h)\n"
+     << "$(RUNTIME:.c=.o): %.o: %.c model.h $(wildcard runtime/*/*.h "
+        "runtime/*/*/*.h)\n"
      << "\t$(CC) $(CFLAGS) -I. -c $< -o $@\n\n"
      << "isakit-user: $(MODEL:.c=.o) $(RUNTIME:.c=.o)\n"
      << "\t$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@\n\n";
@@ -1051,7 +1052,7 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
        << "check: model-checks\n\t./model-checks\n\n";
     clean += " model-checks";
   }
-  os << "clean:\n\trm -f " << clean << " *.o runtime/*/*.o\n\n"
+  os << "clean:\n\trm -f " << clean << " *.o $(RUNTIME:.c=.o)\n\n"
      << ".PHONY: all" << (checks ? " check" : "") << " clean\n";
   output.keep();
   return true;

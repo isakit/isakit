@@ -39,10 +39,22 @@
 #define GUEST_PIE_BASE UINT64_C(0x10000000)
 
 // The hardware capabilities of the user configuration, one bit for each
-// letter of an extension: A, C, I, and M.
+// letter of an extension: A, C, I, and M, along with F and D for a model with
+// the single- and double-precision instructions.
+#define GUEST_HWCAP_BIT(letter) (UINT64_C(1) << ((letter) - 'a'))
+#ifdef ISAKIT_CUT_riscv_f32Add
+#define GUEST_HWCAP_F GUEST_HWCAP_BIT('f')
+#else
+#define GUEST_HWCAP_F 0
+#endif
+#ifdef ISAKIT_CUT_riscv_f64Add
+#define GUEST_HWCAP_D GUEST_HWCAP_BIT('d')
+#else
+#define GUEST_HWCAP_D 0
+#endif
 #define GUEST_HWCAP                                                            \
-  ((UINT64_C(1) << ('a' - 'a')) | (UINT64_C(1) << ('c' - 'a')) |               \
-   (UINT64_C(1) << ('i' - 'a')) | (UINT64_C(1) << ('m' - 'a')))
+  (GUEST_HWCAP_BIT('a') | GUEST_HWCAP_BIT('c') | GUEST_HWCAP_BIT('i') |        \
+   GUEST_HWCAP_BIT('m') | GUEST_HWCAP_F | GUEST_HWCAP_D)
 
 // The frequency of the time CSR, in ticks per second.
 #define GUEST_TIMEBASE UINT64_C(10000000)

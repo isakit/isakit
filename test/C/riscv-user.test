@@ -18,9 +18,15 @@
 ; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/program.c -o %t.dir/program
 ; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/program a b; echo status $?' \
 ; RUN:   | FileCheck %s --check-prefix=PROGRAM
+; The floating-point program agrees with qemu-riscv64 on every result and
+; exception flag.
+; RUN: %riscv_cc -O2 -march=rv64gc -ffreestanding -fno-builtin \
+; RUN:   %S/Inputs/riscv/start.S %S/Inputs/riscv/float.c -o %t.dir/float
+; RUN: %t.dir/emu/isakit-user %t.dir/float > %t.dir/float.out
+; RUN: diff %S/Inputs/riscv/float.expected %t.dir/float.out
 
 ; A Sail specification takes the common runtime and the RISC-V one.
-; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv64/cuts.c runtime/riscv64/main.c
+; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv64/cuts.c runtime/riscv64/float.c runtime/riscv64/main.c runtime/riscv64/softfloat/f16_add.c
 
 ; CHECKS: 100 of 100 checks passed
 
