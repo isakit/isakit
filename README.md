@@ -240,6 +240,33 @@ cmake -G Ninja -S . -B build/isakit \
 cmake --build build/isakit
 ```
 
+# FAQ
+
+## How does this compare with Sail?
+
+Sail is a language for writing ISA specs and a compiler toolchain for that
+language. ISAKit is compiler infrastructure for ISA spec languages that already
+exist, namely Arm's ASL, Intel's ISA language, and Sail. Since ISAKit supports ASL and ISA natively,
+it can directly consume the AArch64 and x86-64 specifications distributed by
+ISA vendors. Sail does not support ISA, and requires a translation step with manual patches to
+Arm's ASL spec in order to convert it to Sail.
+
+Sail is designed to produce whole-model outputs, where the entire specification
+is converted to Lean/Rocq/Isabelle as monadic definitions. ISAKit strongly
+emphasizes partial evaluation and specializes generated code based on the
+encodings and pinned state that you select or leave symbolic.
+
+Sail uses its own compiler and IR, while ISAKit is built on shared
+LLVM/MLIR/CIRCT optimization infrastructure.
+
+## Can it model system mode or the kernel?
+
+Currently ISAKit is built to only handle usermode. We plan to expand support to privileged execution modes in the future.
+
+## Is there a concurrency or memory model?
+
+Not at the moment. ISAKit models one core running sequentially.
+
 # Resources
 
 Arm exploration tools: https://support.arm.com/architectures/a-profile-architecture#Downloads
