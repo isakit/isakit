@@ -116,6 +116,16 @@ std::string identifier(StringRef name) {
   return result;
 }
 
+/// Returns a Lean name for a dotted name, with an identifier for each part.
+std::string qualifiedIdentifier(StringRef name) {
+  SmallVector<StringRef> parts;
+  name.split(parts, '.');
+  std::string result;
+  for (StringRef part : parts)
+    result += (result.empty() ? "" : ".") + identifier(part);
+  return result;
+}
+
 /// Returns a Lean string literal.
 std::string stringLiteral(StringRef text) {
   std::string result = "\"";
@@ -173,6 +183,8 @@ struct Method {
   Kind kind;
   std::string name;
   SmallVector<Type> operands;
+  /// The names of the operands in the specification, empty when unknown.
+  SmallVector<std::string> operandNames;
   SmallVector<Type> results;
   /// The implementation choice of an impdef method.
   std::string choice;
@@ -254,6 +266,7 @@ private:
 
   void emitDeclarations(llvm::raw_ostream &os);
   void emitStep(llvm::raw_ostream &os);
+  void emitStepAdvance(llvm::raw_ostream &os);
   bool emitTests(ModuleOp original, llvm::raw_ostream &os);
   std::string valueLiteral(const RuntimeValue &v, Type type);
   void encodeValue(const RuntimeValue &v, Type type,
@@ -362,9 +375,9 @@ LogicalResult Emitter::collect() {
   iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
-      "step",   "State", "Env",       "Result",    "Outcome", "Isakit",
-      "BitVec", "Bool",  "Nat",       "Int",       "List",    "Array",
-      "String", "Prod",  "Inhabited", "Decidable", "Checks"};
+      "step",        "State",  "Env",  "Result",    "Outcome",   "Isakit",
+      "stepAdvance", "BitVec", "Bool", "Nat",       "Int",       "List",
+      "Array",       "String", "Prod", "Inhabited", "Decidable", "Checks"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -382,7 +395,7 @@ LogicalResult Emitter::collect() {
 
 /// Returns the name of a root, qualified so that local names do not hide it.
 std::string Emitter::rootName(func::FuncOp func) {
-  return identifier(options.ns) + "." + identifier(func.getSymName());
+  return qualifiedIdentifier(options.ns) + "." + identifier(func.getSymName());
 }
 
 //===----------------------------------------------------------------------===//
@@ -392,11 +405,15 @@ std::string Emitter::rootName(func::FuncOp func) {
 std::string Emitter::methodFor(Operation *op) {
   std::string name;
   SmallVector<Type> operands, results;
+  SmallVector<std::string> operandNames;
   Method::Kind kind = Method::Kind::Cut;
   if (auto cut = dyn_cast<ISA::CutOp>(op)) {
     name = cutName(cut);
     operands.append(cut.getArgs().getTypes().begin(),
                     cut.getArgs().getTypes().end());
+    if (auto names = cut->getAttrOfType<ArrayAttr>("isa.names"))
+      for (Attribute n : names)
+        operandNames.push_back(llvm::cast<StringAttr>(n).getValue().str());
     results.append(cut.getResultTypes().begin(), cut.getResultTypes().end());
   } else {
     auto arbitrary = cast<ISA::ArbitraryOp>(op);
@@ -420,7 +437,7 @@ std::string Emitter::methodFor(Operation *op) {
   os << " ->";
   for (Type t : results)
     os << " " << t;
-  return addMethod({kind, name, operands, results, ""}, key);
+  return addMethod({kind, name, operands, operandNames, results, ""}, key);
 }
 
 /// Returns the name of the method for a key, adding the method with a name
@@ -1031,6 +1048,7 @@ bool Emitter::emitFunction(func::FuncOp func) {
           addMethod({Method::Kind::Impdef,
                      "impdef_" + name.str(),
                      {},
+                     {},
                      {arg.getType()},
                      name.str()},
                     "impdef " + name.str() + " " + typeName(arg.getType()));
@@ -1200,6 +1218,72 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
   os << "  { outcome := .Undecoded, state := s, env := e }\n\n";
 }
 
+/// Writes `stepAdvance`, which runs `step` and advances the PC past an
+/// instruction that retires without branching. A model whose state has no PC
+/// or whose roots never retire has no `stepAdvance`, and neither has one
+/// whose roots write the PC without a way to tell a branch apart.
+void Emitter::emitStepAdvance(llvm::raw_ostream &os) {
+  auto hasField = [&](StringRef name) {
+    return llvm::any_of(iface->fields,
+                        [&](const StateField &f) { return f.name == name; });
+  };
+  if (!hasField("PC") || !llvm::is_contained(iface->outcomes, "Retired"))
+    return;
+  // Every branch writes Branchtypetaken through Hint_Branch, so a label that
+  // no branch writes shows that the instruction did not branch. Without the
+  // field, a root that writes the PC is a branch that the model cannot tell
+  // apart, as when Hint_Branch is cut.
+  std::string marker;
+  if (hasField("Branchtypetaken")) {
+    auto enumType =
+        llvm::dyn_cast<ISA::EnumType>(iface->field("Branchtypetaken").type);
+    if (!enumType ||
+        !llvm::is_contained(
+            enumType.getLabels(),
+            StringAttr::get(enumType.getContext(), "BranchType_UNKNOWN"))) {
+      err << "lean warning: no stepAdvance, since BranchType has no label "
+             "BranchType_UNKNOWN\n";
+      return;
+    }
+    marker = typeName(enumType) + ".BranchType_UNKNOWN";
+  } else {
+    for (func::FuncOp func : iface->roots)
+      for (unsigned i = 0; i < func.getNumResults(); ++i) {
+        auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
+        if (output && output.getValue().starts_with("global:") &&
+            iface->placeOf(output.getValue()).field == "PC") {
+          err << "lean warning: no stepAdvance, since the root "
+              << func.getSymName()
+              << " writes the PC and the state has no Branchtypetaken\n";
+          return;
+        }
+      }
+  }
+  std::string payloads;
+  for (auto &[name, type] : iface->payloads)
+    payloads += ", " + identifier("p_" + name.str());
+  std::string advanced = "PC := if o = .Retired then s.PC + 4 else s'.PC";
+  os << "/-- Runs `step` and advances the PC past an instruction that retires\n"
+        "without branching, which the Arm pseudocode does outside the\n"
+        "instruction. -/\n";
+  os << "def stepAdvance {E : Type} [Env E] (s : State) (e : E) "
+        "(instr : BitVec 32) : Result E :=\n";
+  if (marker.empty()) {
+    os << "  match step s e instr with\n";
+    os << "  | ⟨o, s', e'" << payloads << "⟩ =>\n";
+    os << "    ⟨o, { s' with " << advanced << " }, e'" << payloads << "⟩\n\n";
+    return;
+  }
+  os << "  match step { s with Branchtypetaken := " << marker
+     << " } e instr with\n";
+  os << "  | ⟨o, s', e'" << payloads << "⟩ =>\n";
+  os << "    if s'.Branchtypetaken = " << marker << " then\n";
+  os << "      ⟨o, { s' with " << advanced
+     << ",\n                    Branchtypetaken := s.Branchtypetaken }, e'"
+     << payloads << "⟩\n";
+  os << "    else ⟨o, s', e'" << payloads << "⟩\n\n";
+}
+
 LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   if (failed(collect()))
     return failure();
@@ -1216,7 +1300,7 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   // it so that it follows the static IR.
   os << "set_option maxRecDepth 100000\n";
   os << "set_option linter.unusedVariables false\n\n";
-  os << "namespace " << identifier(options.ns) << "\n\n";
+  os << "namespace " << qualifiedIdentifier(options.ns) << "\n\n";
   emitDeclarations(os);
   os << "class Env (E : Type) where\n";
   for (const Method &m : methods) {
@@ -1225,8 +1309,18 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
       os << " → (n : Nat) → E × BitVec n\n";
       continue;
     }
-    for (Type t : m.operands)
-      os << " → " << typeName(t);
+    // The operands are named after the arguments of the callee, so that the
+    // order of the value and the address of a setter is visible.
+    llvm::StringSet<> used = {"E"};
+    for (auto [i, t] : llvm::enumerate(m.operands)) {
+      std::string name = i < m.operandNames.size() && !m.operandNames[i].empty()
+                             ? identifier(m.operandNames[i])
+                             : "";
+      if (!name.empty() && used.insert(name).second)
+        os << " → (" << name << " : " << typeName(t) << ")";
+      else
+        os << " → " << typeName(t);
+    }
     if (m.kind == Method::Kind::Impdef) {
       os << " → " << typeName(m.results.front()) << "\n";
       continue;
@@ -1252,9 +1346,10 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   os << "\n";
   os << body;
   emitStep(os);
+  emitStepAdvance(os);
   if (options.tests && !emitTests(original, os))
     return failure();
-  os << "end " << identifier(options.ns) << "\n";
+  os << "end " << qualifiedIdentifier(options.ns) << "\n";
   return failure(hadError);
 }
 
@@ -1402,7 +1497,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
   // all checks. The specialization covers every part of a model, so it has
   // no limit on heartbeats. The bodies name the model from the root, since
   // the namespace of the model may itself be named Checks.
-  std::string ns = identifier(options.ns);
+  std::string ns = qualifiedIdentifier(options.ns);
   os << "namespace Checks\n\n";
   os << "set_option maxHeartbeats 0 in\n";
   os << "def step (s : State) (t : Isakit.Tape) (instr : BitVec 32) : "
@@ -1532,7 +1627,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
             .str();
 
     // The root runs through step when step decodes the instruction to it.
-    std::string call = identifier(options.ns) + ".Checks." +
+    std::string call = qualifiedIdentifier(options.ns) + ".Checks." +
                        identifier(func.getSymName()) + " s t";
     if (takesInstruction(func)) {
       call += " " + literal(instruction);
@@ -1541,7 +1636,7 @@ bool Emitter::emitTests(ModuleOp original, llvm::raw_ostream &os) {
         if (!encoding || !encoding->matches(instruction))
           continue;
         if (other.getSymName() == func.getSymName())
-          call = identifier(options.ns) + ".Checks.step s t " +
+          call = qualifiedIdentifier(options.ns) + ".Checks.step s t " +
                  literal(instruction);
         break;
       }

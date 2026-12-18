@@ -21,8 +21,8 @@
 ; CHECK: Branchtypetaken : BranchType
 ; CHECK-LABEL: class Env (E : Type) where
 ; CHECK-DAG: AArch64_TakeException : E →
-; CHECK-DAG: Mem_64 : E → BitVec 64 → S{{[0-9]+}} → E × BitVec 64
-; CHECK-DAG: Mem_set_64 : E → BitVec 64 → BitVec 64 → S{{[0-9]+}} → E
+; CHECK-DAG: Mem_64 : E → (address : BitVec 64) → (accdesc_in : S{{[0-9]+}}) → E × BitVec 64
+; CHECK-DAG: Mem_set_64 : E → (value_in : BitVec 64) → (address : BitVec 64) → (accdesc_in : S{{[0-9]+}}) → E
 ; CHECK-LABEL: def MADD_64A_dp_3src {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
 ; CHECK: s.R
 ; CHECK: Isakit.update s.R
@@ -30,4 +30,6 @@
 ; CHECK-LABEL: def step
 ; CHECK: then A64.MADD_64A_dp_3src s e instr else
 ; CHECK: { outcome := .Undecoded, state := s, env := e }
+; CHECK-LABEL: def stepAdvance
+; CHECK: match step { s with Branchtypetaken := BranchType.BranchType_UNKNOWN } e instr with
 ; CHECK: #guard
