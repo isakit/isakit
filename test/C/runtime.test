@@ -20,5 +20,6 @@
 ; CHECK-NEXT: reopen 1
 ; CHECK-NEXT: setlk 0
 ; CHECK-NEXT: nofollow 0
+; CHECK-NEXT: rename 0
 ; CHECK-NEXT: getdents 1
 ; CHECK-NEXT: exe 1

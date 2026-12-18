@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/random.h>
@@ -37,11 +38,19 @@ enum {
   SYS_dup3 = 24,
   SYS_fcntl = 25,
   SYS_ioctl = 29,
+  SYS_flock = 32,
   SYS_mkdirat = 34,
   SYS_unlinkat = 35,
+  SYS_symlinkat = 36,
+  SYS_linkat = 37,
+  SYS_renameat = 38,
+  SYS_truncate = 45,
   SYS_ftruncate = 46,
   SYS_faccessat = 48,
   SYS_chdir = 49,
+  SYS_fchdir = 50,
+  SYS_fchmod = 52,
+  SYS_fchmodat = 53,
   SYS_openat = 56,
   SYS_close = 57,
   SYS_pipe2 = 59,
@@ -57,6 +66,8 @@ enum {
   SYS_newfstatat = 79,
   SYS_fstat = 80,
   SYS_fsync = 82,
+  SYS_fdatasync = 83,
+  SYS_utimensat = 88,
   SYS_exit = 93,
   SYS_exit_group = 94,
   SYS_set_tid_address = 96,
@@ -95,6 +106,7 @@ enum {
   SYS_mprotect = 226,
   SYS_madvise = 233,
   SYS_prlimit64 = 261,
+  SYS_renameat2 = 276,
   SYS_getrandom = 278,
   SYS_statx = 291,
   SYS_rseq = 293,
@@ -300,16 +312,36 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     default:
       return -ENOTTY;
     }
+  case SYS_flock:
+    return result(flock((int)a[0], (int)a[1]));
   case SYS_mkdirat:
     return result(mkdirat((int)a[0], string(a[1]), (mode_t)a[2]));
   case SYS_unlinkat:
     return result(unlinkat((int)a[0], string(a[1]), (int)a[2]));
+  case SYS_symlinkat:
+    return result(symlinkat(string(a[0]), (int)a[1], string(a[2])));
+  case SYS_linkat:
+    return result(
+        linkat((int)a[0], string(a[1]), (int)a[2], string(a[3]), (int)a[4]));
+  case SYS_renameat:
+    return result(renameat((int)a[0], string(a[1]), (int)a[2], string(a[3])));
+  case SYS_renameat2:
+    return result(renameat2((int)a[0], string(a[1]), (int)a[2], string(a[3]),
+                            (unsigned)a[4]));
+  case SYS_truncate:
+    return result(truncate(string(a[0]), (off_t)a[1]));
   case SYS_ftruncate:
     return result(ftruncate((int)a[0], (off_t)a[1]));
   case SYS_faccessat:
     return result(faccessat((int)a[0], string(a[1]), (int)a[2], 0));
   case SYS_chdir:
     return result(chdir(string(a[0])));
+  case SYS_fchdir:
+    return result(fchdir((int)a[0]));
+  case SYS_fchmod:
+    return result(fchmod((int)a[0], (mode_t)a[1]));
+  case SYS_fchmodat:
+    return result(fchmodat((int)a[0], string(a[1]), (mode_t)a[2], 0));
   case SYS_openat:
     return result(
         openat((int)a[0], string(a[1]), open_flags(a[2]), (mode_t)a[3]));
@@ -360,6 +392,11 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
   }
   case SYS_fsync:
     return result(fsync((int)a[0]));
+  case SYS_fdatasync:
+    return result(fdatasync((int)a[0]));
+  case SYS_utimensat:
+    return result(
+        utimensat((int)a[0], string(a[1]), pointer(a[2], 32), (int)a[3]));
   case SYS_exit:
   case SYS_exit_group:
     exit_guest((int)a[0]);

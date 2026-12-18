@@ -119,6 +119,14 @@ int main(int argc, char **argv) {
   int64_t flags = sys(25, fd, F_GETFL, 0, 0, 0, 0);
   fprintf(out, "nofollow %d\n", (flags & 0100000) != 0);
 
+  // Files rename through renameat.
+  char *target = guest_pointer(b + 4096 + 64, 4096);
+  snprintf(path, 4096, "%s.out", argv[1]);
+  snprintf(target, 4096, "%s.renamed", argv[1]);
+  fprintf(out, "rename %lld\n",
+          (long long)sys(38, (uint64_t)-100, b + 64, (uint64_t)-100,
+                         b + 4096 + 64, 0, 0));
+
   // Directories list through getdents64.
   snprintf(path, 4096, ".");
   int64_t dir = sys(56, (uint64_t)-100, b + 64, 040000, 0, 0, 0);
