@@ -1,0 +1,5 @@
+# The configuration of program.yaml without RET, so that the RET of a program
+# has no root.
+include: program.yaml
+exclude:
+  - RET_64R_branch_reg

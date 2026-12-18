@@ -38,7 +38,12 @@
 #include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
+#include "llvm/Object/ELFObjectFile.h"
+#include "llvm/Object/ObjectFile.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/Endian.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/InitLLVM.h"
 #include "llvm/Support/Path.h"
@@ -131,6 +136,17 @@ static cl::opt<std::string> encodingsOf(
     cl::desc("Print the encodings of the tree that a pattern selects, or the "
              "encoding, encoding class, or group of a name, and exit"),
     cl::value_desc("pattern or name"), cl::cat(category));
+
+static cl::opt<std::string>
+    programFilename("program",
+                    cl::desc("AArch64 ELF file whose function --symbol the "
+                             "Lean model runs, with one root for each "
+                             "instruction"),
+                    cl::value_desc("file"), cl::cat(category));
+
+static cl::opt<std::string>
+    programSymbol("symbol", cl::desc("Function of the --program file"),
+                  cl::value_desc("name"), cl::cat(category));
 
 static cl::opt<std::string>
     leanProject("lean-project",
@@ -405,6 +421,172 @@ static void printShellArg(StringRef arg) {
   outs() << "'";
 }
 
+/// Reads the instructions of a function of an AArch64 ELF file, each at its
+/// offset from the start of the function. A relocation in the function of an
+/// object file is an error, since its instruction is incomplete before
+/// linking.
+static Expected<std::vector<isakit::lean::Instruction>>
+readFunction(StringRef path, StringRef name) {
+  using namespace llvm::object;
+  auto error = [&](const Twine &message) {
+    return createStringError(inconvertibleErrorCode(), path + ": " + message);
+  };
+  Expected<OwningBinary<ObjectFile>> binary =
+      ObjectFile::createObjectFile(path);
+  if (!binary)
+    return binary.takeError();
+  const ObjectFile &file = *binary->getBinary();
+  auto *elf = dyn_cast<ELFObjectFileBase>(&file);
+  if (!elf || file.getArch() != Triple::aarch64)
+    return error("not a little-endian AArch64 ELF file");
+  for (const ELFSymbolRef &symbol : elf->symbols()) {
+    Expected<StringRef> symbolName = symbol.getName();
+    if (!symbolName)
+      return symbolName.takeError();
+    if (*symbolName != name)
+      continue;
+    Expected<uint64_t> address = symbol.getAddress();
+    if (!address)
+      return address.takeError();
+    Expected<section_iterator> section = symbol.getSection();
+    if (!section)
+      return section.takeError();
+    if (*section == file.section_end())
+      return error("the symbol " + name + " is not defined");
+    uint64_t size = symbol.getSize();
+    uint64_t start = *address - (*section)->getAddress();
+    Expected<StringRef> contents = (*section)->getContents();
+    if (!contents)
+      return contents.takeError();
+    if (size == 0)
+      return error("the symbol " + name + " has no size");
+    if (size % 4 || start % 4 || start + size > contents->size())
+      return error("the function " + name +
+                   " does not span whole instructions of its section");
+    // A linked file has its relocations applied.
+    for (const SectionRef &other : file.sections()) {
+      if (elf->getEType() != ELF::ET_REL)
+        break;
+      Expected<section_iterator> relocated = other.getRelocatedSection();
+      if (!relocated)
+        return relocated.takeError();
+      if (*relocated != *section)
+        continue;
+      for (const RelocationRef &relocation : other.relocations()) {
+        uint64_t offset = relocation.getOffset();
+        if (offset >= start && offset < start + size)
+          return error(
+              "the function " + name + " has a relocation at offset 0x" +
+              utohexstr(offset - start, true) + ", pass a linked file");
+      }
+    }
+    std::vector<isakit::lean::Instruction> instructions;
+    for (uint64_t offset = 0; offset < size; offset += 4)
+      instructions.push_back(
+          {offset, support::endian::read32le(contents->data() + start + offset),
+           ""});
+    return instructions;
+  }
+  return error("no symbol " + name);
+}
+
+/// Returns the name of the root of an instruction word of a program.
+static std::string wordRootName(uint32_t word) {
+  return "w" + utohexstr(word, true, 8);
+}
+
+/// Returns whether a word matches a pattern of 32 characters among 0, 1, and
+/// x, most significant bit first.
+static bool matchesPattern(StringRef pattern, uint32_t word) {
+  for (unsigned i = 0; i < 32; ++i) {
+    char bit = (word >> (31 - i)) & 1 ? '1' : '0';
+    if (pattern[i] != 'x' && pattern[i] != bit)
+      return false;
+  }
+  return true;
+}
+
+/// Reads the function of --program and adds a selection of each distinct
+/// word to the configuration. A word that a root of the configuration
+/// already decodes keeps that root. A word that selects no encoding of the
+/// tree, or none that the classes and exclusions of the configuration leave
+/// in, has no root and warns, and step leaves it undecoded.
+static bool addProgram(isakit::spec::Config &config,
+                       std::vector<isakit::lean::Instruction> &instructions) {
+  if (programSymbol.empty())
+    return fail("--program requires --symbol");
+  Expected<std::vector<isakit::lean::Instruction>> read =
+      readFunction(programFilename, programSymbol);
+  if (!read)
+    return fail(toString(read.takeError()));
+  instructions = std::move(*read);
+  if (encodingsFilename.empty())
+    return fail(target.empty()
+                    ? "--program requires --encodings"
+                    : "the target " + target + " has no encoding tree");
+  Expected<isakit::spec::EncodingTree> tree =
+      isakit::spec::readEncodings(encodingsFilename);
+  if (!tree)
+    return fail(toString(tree.takeError()));
+  isakit::spec::Config existing = config;
+  if (Error e = isakit::spec::expandRoots(existing, *tree))
+    return fail(toString(std::move(e)));
+  auto warn = [&](const isakit::lean::Instruction &inst, StringRef reason) {
+    WithColor::warning(errs(), "isakit")
+        << "the word 0x" << utohexstr(inst.word, true, 8) << " at offset 0x"
+        << utohexstr(inst.offset, true) << " of " << programSymbol << " "
+        << reason << "\n";
+  };
+  StringMap<std::string> comments;
+  for (isakit::lean::Instruction &inst : instructions) {
+    std::string pattern;
+    for (int bit = 31; bit >= 0; --bit)
+      pattern += (inst.word >> bit) & 1 ? '1' : '0';
+    auto known = comments.find(pattern);
+    if (known != comments.end()) {
+      inst.comment = known->second;
+      continue;
+    }
+    std::string &comment = comments[pattern];
+    const isakit::spec::Root *covering = nullptr;
+    for (const isakit::spec::Root &root : existing.roots)
+      if (!root.encoding.empty() && matchesPattern(root.encoding, inst.word) &&
+          llvm::none_of(root.exclude, [&](const std::string &x) {
+            return matchesPattern(x, inst.word);
+          })) {
+        covering = &root;
+        break;
+      }
+    if (covering) {
+      comment = covering->encodingName.empty() ? covering->name
+                                               : covering->encodingName;
+      inst.comment = comment;
+      continue;
+    }
+    // The selection of the word alone, under the classes and exclusions of
+    // the configuration.
+    isakit::spec::Config alone;
+    alone.classes = config.classes;
+    alone.excluded = config.excluded;
+    alone.selections.push_back({pattern, wordRootName(inst.word)});
+    if (Error e = isakit::spec::expandRoots(alone, *tree)) {
+      consumeError(std::move(e));
+      Expected<std::vector<const isakit::spec::TreeEncoding *>> found =
+          isakit::spec::lookupEncodings(*tree, pattern);
+      bool allocated = found && !found->empty();
+      if (!found)
+        consumeError(found.takeError());
+      warn(inst, allocated ? "is left out by the configuration"
+                           : "is not an allocated encoding");
+      continue;
+    }
+    comment = alone.roots.front().encodingName;
+    inst.comment = comment;
+    config.selections.push_back({pattern, wordRootName(inst.word)});
+  }
+  return true;
+}
+
 /// A line of the tables of --encodings-of and --list.
 struct Row {
   std::string name;
@@ -472,8 +654,8 @@ static int printEncodings() {
 static int printList() {
   if (!inputFilename.empty() || !specFilename.empty())
     return error("--list takes no input or --spec");
-  if (configFilename.empty() && selections.empty())
-    return error("--list requires --config or --select");
+  if (configFilename.empty() && selections.empty() && programFilename.empty())
+    return error("--list requires --config, --select, or --program");
   isakit::spec::Config config;
   if (!configFilename.empty()) {
     Expected<isakit::spec::Config> read =
@@ -484,6 +666,11 @@ static int printList() {
   }
   for (const std::string &selector : selections)
     config.selections.push_back({selector, ""});
+  if (!programSymbol.empty() && programFilename.empty())
+    return error("--symbol requires --program");
+  std::vector<isakit::lean::Instruction> instructions;
+  if (!programFilename.empty() && !addProgram(config, instructions))
+    return 1;
   std::optional<isakit::spec::EncodingTree> tree;
   if (isakit::spec::needsEncodings(config)) {
     if (encodingsFilename.empty())
@@ -826,6 +1013,7 @@ static std::optional<EmitKind> validate() {
     for (auto [given, name] :
          {std::pair<bool, StringRef>{!configFilename.empty(), "--config"},
           {!selections.empty(), "--select"},
+          {!programFilename.empty(), "--program"},
           {check != 0, "--check"},
           {run, "--run"},
           {noSimplify, "--no-simplify"}})
@@ -836,17 +1024,34 @@ static std::optional<EmitKind> validate() {
   }
   if (run) {
     if (!configFilename.empty() || !selections.empty() ||
-        emit != EmitKind::Default || !leanProject.empty() ||
-        !cProject.empty() || !smtRoot.empty() || outputFilename != "-") {
-      error("--run takes no --config, --select, --emit, --lean-project, "
-            "--c-project, --root, or -o");
+        !programFilename.empty() || emit != EmitKind::Default ||
+        !leanProject.empty() || !cProject.empty() || !smtRoot.empty() ||
+        outputFilename != "-") {
+      error("--run takes no --config, --select, --program, --emit, "
+            "--lean-project, --c-project, --root, or -o");
       return std::nullopt;
     }
     return EmitKind::Default;
   }
-  if (!specFilename.empty() && configFilename.empty() && selections.empty()) {
-    error(specFlag() + " requires --config or --select");
+  if (!specFilename.empty() && configFilename.empty() && selections.empty() &&
+      programFilename.empty()) {
+    error(specFlag() + " requires --config, --select, or --program");
     return std::nullopt;
+  }
+  if (!programSymbol.empty() && programFilename.empty()) {
+    error("--symbol requires --program");
+    return std::nullopt;
+  }
+  if (!programFilename.empty()) {
+    if (!cProject.empty() ||
+        (emit != EmitKind::Default && emit != EmitKind::Lean)) {
+      error("--program requires the Lean backend");
+      return std::nullopt;
+    }
+    if (printCommands) {
+      error("-### does not support --program");
+      return std::nullopt;
+    }
   }
   EmitKind kind = emit;
   if (!leanProject.empty() && !cProject.empty()) {
@@ -899,6 +1104,10 @@ static std::optional<EmitKind> validate() {
            : isSMTFile(outputFilename) ? EmitKind::SMT
            : isCFile(outputFilename)   ? EmitKind::C
                                        : EmitKind::Lean;
+  }
+  if (!programFilename.empty() && kind != EmitKind::Lean) {
+    error("--program requires the Lean backend");
+    return std::nullopt;
   }
   if (kind == EmitKind::C && !isCFile(outputFilename)) {
     error("the C backend writes several files and requires -o with a .c "
@@ -968,11 +1177,14 @@ int main(int argc, char **argv) {
     if (!read)
       return error(toString(read.takeError()));
     config = std::move(*read);
-  } else if (!selections.empty()) {
+  } else if (!selections.empty() || !programFilename.empty()) {
     config.emplace();
   }
   for (const std::string &selector : selections)
     config->selections.push_back({selector, ""});
+  std::vector<isakit::lean::Instruction> instructions;
+  if (!programFilename.empty() && !addProgram(*config, instructions))
+    return 1;
   bool needsTree = config && isakit::spec::needsEncodings(*config);
   if (needsTree && encodingsFilename.empty()) {
     if (targetFiles)
@@ -1113,6 +1325,10 @@ int main(int argc, char **argv) {
   options.ns = ns;
   options.tests = leanTests;
   options.seed = seed;
+  if (!programFilename.empty()) {
+    options.program = programSymbol;
+    options.instructions = std::move(instructions);
+  }
   std::string model;
   llvm::raw_string_ostream os(model);
   if (failed(isakit::lean::emit(*prepared, *staticModule, options, os, errs())))

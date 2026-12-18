@@ -1,0 +1,7 @@
+# A64 user code at EL0 with MPAM disabled, so that the only cuts of the
+# instructions of program.S are the accesses to memory.
+include: ../../../spec/aarch64/el0.yaml
+impdef:
+  "Secure-only implementation": false
+pinned:
+  _MPAM1_EL1: '0000000000000000000000000000000000000000000000000000000000000000'

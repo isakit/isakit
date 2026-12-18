@@ -22,8 +22,11 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Support/Format.h"
 
 #include <random>
 
@@ -34,6 +37,7 @@ namespace ISA = isakit::isa;
 namespace comb = circt::comb;
 namespace hw = circt::hw;
 using isakit::lean::EmitOptions;
+using isakit::lean::Instruction;
 using llvm::APInt;
 
 namespace {
@@ -182,6 +186,9 @@ struct Method {
   };
   Kind kind;
   std::string name;
+  /// The callee of a cut, and whether the cut is a setter.
+  std::string callee;
+  bool setter = false;
   SmallVector<Type> operands;
   /// The names of the operands in the specification, empty when unknown.
   SmallVector<std::string> operandNames;
@@ -208,7 +215,7 @@ private:
   SmallVector<hw::StructType> structs;
   DenseMap<Type, std::string> structNames;
   std::optional<Interface> iface;
-  SmallVector<Method> methods;
+  std::vector<Method> methods;
   std::map<std::string, size_t> methodsByKey;
 
   /// The tail of a block that a definition of its own computes.
@@ -266,7 +273,9 @@ private:
 
   void emitDeclarations(llvm::raw_ostream &os);
   void emitStep(llvm::raw_ostream &os);
-  void emitStepAdvance(llvm::raw_ostream &os);
+  bool emitStepAdvance(llvm::raw_ostream &os);
+  void emitMemoryEnv(llvm::raw_ostream &os);
+  bool emitProgram(llvm::raw_ostream &os);
   bool emitTests(ModuleOp original, llvm::raw_ostream &os);
   std::string valueLiteral(const RuntimeValue &v, Type type);
   void encodeValue(const RuntimeValue &v, Type type,
@@ -375,9 +384,10 @@ LogicalResult Emitter::collect() {
   iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
-      "step",        "State",  "Env",  "Result",    "Outcome",   "Isakit",
-      "stepAdvance", "BitVec", "Bool", "Nat",       "Int",       "List",
-      "Array",       "String", "Prod", "Inhabited", "Decidable", "Checks"};
+      "step",        "State",   "Env",   "Result",    "Outcome",   "Isakit",
+      "stepAdvance", "BitVec",  "Bool",  "Nat",       "Int",       "List",
+      "Array",       "String",  "Prod",  "Inhabited", "Decidable", "Checks",
+      "memoryEnv",   "program", "fetch", "stepi",     "run"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -403,12 +413,15 @@ std::string Emitter::rootName(func::FuncOp func) {
 //===----------------------------------------------------------------------===//
 
 std::string Emitter::methodFor(Operation *op) {
-  std::string name;
+  std::string name, callee;
+  bool setter = false;
   SmallVector<Type> operands, results;
   SmallVector<std::string> operandNames;
   Method::Kind kind = Method::Kind::Cut;
   if (auto cut = dyn_cast<ISA::CutOp>(op)) {
     name = cutName(cut);
+    callee = cut.getCallee().str();
+    setter = cut.getSetter();
     operands.append(cut.getArgs().getTypes().begin(),
                     cut.getArgs().getTypes().end());
     if (auto names = cut->getAttrOfType<ArrayAttr>("isa.names"))
@@ -437,7 +450,8 @@ std::string Emitter::methodFor(Operation *op) {
   os << " ->";
   for (Type t : results)
     os << " " << t;
-  return addMethod({kind, name, operands, operandNames, results, ""}, key);
+  return addMethod(
+      {kind, name, callee, setter, operands, operandNames, results, ""}, key);
 }
 
 /// Returns the name of the method for a key, adding the method with a name
@@ -1047,6 +1061,8 @@ bool Emitter::emitFunction(func::FuncOp func) {
       std::string method =
           addMethod({Method::Kind::Impdef,
                      "impdef_" + name.str(),
+                     "",
+                     false,
                      {},
                      {},
                      {arg.getType()},
@@ -1208,8 +1224,11 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
     std::optional<Encoding> encoding = encodingOf(func);
     if (!encoding)
       continue;
-    os << "  if instr &&& " << literal(encoding->mask)
-       << " == " << literal(encoding->value);
+    if (encoding->mask.isAllOnes() && encoding->exclude.empty())
+      os << "  if instr == " << literal(encoding->value);
+    else
+      os << "  if instr &&& " << literal(encoding->mask)
+         << " == " << literal(encoding->value);
     for (auto &[mask, value] : encoding->exclude)
       os << " && !(instr &&& " << literal(mask) << " == " << literal(value)
          << ")";
@@ -1219,16 +1238,17 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
 }
 
 /// Writes `stepAdvance`, which runs `step` and advances the PC past an
-/// instruction that retires without branching. A model whose state has no PC
-/// or whose roots never retire has no `stepAdvance`, and neither has one
-/// whose roots write the PC without a way to tell a branch apart.
-void Emitter::emitStepAdvance(llvm::raw_ostream &os) {
+/// instruction that retires without branching, and returns whether the model
+/// has it. A model whose state has no PC or whose roots never retire has no
+/// `stepAdvance`, and neither has one whose roots write the PC without a way
+/// to tell a branch apart.
+bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   auto hasField = [&](StringRef name) {
     return llvm::any_of(iface->fields,
                         [&](const StateField &f) { return f.name == name; });
   };
   if (!hasField("PC") || !llvm::is_contained(iface->outcomes, "Retired"))
-    return;
+    return false;
   // Every branch writes Branchtypetaken through Hint_Branch, so a label that
   // no branch writes shows that the instruction did not branch. Without the
   // field, a root that writes the PC is a branch that the model cannot tell
@@ -1243,7 +1263,7 @@ void Emitter::emitStepAdvance(llvm::raw_ostream &os) {
             StringAttr::get(enumType.getContext(), "BranchType_UNKNOWN"))) {
       err << "lean warning: no stepAdvance, since BranchType has no label "
              "BranchType_UNKNOWN\n";
-      return;
+      return false;
     }
     marker = typeName(enumType) + ".BranchType_UNKNOWN";
   } else {
@@ -1255,7 +1275,7 @@ void Emitter::emitStepAdvance(llvm::raw_ostream &os) {
           err << "lean warning: no stepAdvance, since the root "
               << func.getSymName()
               << " writes the PC and the state has no Branchtypetaken\n";
-          return;
+          return false;
         }
       }
   }
@@ -1272,7 +1292,7 @@ void Emitter::emitStepAdvance(llvm::raw_ostream &os) {
     os << "  match step s e instr with\n";
     os << "  | ⟨o, s', e'" << payloads << "⟩ =>\n";
     os << "    ⟨o, { s' with " << advanced << " }, e'" << payloads << "⟩\n\n";
-    return;
+    return true;
   }
   os << "  match step { s with Branchtypetaken := " << marker
      << " } e instr with\n";
@@ -1282,6 +1302,146 @@ void Emitter::emitStepAdvance(llvm::raw_ostream &os) {
      << ",\n                    Branchtypetaken := s.Branchtypetaken }, e'"
      << payloads << "⟩\n";
   os << "    else ⟨o, s', e'" << payloads << "⟩\n\n";
+  return true;
+}
+
+/// Writes an instance of Env for Isakit.Memory when every method of the model
+/// reads or writes `Mem`, or the model has no methods, with a lemma of
+/// isakit_exec for each method. The
+/// instance answers every access from the flat memory and ignores its access
+/// descriptor.
+void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
+  // The width in bits of the value of an access, which must be whole bytes.
+  auto widthOf = [](const Method &m) -> std::optional<unsigned> {
+    Type type = m.setter ? m.operands.front() : m.results.front();
+    auto integer = llvm::dyn_cast<IntegerType>(type);
+    if (!integer || integer.getWidth() % 8)
+      return std::nullopt;
+    return integer.getWidth();
+  };
+  for (const Method &m : methods) {
+    if (m.kind != Method::Kind::Cut || m.callee != "Mem")
+      return;
+    unsigned address = m.setter ? 1 : 0;
+    if (m.operands.size() != address + 2 ||
+        !m.operands[address].isInteger(64) ||
+        m.results.size() != (m.setter ? 0 : 1) || !widthOf(m))
+      return;
+  }
+  // The binders and the answer of each method.
+  std::vector<std::pair<std::string, std::string>> answers;
+  for (const Method &m : methods) {
+    std::string w = std::to_string(*widthOf(m));
+    std::string d = typeName(m.operands.back());
+    if (m.setter)
+      answers.push_back({"(m : Isakit.Memory) (v : BitVec " + w +
+                             ") (a : BitVec 64) (d : " + d + ")",
+                         "m.write a " + w + " v"});
+    else
+      answers.push_back({"(m : Isakit.Memory) (a : BitVec 64) (d : " + d + ")",
+                         "(m, m.read a " + w + ")"});
+  }
+  os << "/-- The environment of a flat memory, which answers every access "
+        "to `Mem`\nand ignores its access descriptor. -/\n";
+  if (methods.empty()) {
+    os << "instance memoryEnv : Env Isakit.Memory := {}\n\n";
+    return;
+  }
+  os << "instance memoryEnv : Env Isakit.Memory where\n";
+  for (auto [m, answer] : llvm::zip(methods, answers))
+    os << "  " << m.name << (m.setter ? " m v a d" : " m a d")
+       << " := " << answer.second << "\n";
+  os << "\n";
+  for (auto [m, answer] : llvm::zip(methods, answers))
+    os << "@[isakit_exec] theorem memoryEnv_" << m.name << " " << answer.first
+       << " :\n    Env." << m.name << (m.setter ? " m v a d" : " m a d")
+       << " = " << answer.second << " := rfl\n\n";
+}
+
+/// Returns a hexadecimal bitvector literal.
+static std::string hexLiteral(uint64_t v, unsigned width) {
+  return "0x" + llvm::utohexstr(v, /*LowerCase=*/true) + "#" +
+         std::to_string(width);
+}
+
+/// Returns the literal of an instruction word with all eight digits.
+static std::string wordLiteral(uint32_t word) {
+  return "0x" + llvm::utohexstr(word, /*LowerCase=*/true, 8) + "#32";
+}
+
+/// Writes the listing of the program, `fetch`, `stepi`, and `run`, and the
+/// lemmas of isakit_exec that give the instruction at each offset and the
+/// root that `step` selects for each instruction.
+bool Emitter::emitProgram(llvm::raw_ostream &os) {
+  if (options.instructions.empty())
+    return fail(module.getLoc(),
+                "the program " + options.program + " has no instructions");
+  os << "/-- The offset and the word of every instruction of `"
+     << options.program << "`. -/\n";
+  os << "def program : List (BitVec 64 × BitVec 32) := [\n";
+  size_t width = 0;
+  for (const Instruction &inst : options.instructions)
+    width = std::max(width, hexLiteral(inst.offset, 64).size());
+  for (auto [i, inst] : llvm::enumerate(options.instructions)) {
+    std::string entry = "(" + hexLiteral(inst.offset, 64) + ", " +
+                        wordLiteral(inst.word) + ")" +
+                        (i + 1 < options.instructions.size() ? "," : "");
+    os << "  " << entry;
+    if (!inst.comment.empty())
+      os.indent(width + 20 - entry.size()) << "-- " << inst.comment;
+    os << "\n";
+  }
+  os << "]\n\n";
+  os << "/-- The instruction at offset `o` of the program. -/\n";
+  os << "def fetch (o : BitVec 64) : Option (BitVec 32) :=\n";
+  os << "  (program.find? (·.1 = o)).map (·.2)\n\n";
+  os << "/-- Runs the instruction at the PC of the program loaded at `base`. "
+        "-/\n";
+  os << "def stepi {E : Type} [Env E] (base : BitVec 64) (s : State) (e : E) "
+        ": Result E :=\n";
+  os << "  match fetch (s.PC - base) with\n";
+  os << "  | none => { outcome := .Undecoded, state := s, env := e }\n";
+  os << "  | some w => stepAdvance s e w\n\n";
+  std::string payloads;
+  for (size_t i = 0; i < iface->payloads.size(); ++i)
+    payloads += ", _";
+  os << "/-- Runs `n` instructions of the program loaded at `base`, stopping "
+        "at the\nfirst that does not retire. -/\n";
+  os << "def run {E : Type} [Env E] (base : BitVec 64) : Nat → State → E → "
+        "Result E\n";
+  os << "  | 0, s, e => { outcome := .Retired, state := s, env := e }\n";
+  os << "  | n + 1, s, e =>\n";
+  os << "    match stepi base s e with\n";
+  os << "    | ⟨.Retired, s', e'" << payloads << "⟩ => run base n s' e'\n";
+  os << "    | r => r\n\n";
+  os << "@[isakit_exec] theorem program_length : program.length = "
+     << options.instructions.size() << " := rfl\n\n";
+  for (const Instruction &inst : options.instructions)
+    os << "@[isakit_exec] theorem fetch_" << llvm::utohexstr(inst.offset, true)
+       << " : fetch " << hexLiteral(inst.offset, 64) << " = some "
+       << wordLiteral(inst.word) << " := rfl\n\n";
+  // The root that step selects for each word, which is the first whose
+  // encoding the word matches.
+  llvm::DenseSet<uint32_t> seen;
+  for (const Instruction &inst : options.instructions) {
+    if (!seen.insert(inst.word).second)
+      continue;
+    APInt word(32, inst.word);
+    std::string w = wordLiteral(inst.word);
+    std::string selected = "{ outcome := .Undecoded, state := s, env := e }";
+    for (func::FuncOp func : iface->roots) {
+      std::optional<Encoding> encoding = encodingOf(func);
+      if (encoding && encoding->matches(word)) {
+        selected = rootName(func) + " s e " + w;
+        break;
+      }
+    }
+    os << "@[isakit_exec] theorem step_"
+       << llvm::format_hex_no_prefix(inst.word, 8)
+       << " {E : Type} [Env E] (s : State) (e : E) :\n";
+    os << "    step s e " << w << " = " << selected << " := rfl\n\n";
+  }
+  return !hadError;
 }
 
 LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
@@ -1346,7 +1506,17 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   os << "\n";
   os << body;
   emitStep(os);
-  emitStepAdvance(os);
+  bool advance = emitStepAdvance(os);
+  emitMemoryEnv(os);
+  if (!options.program.empty()) {
+    if (!advance)
+      return fail(module.getLoc(),
+                  "a program needs stepAdvance, which this model does not "
+                  "have"),
+             failure();
+    if (!emitProgram(os))
+      return failure();
+  }
   if (options.tests && !emitTests(original, os))
     return failure();
   os << "end " << qualifiedIdentifier(options.ns) << "\n";

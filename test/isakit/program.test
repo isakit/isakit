@@ -1,0 +1,103 @@
+; --program gives one root for each instruction word of a function of an ELF
+; file, and the Lean model lists the program, runs it with an environment of
+; flat memory, and supports a proof about the function with the lemmas of
+; isakit_exec.
+; REQUIRES: aslref, arm-asl, lean, aarch64-cc
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: %aarch64_cc -c %S/Inputs/program.S -o %t.o
+; RUN: isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.o --symbol=sum_pair --list | FileCheck %s --check-prefix=LIST
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=sum_pair \
+; RUN:   --namespace=Prog --lean-tests=10 -o %t.lean
+; RUN: FileCheck %s < %t.lean
+; RUN: cat %t.lean %S/Inputs/sum_pair.lean > %t.full.lean
+; RUN: cd %isakit_lean && %lean %t.full.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=unallocated \
+; RUN:   -o %t.unallocated.lean 2>&1 | FileCheck %s --check-prefix=WARNING
+; RUN: FileCheck %s --check-prefix=UNALLOCATED < %t.unallocated.lean
+; RUN: cd %isakit_lean && %lean %t.unallocated.lean
+; RUN: not isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=call \
+; RUN:   -o %t.call.lean 2>&1 | FileCheck %s --check-prefix=RELOCATION
+; RUN: not isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=missing \
+; RUN:   -o %t.missing.lean 2>&1 | FileCheck %s --check-prefix=MISSING
+; RUN: not isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.o --symbol=nosize --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NOSIZE
+; RUN: %aarch64_cc -shared -nostdlib %S/Inputs/program.S -o %t.so
+; RUN: isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.so --symbol=sum_pair --list \
+; RUN:   | FileCheck %s --check-prefix=LIST
+; RUN: isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t.so --symbol=call --list \
+; RUN:   | FileCheck %s --check-prefix=LINKED
+; RUN: isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
+; RUN:   --select=ADD_64_addsub_shift --program=%t.o --symbol=sum_pair --list \
+; RUN:   | FileCheck %s --check-prefix=COVERED
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --select=ADD_64_addsub_shift \
+; RUN:   --program=%t.o --symbol=sum_pair --namespace=Prog -o %t.covered.lean
+; RUN: FileCheck %s --check-prefix=COVERED-LEAN < %t.covered.lean
+; RUN: cd %isakit_lean && %lean %t.covered.lean
+; RUN: isakit --encodings=%t.json --config=%S/Inputs/program-exclude.yaml \
+; RUN:   --program=%t.o --symbol=sum_pair --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=EXCLUDED
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/aarch64/el0.yaml --program=%t.o \
+; RUN:   --symbol=sum_pair -o %t.noenv.lean
+; RUN: FileCheck %s --check-prefix=NOENV < %t.noenv.lean
+
+; LIST: wf9400002  11111001010000000000000000000010  LDR (immediate), 64-bit
+; LIST: wd65f03c0  11010110010111110000001111000000  RET
+
+; CHECK-LABEL: def step
+; CHECK: if instr == 0xF9400002#32 then Prog.wf9400002 s e instr else
+; CHECK-LABEL: instance memoryEnv : Env Isakit.Memory where
+; CHECK-NEXT: Mem_64 m a d := (m, m.read a 64)
+; CHECK-NEXT: Mem_set_64 m v a d := m.write a 64 v
+; CHECK: @[isakit_exec] theorem memoryEnv_Mem_64
+; CHECK-LABEL: def program : List (BitVec 64 × BitVec 32) := [
+; CHECK-NEXT: (0x0#64, 0xf9400002#32),   -- LDR_64_ldst_pos
+; CHECK-NEXT: (0x4#64, 0xf9400403#32),   -- LDR_64_ldst_pos
+; CHECK-NEXT: (0x8#64, 0x8b030042#32),   -- ADD_64_addsub_shift
+; CHECK-NEXT: (0xc#64, 0xf9000022#32),   -- STR_64_ldst_pos
+; CHECK-NEXT: (0x10#64, 0xd65f03c0#32)   -- RET_64R_branch_reg
+; CHECK-NEXT: ]
+; CHECK-LABEL: def stepi
+; CHECK-LABEL: def run
+; CHECK: @[isakit_exec] theorem program_length : program.length = 5 := rfl
+; CHECK: @[isakit_exec] theorem fetch_10 : fetch 0x10#64 = some 0xd65f03c0#32 := rfl
+; CHECK: @[isakit_exec] theorem step_f9400002 {E : Type} [Env E] (s : State) (e : E) :
+; CHECK-NEXT: step s e 0xf9400002#32 = Prog.wf9400002 s e 0xf9400002#32 := rfl
+
+; WARNING: warning: the word 0x02000000 at offset 0x0 of unallocated is not an allocated encoding
+
+; UNALLOCATED: (0x0#64, 0x02000000#32),
+; UNALLOCATED: step s e 0x02000000#32 = { outcome := .Undecoded, state := s, env := e } := rfl
+
+; RELOCATION: error: {{.*}}: the function call has a relocation at offset 0x0, pass a linked file
+
+; MISSING: error: {{.*}}: no symbol missing
+
+; NOSIZE: error: {{.*}}: the symbol nosize has no size
+
+; LINKED: wd65f03c0  11010110010111110000001111000000  RET
+
+; COVERED: ADD_64_addsub_shift  10001011xx0xxxxxxxxxxxxxxxxxxxxx
+; COVERED-NOT: w8b030042
+
+; COVERED-LEAN: (0x8#64, 0x8b030042#32),   -- ADD_64_addsub_shift
+; COVERED-LEAN: step s e 0x8b030042#32 = Prog.ADD_64_addsub_shift s e 0x8b030042#32 := rfl
+
+; EXCLUDED: warning: the word 0xd65f03c0 at offset 0x10 of sum_pair is left out by the configuration
+; EXCLUDED-NOT: wd65f03c0
+
+; NOENV-NOT: instance memoryEnv
+; NOENV: def program

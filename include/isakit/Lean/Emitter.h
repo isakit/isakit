@@ -13,8 +13,17 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace isakit::lean {
+
+/// An instruction of a program at its offset from the start of the program.
+struct Instruction {
+  uint64_t offset;
+  uint32_t word;
+  /// A description of the instruction for the listing of the program.
+  std::string comment;
+};
 
 struct EmitOptions {
   /// The namespace of the model.
@@ -23,6 +32,11 @@ struct EmitOptions {
   unsigned tests = 0;
   /// The seed of the inputs of the checks.
   uint64_t seed = 1;
+  /// The name of a program that the model runs, which adds its listing, the
+  /// definitions that run it, and the lemmas that fetch and decode its
+  /// instructions. Empty for a model without a program.
+  std::string program;
+  std::vector<Instruction> instructions;
 };
 
 /// Emits the model of a module prepared with isakit::model::prepare. The

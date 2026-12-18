@@ -49,6 +49,18 @@
 ; RUN:   | FileCheck %s --check-prefix=LIST-BOTH
 ; RUN: not isakit a.mlir --select ADD 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=SELECT-STATIC
+; RUN: not isakit a.mlir --program=f.o --symbol=f 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM-STATIC
+; RUN: not isakit --spec=b.msgpack --program=f.o --symbol=f --emit=c 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM-LEAN
+; RUN: not isakit --spec=b.msgpack --program=f.o --symbol=f -o x.mlir 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM-LEAN
+; RUN: not isakit --spec=b.msgpack --program=f.o --symbol=f -### 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM-COMMANDS
+; RUN: not isakit --spec=b.msgpack --program=f.o 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM-SYMBOL
+; RUN: not isakit --spec=b.msgpack --select=ADD --symbol=f 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SYMBOL
 ; RUN: isakit --version | FileCheck %s --check-prefix=VERSION
 ; RUN: isakit --print-resource-dir --resource-dir=%t \
 ; RUN:   | FileCheck %s --check-prefix=RESOURCE -DDIR=%t
@@ -59,8 +71,8 @@
 ; CONFIG: error: --config requires --spec or --target
 ; CHECK-OPT: error: --check requires --spec or --target
 ; MLIR: error: the input is already static IR
-; NO-CONFIG: error: --spec requires --config or --select
-; RUN-OPT: error: --run takes no --config, --select, --emit, --lean-project, --c-project, --root, or -o
+; NO-CONFIG: error: --spec requires --config, --select, or --program
+; RUN-OPT: error: --run takes no --config, --select, --program, --emit, --lean-project, --c-project, --root, or -o
 ; PROJECT: error: --lean-project writes a Lean model and takes no -o
 ; ROOT: error: --root selects the root of an SMT-LIB relation
 ; PROJECT-NS: error: --lean-project requires --namespace to be an identifier other than Isakit
@@ -71,10 +83,15 @@
 ; C-COMMANDS: error: -### does not support --c-project
 ; C-CHECKS: error: --c-parts and --c-checks require the C backend
 ; LIST-INPUT: error: --list takes no input or --spec
-; LIST-CONFIG: error: --list requires --config or --select
+; LIST-CONFIG: error: --list requires --config, --select, or --program
 ; LIST-TREE: error: --list requires --encodings
 ; LIST-BOTH: error: pass either --encodings-of or --list, not both
 ; SELECT-STATIC: error: --select requires --spec or --target
+; PROGRAM-STATIC: error: --program requires --spec or --target
+; PROGRAM-LEAN: error: --program requires the Lean backend
+; PROGRAM-COMMANDS: error: -### does not support --program
+; PROGRAM-SYMBOL: error: --program requires --symbol
+; SYMBOL: error: --symbol requires --program
 ; VERSION: isakit {{[0-9]+\.[0-9]+\.[0-9]+}}
 ; VERSION: CIRCT
 ; VERSION-NEXT: Lean leanprover/lean4:
