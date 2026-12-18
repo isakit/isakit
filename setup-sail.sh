@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs Sail into a dedicated opam switch, builds the isakit Sail plugin,
 # checks it on a small test specification, and serializes the RISC-V Sail model
-# without a configuration, so that every configuration value stays symbolic.
+# together with the roots of spec/riscv without a configuration, so that every
+# configuration value stays symbolic.
 # Sail requires z3 on the PATH.
 
 set -e
@@ -52,4 +53,4 @@ opam exec --switch="$SWITCH" -- sail -plugin "$PLUGIN" \
     --strict-var --strict-bitvector --strict-exponentials \
     --memo-z3-path "$ROOT/external/sail-riscv-z3-cache" \
     --isakit --isakit-check -o "$ROOT/external/sail-riscv.msgpack" \
-    --all-modules riscv.sail_project
+    --all-modules riscv.sail_project "$ROOT/spec/riscv/isakit.sail_project"

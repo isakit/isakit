@@ -19,6 +19,8 @@
 #include "isakit/Lean/Emitter.h"
 #include "isakit/Model/Model.h"
 #include "isakit/SMT/Emitter.h"
+#include "isakit/Sail/Import.h"
+#include "isakit/Sail/Reader.h"
 #include "isakit/Specialize/Config.h"
 #include "isakit/Specialize/Encodings.h"
 #include "isakit/Specialize/Evaluator.h"
@@ -811,9 +813,50 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
   print("isakit-lean", args);
 }
 
+/// Returns whether a file holds a serialized Sail AST, whose header starts
+/// with the string sail-ast.
+static bool isSailFile(StringRef path) {
+  ErrorOr<std::unique_ptr<MemoryBuffer>> buffer =
+      MemoryBuffer::getFile(path, false, false);
+  return buffer && (*buffer)->getBuffer().take_front(16).contains("sail-ast");
+}
+
+/// Imports a Sail specification from the functions that the roots of the
+/// configuration reach, or every function without a configuration. A function
+/// that cannot be imported becomes a declaration, which is an error only when
+/// a root reaches a call to it.
+static mlir::OwningOpRef<mlir::ModuleOp>
+loadSailSpec(mlir::MLIRContext &context, const isakit::spec::Config *config) {
+  Expected<std::unique_ptr<isakit::sail::Program>> program = [&] {
+    StageTimer timer("read spec");
+    return isakit::sail::readProgramFile(specFilename);
+  }();
+  if (!program) {
+    error(toString(program.takeError()));
+    return nullptr;
+  }
+  StageTimer timer("import");
+  isakit::sail::ImportOptions options;
+  if (config) {
+    for (const isakit::spec::Root &root : config->roots)
+      if (!llvm::is_contained(options.roots, root.function))
+        options.roots.push_back(root.function);
+    options.cuts = config->cuts;
+  }
+  isakit::sail::ImportResult result =
+      isakit::sail::importProgram(**program, context, options);
+  if (result.failures)
+    WithColor::warning(errs(), "isakit")
+        << result.failures << " definitions could not be imported\n";
+  if (failed(mlir::verify(*result.module)))
+    return nullptr;
+  return std::move(result.module);
+}
+
 /// Reads the specification as dynamic IR.
-static mlir::OwningOpRef<mlir::ModuleOp> loadSpec(mlir::MLIRContext &context,
-                                                  SourceMgr &sourceMgr) {
+static mlir::OwningOpRef<mlir::ModuleOp>
+loadSpec(mlir::MLIRContext &context, SourceMgr &sourceMgr,
+         const isakit::spec::Config *config) {
   if (isMLIRFile(specFilename)) {
     mlir::OwningOpRef<mlir::ModuleOp> module =
         mlir::parseSourceFile<mlir::ModuleOp>(specFilename, sourceMgr,
@@ -827,6 +870,8 @@ static mlir::OwningOpRef<mlir::ModuleOp> loadSpec(mlir::MLIRContext &context,
     return module;
   }
 
+  if (isSailFile(specFilename))
+    return loadSailSpec(context, config);
   Expected<std::unique_ptr<isakit::asl::Program>> program = [&] {
     StageTimer timer("read spec");
     return isakit::asl::readProgramFile(specFilename);
@@ -1264,7 +1309,8 @@ int main(int argc, char **argv) {
 
   mlir::OwningOpRef<mlir::ModuleOp> staticModule;
   if (!specFilename.empty()) {
-    mlir::OwningOpRef<mlir::ModuleOp> module = loadSpec(context, sourceMgr);
+    mlir::OwningOpRef<mlir::ModuleOp> module =
+        loadSpec(context, sourceMgr, config ? &*config : nullptr);
     if (!module)
       return run ? 3 : 1;
     if (!saveTemps.empty() && !isMLIRFile(specFilename) &&

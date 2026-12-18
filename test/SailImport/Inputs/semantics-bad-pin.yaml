@@ -1,0 +1,6 @@
+pinned:
+  config.arch.width: '16'
+  S: '0'
+functions:
+  - name: check
+    function: check

@@ -91,8 +91,11 @@ public:
   /// Makes the run stop with the outcome Stopped when the current call hook
   /// returns.
   void stop();
-  /// Runs the global initializers in module order.
-  bool initialize();
+  /// Runs the global initializers in module order. The optional function
+  /// may change the initial value of each global before the initializers
+  /// that follow run.
+  bool initialize(
+      llvm::function_ref<void(mlir::StringAttr, RuntimeValue &)> settle = {});
   /// Returns the cell of a global, or null when there is none.
   Cell *getGlobal(mlir::StringAttr name);
   /// Calls a function with the current globals.

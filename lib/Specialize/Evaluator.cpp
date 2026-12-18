@@ -10,6 +10,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "isakit/Specialize/Evaluator.h"
+#include "Configured.h"
 #include "isakit/Dialect/AP/AP.h"
 #include "isakit/Dialect/AP/Arith.h"
 #include "isakit/Dialect/ISA/ISA.h"
@@ -57,7 +58,8 @@ public:
         random(options.seed.value_or(0)) {}
 
   EvaluationResult run();
-  bool initialize();
+  bool initialize(
+      llvm::function_ref<void(mlir::StringAttr, RuntimeValue &)> settle = {});
   CallResult callFunction(func::FuncOp func, ArrayRef<RuntimeValue> args);
   bool evaluateOp(Operation &op, ArrayRef<RuntimeValue> operands,
                   SmallVectorImpl<RuntimeValue> &results);
@@ -555,12 +557,14 @@ bool Machine::Impl::checkFact(Operation *op, bool holds) {
 }
 
 /// Returns whether an operation propagates unspecified operands to its
-/// results instead of observing them or deciding its result without them.
+/// results instead of observing them or deciding its result without them. A
+/// structure built from an unspecified field keeps its other fields.
 static bool propagatesUnspecified(Operation &op) {
   return op.getNumResults() > 0 && isMemoryEffectFree(&op) &&
          !llvm::isa<arith::SelectOp, arith::AndIOp, arith::OrIOp,
                     ap::IntAssumeOp, ap::BitsAssumeWidthOp,
-                    ISA::ArrayAssumeLengthOp>(op);
+                    ISA::ArrayAssumeLengthOp, circt::hw::StructCreateOp,
+                    circt::hw::StructInjectOp>(op);
 }
 
 bool Machine::Impl::execute(Operation &op) {
@@ -931,6 +935,8 @@ bool Machine::Impl::execute(Operation &op) {
       })
       .Case([&](circt::hw::StructInjectOp o) {
         RuntimeValue value = get(o.getInput());
+        if (value.getKind() != RuntimeValue::Kind::Aggregate)
+          return setUnspecified(o, value.isPoison());
         value.getMutableElements()[o.getFieldIndex()] = get(o.getNewValue());
         return set(o, std::move(value));
       })
@@ -1311,7 +1317,8 @@ bool Machine::Impl::execute(Operation &op) {
 // Program
 //===----------------------------------------------------------------------===//
 
-bool Machine::Impl::initialize() {
+bool Machine::Impl::initialize(
+    llvm::function_ref<void(mlir::StringAttr, RuntimeValue &)> settle) {
   for (auto global : module.getOps<var::GlobalOp>()) {
     auto cell = std::make_shared<Cell>();
     cell->global = global.getSymNameAttr();
@@ -1320,9 +1327,17 @@ bool Machine::Impl::initialize() {
   for (auto global : module.getOps<var::GlobalOp>()) {
     stack.push_back(Frame{global, {}, {}, nullptr});
     enter(&global.getInitializer().front(), {});
-    if (!runFrames())
+    if (!runFrames()) {
+      printLocation(err, global.getLoc());
+      err << "note: in the initializer of @" << global.getSymName() << "\n";
       return false;
-    if (returned.empty() || returned.front().isUnspecified())
+    }
+    if (settle && !returned.empty())
+      settle(global.getSymNameAttr(), returned.front());
+    // A var global may start unspecified, as state that every run gives as
+    // an input.
+    if (returned.empty() || (returned.front().isUnspecified() &&
+                             global.getKind() != var::GlobalKind::var))
       return internalError(global.getLoc(), "unspecified initial value of @" +
                                                 global.getSymName());
     globals[global.getSymNameAttr()]->value = returned.front();
@@ -1331,8 +1346,11 @@ bool Machine::Impl::initialize() {
 }
 
 EvaluationResult Machine::Impl::run() {
+  // The main function of a Sail program takes the unit value, the empty
+  // structure.
   auto main = symbols.lookup<func::FuncOp>("main");
-  if (!main || main.isExternal() || main.getNumArguments() != 0) {
+  if (!main || main.isExternal() ||
+      (main.getNumArguments() != 0 && !takesUnit(main))) {
     dynamicError(module.getLoc(), "NEP", "no function main to run");
     return result;
   }
@@ -1342,9 +1360,16 @@ EvaluationResult Machine::Impl::run() {
     return result;
   stack.push_back(Frame{main, {}, {}, nullptr});
   active[main] = 1;
-  enter(&main.getBody().front(), {});
+  SmallVector<RuntimeValue> args;
+  if (main.getNumArguments() == 1)
+    args.push_back(RuntimeValue::aggregate({}));
+  enter(&main.getBody().front(), args);
   if (!runFrames())
     return result;
+  if (returned.size() == 1 &&
+      returned.front().getKind() == RuntimeValue::Kind::Aggregate &&
+      returned.front().getElements().empty())
+    return {Outcome::Exit, 0};
   if (returned.size() != 1 ||
       returned.front().getKind() != RuntimeValue::Kind::Int) {
     internalError(main.getLoc(), "main returned no integer");
@@ -1401,7 +1426,10 @@ void Machine::setCallHook(CallHook hook) { impl->hook = std::move(hook); }
 
 void Machine::stop() { impl->stopped = true; }
 
-bool Machine::initialize() { return impl->initialize(); }
+bool Machine::initialize(
+    llvm::function_ref<void(mlir::StringAttr, RuntimeValue &)> settle) {
+  return impl->initialize(settle);
+}
 
 Cell *Machine::getGlobal(StringAttr name) {
   auto it = impl->globals.find(name);

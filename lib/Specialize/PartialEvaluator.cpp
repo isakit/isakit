@@ -2217,6 +2217,23 @@ Value Specializer::argument(unsigned id, Location loc) {
     return info.argument;
   Type target;
   std::optional<Interval> range;
+  // A boolean or an enumeration input whose initial value is unspecified
+  // takes its type from the global, while a bitvector or an integer needs the
+  // width or range of an initial value.
+  if (info.initial.isUnspecified()) {
+    if (info.type.isInteger(1) || llvm::isa<ISA::EnumType>(info.type)) {
+      info.argument = addArgument(
+          info.type.isInteger(1) ? Type(builder.getI1Type()) : info.type,
+          "global:" + formatPath(module, {info.global, info.path, info.type}),
+          std::nullopt, loc);
+      return info.argument;
+    }
+    fail(loc, "the global " +
+                  formatPath(module, {info.global, info.path, info.type}) +
+                  " is an input with an unspecified initial value, which the "
+                  "configuration must pin");
+    return nullptr;
+  }
   switch (info.initial.getKind()) {
   case RuntimeValue::Kind::Bits:
     if (info.initial.getBits().getBitWidth() == 0)
@@ -2433,9 +2450,31 @@ std::optional<Interval> Specializer::rangeOf(const PValue &v) {
   return std::nullopt;
 }
 
+/// Returns the residual type that a type of the dynamic IR determines on its
+/// own, or null when it depends on the value.
+static Type fixedResidualType(Type type) {
+  if (type.isInteger(1) || llvm::isa<ISA::EnumType>(type))
+    return type;
+  auto structType = llvm::dyn_cast<hw::StructType>(type);
+  if (!structType)
+    return {};
+  SmallVector<hw::StructType::FieldInfo> fields;
+  for (auto field : structType.getElements()) {
+    Type t = fixedResidualType(field.type);
+    if (!t)
+      return {};
+    fields.push_back({field.name, t});
+  }
+  return hw::StructType::get(type.getContext(), fields);
+}
+
 Type Specializer::typeOf(const PValue &v, Type type) {
   switch (v.kind) {
   case PValue::Kind::Static:
+    // An unspecified value, such as the payload of an inactive constructor,
+    // has the residual type of its type when the type determines one.
+    if (v.value.isUnspecified() && type)
+      return fixedResidualType(type);
     switch (v.value.getKind()) {
     case RuntimeValue::Kind::Int:
       return builder.getIntegerType(widthOf(point(v.value.getInt())));
@@ -2461,6 +2500,12 @@ Type Specializer::typeOf(const PValue &v, Type type) {
     return v.dyn->residual.getType();
   case PValue::Kind::Unread: {
     const RuntimeValue &initial = inputs[v.input].initial;
+    // A boolean or an enumeration input whose initial value is unspecified
+    // has the type of the global, as its argument does.
+    if (initial.isUnspecified() &&
+        (inputs[v.input].type.isInteger(1) ||
+         llvm::isa<ISA::EnumType>(inputs[v.input].type)))
+      return inputs[v.input].type;
     if (initial.getKind() == RuntimeValue::Kind::Bits &&
         initial.getBits().getBitWidth())
       return builder.getIntegerType(initial.getBits().getBitWidth());
@@ -4317,7 +4362,8 @@ bool Specializer::specializeRoot(const Root &root) {
     return fail(module.getLoc(), "unknown root function " + root.function);
   Location loc = source.getLoc();
   unsigned expected = root.encoding.empty() ? 0 : 1;
-  if (source.getNumArguments() != expected)
+  bool unitArgument = root.encoding.empty() && takesUnit(source);
+  if (source.getNumArguments() != expected && !unitArgument)
     return fail(loc, "root " + root.name + " takes " +
                          Twine(source.getNumArguments()) +
                          " arguments, expected " + Twine(expected));
@@ -4444,6 +4490,8 @@ bool Specializer::specializeRoot(const Root &root) {
       }
       args.push_back(bitsValue(std::move(segments)));
     }
+    if (unitArgument)
+      args.push_back(PValue::of(RuntimeValue::aggregate({})));
     enter(p, &source.getBody().front(), args);
     runPath(std::move(p), nullptr, 1);
   }
@@ -4757,7 +4805,29 @@ bool Specializer::finalize(Location loc) {
 }
 
 OwningOpRef<ModuleOp> Specializer::run() {
-  if (!machine.initialize()) {
+  // The pinned state holds from the start, so that the initializers of other
+  // globals observe it.
+  SmallVector<std::tuple<StatePath, RuntimeValue, std::string>> early;
+  for (auto &[path, text] : config.pinned)
+    if (std::optional<StatePath> where = resolvePath(module, path))
+      if (std::optional<RuntimeValue> value = parseValue(text, where->type))
+        early.push_back({*where, *value, path});
+  std::string invalid;
+  auto settle = [&](StringAttr global, RuntimeValue &value) {
+    Type type = module.lookupSymbol<var::GlobalOp>(global).getType();
+    for (auto &[where, pin, path] : early)
+      if (where.global == global) {
+        if (!fitsLeaf(value, where.path, pin) && invalid.empty())
+          invalid = path;
+        value = withPinnedLeaf(value, type, where.path, pin);
+      }
+  };
+  bool initialized = machine.initialize(settle);
+  if (!invalid.empty()) {
+    err << "specialization error: invalid value for " << invalid << "\n";
+    return nullptr;
+  }
+  if (!initialized) {
     err << "specialization error: the global initializers failed\n";
     return nullptr;
   }

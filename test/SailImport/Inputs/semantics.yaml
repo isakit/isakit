@@ -1,0 +1,22 @@
+pinned:
+  config.arch.width: '16'
+  config.feature.other: 'true'
+  config.feature.tag: '00101010'
+impdef:
+  callback: '()'
+cuts:
+  - stop
+  - report
+functions:
+  - name: check
+    function: check
+  - name: stops
+    function: stops
+  - name: set_shape
+    function: set_shape
+  - name: raises
+    function: raises
+  - name: reports
+    function: reports
+  - name: copies
+    function: copies

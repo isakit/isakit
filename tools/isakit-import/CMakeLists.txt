@@ -11,6 +11,8 @@ target_link_libraries(isakit-import PRIVATE
   IsakitASL
   IsakitASLImport
   IsakitISA
+  IsakitSail
+  IsakitSailImport
   IsakitVar
   MLIRArithDialect
   MLIRControlFlowDialect

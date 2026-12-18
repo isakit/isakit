@@ -65,6 +65,22 @@ std::optional<StatePath> resolvePath(mlir::ModuleOp module,
 /// Formats a path as written in a configuration.
 std::string formatPath(mlir::ModuleOp module, const StatePath &path);
 
+/// Returns whether a root without an encoding takes the unit value of Sail,
+/// the empty structure, as its one argument.
+bool takesUnit(mlir::func::FuncOp root);
+
+/// Returns whether a pinned value fits the leaf at a path of an initial
+/// value: a bitvector must have the width of a bitvector leaf.
+bool fitsLeaf(const RuntimeValue &base, llvm::ArrayRef<unsigned> path,
+              const RuntimeValue &pin);
+
+/// Returns a value of a type with the leaf at a path replaced. A structure
+/// along the path that is not yet an aggregate becomes one whose other
+/// fields are unspecified.
+RuntimeValue withPinnedLeaf(const RuntimeValue &base, mlir::Type type,
+                            llvm::ArrayRef<unsigned> path,
+                            const RuntimeValue &leaf);
+
 } // namespace isakit::spec
 
 #endif // ISAKIT_LIB_SPECIALIZE_CONFIGURED_H

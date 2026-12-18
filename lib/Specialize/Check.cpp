@@ -74,11 +74,34 @@ static RuntimeValue toDynamic(const RuntimeValue &residual, Type type) {
   return RuntimeValue();
 }
 
-/// Returns whether a residual value stands for a value of the dynamic IR.
+/// Returns whether a residual value agrees with the value of the dynamic IR.
+/// An unspecified value on either side, at any depth, agrees with any value,
+/// as the payload of an inactive constructor of a union does.
 static bool matches(const RuntimeValue &residual, const RuntimeValue &dynamic,
                     Type type) {
-  if (residual.isUnspecified())
+  if (residual.isUnspecified() || dynamic.isUnspecified())
     return true;
+  bool aggregates =
+      residual.getKind() == RuntimeValue::Kind::Aggregate &&
+      dynamic.getKind() == RuntimeValue::Kind::Aggregate &&
+      residual.getElements().size() == dynamic.getElements().size();
+  if (auto array = llvm::dyn_cast<ISA::ArrayType>(type); array && aggregates)
+    return llvm::all_of(
+        llvm::zip(residual.getElements(), dynamic.getElements()),
+        [&](auto pair) {
+          return matches(std::get<0>(pair), std::get<1>(pair),
+                         array.getElementType());
+        });
+  if (auto structType = llvm::dyn_cast<hw::StructType>(type);
+      structType && aggregates &&
+      structType.getElements().size() == residual.getElements().size())
+    return llvm::all_of(llvm::zip(residual.getElements(), dynamic.getElements(),
+                                  structType.getElements()),
+                        [&](auto triple) {
+                          return matches(std::get<0>(triple),
+                                         std::get<1>(triple),
+                                         std::get<2>(triple).type);
+                        });
   return equal(toDynamic(residual, type), dynamic);
 }
 
@@ -473,6 +496,8 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   SmallVector<RuntimeValue> rootArgs;
   if (!root.encoding.empty())
     rootArgs.push_back(RuntimeValue::bits(instruction));
+  else if (takesUnit(source))
+    rootArgs.push_back(RuntimeValue::aggregate({}));
   CallResult expected = reference.call(source, rootArgs);
   std::string expectedOutcome;
   if (expected.outcome == Outcome::DynamicError)
@@ -549,7 +574,9 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   std::function<void(const RuntimeValue &, const RuntimeValue &, StatePath)>
       unchanged = [&](const RuntimeValue &now, const RuntimeValue &then,
                       StatePath where) {
-        if (equal(now, then))
+        // A leaf that becomes unspecified, such as the payload of a
+        // constructor that is no longer active, needs no output.
+        if (equal(now, then) || now.isUnspecified())
           return;
         for (const StatePath &output : outputs)
           if (output.global == where.global &&
@@ -585,7 +612,28 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
 }
 
 LogicalResult Checker::run(unsigned trials) {
-  if (!reference.initialize()) {
+  // The pinned state holds from the start, as in the partial evaluator.
+  SmallVector<std::pair<StatePath, RuntimeValue>> early;
+  for (auto &[path, text] : config.pinned)
+    if (std::optional<StatePath> where = resolvePath(dynamic, path))
+      if (std::optional<RuntimeValue> value = parseValue(text, where->type))
+        early.push_back({*where, *value});
+  std::string invalid;
+  auto settle = [&](StringAttr global, RuntimeValue &value) {
+    Type type = dynamic.lookupSymbol<var::GlobalOp>(global).getType();
+    for (auto &[where, pin] : early)
+      if (where.global == global) {
+        if (!fitsLeaf(value, where.path, pin) && invalid.empty())
+          invalid = formatPath(dynamic, where);
+        value = withPinnedLeaf(value, type, where.path, pin);
+      }
+  };
+  bool initialized = reference.initialize(settle);
+  if (!invalid.empty()) {
+    err << "check: invalid value for " << invalid << "\n";
+    return failure();
+  }
+  if (!initialized) {
     err << "check: the global initializers failed\n";
     return failure();
   }

@@ -49,6 +49,10 @@ std::optional<RuntimeValue> isakit::spec::parseValue(StringRef text, Type type,
   if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type))
     if (std::optional<unsigned> index = enumType.getLabelIndex(text))
       return RuntimeValue::label(*index);
+  // The empty structure is the unit value of Sail.
+  if (auto structType = llvm::dyn_cast<circt::hw::StructType>(type))
+    if (structType.getElements().empty() && text == "()")
+      return RuntimeValue::aggregate({});
   return std::nullopt;
 }
 
@@ -147,6 +151,57 @@ std::optional<StatePath> isakit::spec::resolvePath(ModuleOp module,
     }
   }
   return result;
+}
+
+bool isakit::spec::takesUnit(func::FuncOp root) {
+  if (root.getNumArguments() != 1)
+    return false;
+  auto unit =
+      llvm::dyn_cast<circt::hw::StructType>(root.getArgumentTypes().front());
+  return unit && unit.getElements().empty();
+}
+
+bool isakit::spec::fitsLeaf(const RuntimeValue &base, ArrayRef<unsigned> path,
+                            const RuntimeValue &pin) {
+  RuntimeValue leaf = base;
+  for (unsigned index : path) {
+    if (leaf.getKind() != RuntimeValue::Kind::Aggregate ||
+        index >= leaf.getElements().size())
+      return true;
+    leaf = leaf.getElements()[index];
+  }
+  return leaf.getKind() != RuntimeValue::Kind::Bits ||
+         pin.getKind() != RuntimeValue::Kind::Bits ||
+         leaf.getBits().getBitWidth() == pin.getBits().getBitWidth();
+}
+
+RuntimeValue isakit::spec::withPinnedLeaf(const RuntimeValue &base, Type type,
+                                          ArrayRef<unsigned> path,
+                                          const RuntimeValue &leaf) {
+  if (path.empty())
+    return leaf;
+  RuntimeValue copy = base;
+  Type element;
+  if (auto structType = llvm::dyn_cast<circt::hw::StructType>(type)) {
+    if (path.front() >= structType.getElements().size())
+      return base;
+    element = structType.getElements()[path.front()].type;
+    if (copy.getKind() != RuntimeValue::Kind::Aggregate)
+      copy = RuntimeValue::aggregate(
+          Elements(structType.getElements().size(), RuntimeValue()));
+  } else if (auto array = llvm::dyn_cast<ISA::ArrayType>(type)) {
+    element = array.getElementType();
+    if (copy.getKind() != RuntimeValue::Kind::Aggregate)
+      return base;
+  } else {
+    return base;
+  }
+  Elements &elements = copy.getMutableElements();
+  if (path.front() >= elements.size())
+    return base;
+  elements[path.front()] =
+      withPinnedLeaf(elements[path.front()], element, path.drop_front(), leaf);
+  return copy;
 }
 
 std::string isakit::spec::formatPath(ModuleOp module, const StatePath &path) {
