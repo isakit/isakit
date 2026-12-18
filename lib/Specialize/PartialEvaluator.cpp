@@ -4795,23 +4795,5 @@ OwningOpRef<ModuleOp> isakit::spec::specialize(ModuleOp module,
     err << "specialization error: the static IR does not verify\n";
     return nullptr;
   }
-  // A root whose outcomes do not include Retired ends with an exception, a
-  // cut that does not return, or a failed check on every input. An
-  // instruction that always traps is one, and so is one whose decode checks
-  // a feature that the configuration does not implement.
-  for (auto func : result->getOps<func::FuncOp>())
-    for (auto [i, type] : llvm::enumerate(func.getResultTypes())) {
-      auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
-      auto outcome = llvm::dyn_cast<ISA::EnumType>(type);
-      if (!output || output.getValue() != "outcome" || !outcome)
-        continue;
-      SmallVector<StringRef> labels;
-      for (Attribute label : outcome.getLabels())
-        labels.push_back(llvm::cast<StringAttr>(label).getValue());
-      if (!llvm::is_contained(labels, "Retired"))
-        err << "specialization warning: the root " << func.getSymName()
-            << " never retires, its outcomes are " << llvm::join(labels, ", ")
-            << "\n";
-    }
   return result;
 }
