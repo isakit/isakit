@@ -1,0 +1,4 @@
+roots:
+  - name: ADD_32
+    function: instr_add
+  - encoding: '0x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'

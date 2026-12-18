@@ -1,0 +1,32 @@
+{
+ "format": 1,
+ "isa": "Basic",
+ "release": null,
+ "root": {
+  "name": "root",
+  "condition": {
+   "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exclude": []
+  },
+  "children": [
+   {
+    "iclass": "add",
+    "condition": {
+     "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    },
+    "encodings": [
+     {
+      "name": "ADD",
+      "function": "instr_add",
+      "condition": {
+       "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "exclude": []
+      },
+      "class": 1
+     }
+    ]
+   }
+  ]
+ }
+}

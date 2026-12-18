@@ -34,18 +34,28 @@ bool isakit::model::takesInstruction(func::FuncOp func) {
   return false;
 }
 
+/// Returns the mask and the value of the fixed bits of a pattern.
+static std::pair<APInt, APInt> patternBits(StringRef pattern) {
+  APInt mask(32, 0), value(32, 0);
+  for (unsigned bit = 0; bit < 32; ++bit) {
+    char c = pattern[31 - bit];
+    if (c != 'x')
+      mask.setBit(bit);
+    if (c == '1')
+      value.setBit(bit);
+  }
+  return {mask, value};
+}
+
 std::optional<Encoding> isakit::model::encodingOf(func::FuncOp func) {
   auto pattern = func->getAttrOfType<StringAttr>("isa.encoding");
   if (!pattern)
     return std::nullopt;
-  Encoding encoding{APInt(32, 0), APInt(32, 0)};
-  for (unsigned bit = 0; bit < 32; ++bit) {
-    char c = pattern.getValue()[31 - bit];
-    if (c != 'x')
-      encoding.mask.setBit(bit);
-    if (c == '1')
-      encoding.value.setBit(bit);
-  }
+  auto [mask, value] = patternBits(pattern.getValue());
+  Encoding encoding{mask, value, {}};
+  if (auto exclude = func->getAttrOfType<ArrayAttr>("isa.exclude"))
+    for (Attribute e : exclude)
+      encoding.exclude.push_back(patternBits(cast<StringAttr>(e).getValue()));
   return encoding;
 }
 

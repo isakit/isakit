@@ -142,8 +142,8 @@ llvm::Error Reader::readRoot(yaml::Node *node, Config &config) {
       return error(entry.getKey(), "unknown key " + *key + " in a root");
     }
   }
-  if (root.function.empty())
-    return error(node, "a root needs a function");
+  if (root.function.empty() && root.encoding.empty())
+    return error(node, "a root needs a function or an encoding");
   if (root.name.empty())
     root.name = root.function;
   for (auto [high, low] : root.splits) {
@@ -175,6 +175,17 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
     } else if (*key == "pinned") {
       if (llvm::Error e = readPairs(value, config.pinned))
         return e;
+    } else if (*key == "classes" || *key == "exclude") {
+      auto *list = llvm::dyn_cast_or_null<yaml::SequenceNode>(value);
+      if (!list)
+        return error(value, "expected a list for " + *key);
+      for (yaml::Node &item : *list) {
+        llvm::Expected<std::string> name = scalar(&item);
+        if (!name)
+          return name.takeError();
+        (*key == "classes" ? config.classes : config.excludedEncodings)
+            .push_back(*name);
+      }
     } else if (*key == "cuts" || *key == "roots") {
       auto *list = llvm::dyn_cast_or_null<yaml::SequenceNode>(value);
       if (!list)

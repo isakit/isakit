@@ -1,0 +1,142 @@
+{
+ "format": 1,
+ "isa": "Basic",
+ "release": null,
+ "root": {
+  "name": "root",
+  "condition": {
+   "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exclude": []
+  },
+  "children": [
+   {
+    "name": "dp",
+    "condition": {
+     "pattern": "xx01xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    },
+    "children": [
+     {
+      "iclass": "add",
+      "condition": {
+       "pattern": "xx01xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "ADD_32",
+        "function": "instr_add",
+        "condition": {
+         "pattern": "0x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "exclude": []
+        },
+        "class": "general"
+       },
+       {
+        "name": "ADD_64",
+        "function": "instr_add",
+        "condition": {
+         "pattern": "1x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "exclude": []
+        },
+        "class": "general",
+        "features": "FEAT_WIDE"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "misc",
+    "condition": {
+     "pattern": "001xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    },
+    "children": [
+     {
+      "iclass": "mode",
+      "condition": {
+       "pattern": "0010xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "SET_MODE",
+        "function": "instr_set_mode",
+        "condition": {
+         "pattern": "0010xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "exclude": []
+        },
+        "class": "system"
+       }
+      ]
+     },
+     {
+      "iclass": "mem",
+      "condition": {
+       "pattern": "0011xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "exclude": []
+      },
+      "encodings": [
+       {
+        "name": "LOAD",
+        "function": "instr_load",
+        "condition": {
+         "pattern": "0011xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "exclude": [
+          "0011xxxxxxxxxxxxxxxxxxxxxxx11111",
+          "0011xxxxxxxxxxxxxxxxxxxxxxx11110"
+         ]
+        },
+        "class": "general"
+       },
+       {
+        "name": "UNALLOCATED_1_mem",
+        "unallocated": true,
+        "condition": {
+         "pattern": "0011xxxxxxxxxxxxxxxxxxxxxxx1111x",
+         "exclude": []
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "iclass": "alt",
+    "condition": {
+     "pattern": "111xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    },
+    "encodings": [
+     {
+      "name": "MODE",
+      "function": "instr_set_mode",
+      "condition": {
+       "pattern": "1110xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "exclude": []
+      },
+      "class": "system"
+     },
+     {
+      "name": "MODE",
+      "function": "instr_set_mode",
+      "condition": {
+       "pattern": "1111xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "exclude": []
+      },
+      "class": "system"
+     }
+    ]
+   },
+   {
+    "iclass": "UNALLOCATED_1",
+    "unallocated": true,
+    "condition": {
+     "pattern": "xx00xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "exclude": []
+    }
+   }
+  ]
+ }
+}

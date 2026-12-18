@@ -1,0 +1,12 @@
+features:
+  FEAT_WIDE: true
+pinned:
+  Mode.EL: '00'
+cuts:
+  - Read
+roots:
+  - encoding: 'x x 01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+  - encoding: '0011 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+  - encoding: '0010 0000 0000 0000 0000 0000 0000 00xx'
+    name: set_mode
+  - encoding: '111x xxxx xxxx xxxx xxxx xxxx xxxx xxxx'

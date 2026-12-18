@@ -1,0 +1,39 @@
+; The driver finds the encoding tree next to the specification, takes another
+; with --encodings, and passes it on in the commands of -###.
+;
+; RUN: rm -rf %t && mkdir -p %t && cd %t
+; RUN: %aslref --no-exec --serialize-bin spec.msgpack %S/../Specialize/spec-basic.asl
+; RUN: isakit-import spec.msgpack -o spec.mlir
+; RUN: isakit-spec spec.mlir --config %S/../Specialize/Inputs/encodings/enc.yaml \
+; RUN:   --encodings %S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   -o expected.mlir
+;
+; RUN: not isakit --spec=spec.msgpack \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o enc.mlir 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=MISSING
+; RUN: not isakit --spec=spec.msgpack \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml \
+; RUN:   --encodings=none.json -o enc.mlir 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=GIVEN-MISSING
+; RUN: isakit --spec=spec.msgpack \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml \
+; RUN:   --encodings=%S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   -o given.mlir
+; RUN: diff expected.mlir given.mlir
+; RUN: cp %S/../Specialize/Inputs/encodings/basic-encodings.json \
+; RUN:   spec-encodings.json
+; RUN: isakit --spec=spec.msgpack \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o found.mlir
+; RUN: diff expected.mlir found.mlir
+;
+; RUN: isakit --spec=spec.msgpack \
+; RUN:   --config=%S/../Specialize/Inputs/encodings/enc.yaml -o repro.mlir -### \
+; RUN:   > repro.sh
+; RUN: FileCheck %s < repro.sh
+; RUN: sh repro.sh
+; RUN: diff expected.mlir repro.mlir
+; REQUIRES: aslref
+
+; MISSING: error: the configuration needs an encoding tree, and spec-encodings.json does not exist, pass one with --encodings
+; GIVEN-MISSING: error: the encoding tree none.json does not exist
+; CHECK: isakit-spec repro.dynamic.mlir --config {{.*}}enc.yaml --encodings spec-encodings.json -o repro.mlir

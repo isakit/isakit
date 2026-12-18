@@ -17,6 +17,7 @@
 #include "isakit/Model/Model.h"
 #include "isakit/SMT/Emitter.h"
 #include "isakit/Specialize/Config.h"
+#include "isakit/Specialize/Encodings.h"
 #include "isakit/Specialize/Evaluator.h"
 #include "isakit/Specialize/PartialEvaluator.h"
 #include "isakit/Support/Version.h"
@@ -89,6 +90,13 @@ static cl::opt<unsigned>
               cl::desc("Append this many checks against the static IR to the "
                        "Lean model"),
               cl::init(0), cl::cat(category));
+
+static cl::opt<std::string> encodingsFilename(
+    "encodings",
+    cl::desc("Encoding tree for the roots of the configuration without a "
+             "function, by default the file of the specification with "
+             "-encodings.json in place of its extension"),
+    cl::value_desc("filename"), cl::cat(category));
 
 static cl::opt<std::string>
     smtRoot("root",
@@ -251,8 +259,19 @@ static void printShellArg(StringRef arg) {
   outs() << "'";
 }
 
+/// Returns the encoding tree of the specification, from --encodings or next
+/// to the specification.
+static std::string encodingsPath() {
+  if (!encodingsFilename.empty())
+    return encodingsFilename;
+  SmallString<256> path(specFilename);
+  sys::path::replace_extension(path, "");
+  path += "-encodings.json";
+  return std::string(path);
+}
+
 /// Prints the developer tool commands that reproduce the run.
-static void printToolCommands(StringRef binDir, EmitKind kind) {
+static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
   auto print = [&](StringRef tool, ArrayRef<std::string> args) {
     SmallString<256> path(binDir);
     sys::path::append(path, tool);
@@ -283,6 +302,8 @@ static void printToolCommands(StringRef binDir, EmitKind kind) {
     bool direct = kind == EmitKind::MLIR && !isBytecodeFile(outputFilename);
     staticIR = direct ? std::string(outputFilename) : tempPath(".static.mlir");
     std::vector<std::string> args = {dynamicIR, "--config", configFilename};
+    if (needsTree)
+      args.insert(args.end(), {"--encodings", encodingsPath()});
     if (noSimplify)
       args.push_back("--no-simplify");
     if (check)
@@ -523,16 +544,6 @@ int main(int argc, char **argv) {
   if (saveTemps.getNumOccurrences() && saveTemps.empty())
     saveTemps = ".";
 
-  if (printCommands) {
-    printToolCommands(sys::path::parent_path(executable), *kind);
-    return 0;
-  }
-
-  if (verbose) {
-    isakit::printVersion(errs());
-    errs() << "resource dir: " << resourceDir << "\n";
-  }
-
   std::optional<isakit::spec::Config> config;
   if (!configFilename.empty()) {
     Expected<isakit::spec::Config> read =
@@ -540,6 +551,28 @@ int main(int argc, char **argv) {
     if (!read)
       return error(toString(read.takeError()));
     config = std::move(*read);
+  }
+  bool needsTree = config && isakit::spec::needsEncodings(*config);
+
+  if (printCommands) {
+    printToolCommands(sys::path::parent_path(executable), *kind, needsTree);
+    return 0;
+  }
+
+  if (needsTree) {
+    std::string path = encodingsPath();
+    if (!sys::fs::exists(path))
+      return error(encodingsFilename.empty()
+                       ? "the configuration needs an encoding tree, and " +
+                             path + " does not exist, pass one with --encodings"
+                       : "the encoding tree " + path + " does not exist");
+    if (Error e = isakit::spec::expandRoots(*config, path))
+      return error(toString(std::move(e)));
+  }
+
+  if (verbose) {
+    isakit::printVersion(errs());
+    errs() << "resource dir: " << resourceDir << "\n";
   }
 
   if (!saveTemps.empty())

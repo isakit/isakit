@@ -14,10 +14,11 @@
 // RUN:   | FileCheck %s --check-prefix=ONCE --match-full-lines
 // RUN: isakit-smt %s --root paths | FileCheck %s --check-prefix=PATHS
 // RUN: isakit-smt %s --root switch | FileCheck %s --check-prefix=SWITCH
+// RUN: isakit-smt %s --root excluded | FileCheck %s --check-prefix=EXCLUDED
 // RUN: not isakit-smt %s 2>&1 | FileCheck %s --check-prefix=ROOTS
 // RUN: not isakit-smt %s --root none 2>&1 | FileCheck %s --check-prefix=NONE
 
-// ROOTS: smt error: the module has 7 roots, and --root selects one
+// ROOTS: smt error: the module has 8 roots, and --root selects one
 // NONE: smt error: the module has no root none
 
 !O = !isa.enum<"Outcome", ["Retired"]>
@@ -432,4 +433,16 @@ func.func @switch(%a: i4 {isa.input = "encoding[3:0]"},
   isa.cut @Other(%q) : (i8) -> ()
   %o = isa.enum.constant "Cut_Other" : !OS
   return %o, %q, %ma, %zero : !OS, i8, !Sel, i8
+}
+
+// A root with exclusions assumes that the instruction matches none of them.
+// EXCLUDED: (declare-const enc0 (_ BitVec 32))
+// EXCLUDED: (assert (= (bvand enc0 #xfffffff0) #xd0000000))
+// EXCLUDED-NEXT: (assert (not (= (bvand enc0 #xffffffff) #xd000000f)))
+func.func @excluded(%a: i4 {isa.input = "encoding[3:0]"})
+    -> (!O {isa.output = "outcome"})
+    attributes {isa.encoding = "1101000000000000000000000000xxxx",
+                isa.exclude = ["11010000000000000000000000001111"]} {
+  %r = isa.enum.constant "Retired" : !O
+  return %r : !O
 }

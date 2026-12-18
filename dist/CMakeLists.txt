@@ -6,6 +6,8 @@ set(ISAKIT_ARM_RELEASE "2026-06" CACHE STRING
     "Release of the Arm specification in the resource directory")
 set(ISAKIT_ARM_AST "" CACHE FILEPATH
     "Serialized AST of the Arm specification to install instead of running aslref")
+set(ISAKIT_ARM_ENCODINGS "" CACHE FILEPATH
+    "Encoding tree of the Arm specification to install instead of extracting it")
 set(ISAKIT_HERDTOOLS7_DIR "${ISAKIT_SOURCE_DIR}/external/herdtools7" CACHE PATH
     "herdtools7 checkout with aslref and the extracted Arm specification")
 
@@ -69,6 +71,28 @@ elseif(EXISTS ${aslref} AND EXISTS ${arm_asl}/all_instructions.asl)
 else()
   message(STATUS "The Arm specification is not in the resource directory: "
                  "set ISAKIT_ARM_AST or run setup.sh")
+endif()
+
+set(arm_tree spec/arm-${ISAKIT_ARM_RELEASE}-encodings.json)
+set(arm_xml ${arm_asl}/ISA_A64_xml_A_profile-${ISAKIT_ARM_RELEASE})
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(ISAKIT_ARM_ENCODINGS)
+  isakit_copy_resource(${ISAKIT_ARM_ENCODINGS} ${arm_tree})
+elseif(Python3_FOUND AND EXISTS ${arm_xml}/encodingindex.xml AND
+       EXISTS ${arm_asl}/all_instructions.asl)
+  file(GLOB arm_xml_files CONFIGURE_DEPENDS ${arm_xml}/*.xml)
+  add_custom_command(OUTPUT ${ISAKIT_RESOURCE_DIR}/${arm_tree}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${ISAKIT_RESOURCE_DIR}/spec
+    COMMAND ${Python3_EXECUTABLE} -I ${ISAKIT_SOURCE_DIR}/spec/arm/encodings.py
+            ${arm_xml} ${ISAKIT_RESOURCE_DIR}/${arm_tree}
+            --asl ${arm_asl}/all_instructions.asl
+    DEPENDS ${ISAKIT_SOURCE_DIR}/spec/arm/encodings.py ${arm_xml_files}
+            ${arm_asl}/all_instructions.asl
+    COMMENT "Extracting the encoding tree of the Arm specification")
+  isakit_add_resource(${arm_tree})
+else()
+  message(STATUS "The Arm encoding tree is not in the resource directory: "
+                 "set ISAKIT_ARM_ENCODINGS or run setup.sh")
 endif()
 
 add_custom_target(isakit-resources ALL DEPENDS ${resources})

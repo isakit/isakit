@@ -2,6 +2,7 @@ add_llvm_library(IsakitSpecialize
   Check.cpp
   Config.cpp
   Configured.cpp
+  Encodings.cpp
   Evaluator.cpp
   PartialEvaluator.cpp
   Reals.cpp

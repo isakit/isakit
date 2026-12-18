@@ -1,0 +1,6 @@
+classes: [system]
+exclude: [MODE]
+pinned:
+  Mode.EL: '00'
+roots:
+  - encoding: 'xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx'

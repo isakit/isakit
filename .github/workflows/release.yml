@@ -47,7 +47,9 @@ jobs:
       - name: Build the release
         run: |
           WORK_DIR="$PWD/build/release" TOOLCHAIN_DIR="$PWD/toolchain" \
-            ISAKIT_ARM_AST="$PWD/arm.msgpack" dist/release.sh isakit package
+            ISAKIT_ARM_AST="$PWD/arm.msgpack" \
+            ISAKIT_ARM_ENCODINGS="$PWD/arm-encodings.json" \
+            dist/release.sh isakit package
 
       - name: Install Lean
         run: |

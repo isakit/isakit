@@ -1,0 +1,4 @@
+roots:
+  - encoding: '0x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+  - encoding: '1x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+    name: ADD_32

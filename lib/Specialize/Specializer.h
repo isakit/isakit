@@ -488,6 +488,9 @@ private:
   std::vector<Exit> exits;
   /// The encoding pattern of the root, with x for free bits.
   std::string encoding;
+  /// The patterns, with x for free bits, that the instruction of the root
+  /// does not match.
+  SmallVector<StringRef> exclude;
   /// Whether the residual code holds a value of a fixed choice.
   bool fixedUsed = false;
   /// The slices of function arguments, created once at the start of the

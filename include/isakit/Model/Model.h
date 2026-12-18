@@ -40,17 +40,24 @@ unsigned indexWidth(uint64_t length);
 /// an encoding or reads bits of one.
 bool takesInstruction(mlir::func::FuncOp func);
 
-/// The fixed bits of the encoding of a root.
+/// The fixed bits of the encoding of a root, and those of the patterns of
+/// its isa.exclude, which its instructions do not match.
 struct Encoding {
   llvm::APInt mask;
   llvm::APInt value;
+  llvm::SmallVector<std::pair<llvm::APInt, llvm::APInt>> exclude;
 
   bool matches(const llvm::APInt &instruction) const {
-    return (instruction & mask) == value;
+    if ((instruction & mask) != value)
+      return false;
+    return llvm::none_of(exclude, [&](const auto &e) {
+      return (instruction & e.first) == e.second;
+    });
   }
 };
 
-/// Returns the fixed bits of the isa.encoding of a root, if it has one.
+/// Returns the fixed bits of the isa.encoding and isa.exclude of a root, if
+/// it has an encoding.
 std::optional<Encoding> encodingOf(mlir::func::FuncOp func);
 
 /// Returns the name of a cut from its callee, the setter flag, and its static

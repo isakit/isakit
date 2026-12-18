@@ -11,6 +11,7 @@
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Specialize/Config.h"
+#include "isakit/Specialize/Encodings.h"
 #include "isakit/Specialize/PartialEvaluator.h"
 
 #include "circt/Dialect/Comb/CombDialect.h"
@@ -37,6 +38,12 @@ static cl::opt<std::string> configFilename("config", cl::Required,
                                            cl::desc("Configuration file"),
                                            cl::value_desc("filename"));
 
+static cl::opt<std::string> encodingsFilename(
+    "encodings",
+    cl::desc("Encoding tree for the roots of the configuration without a "
+             "function"),
+    cl::value_desc("filename"), cl::init(""));
+
 static cl::opt<std::string> outputFilename("o", cl::desc("Output filename"),
                                            cl::value_desc("filename"),
                                            cl::init("-"));
@@ -62,6 +69,10 @@ int main(int argc, char **argv) {
   if (!config) {
     WithColor::error(errs(), "isakit-spec")
         << toString(config.takeError()) << "\n";
+    return 1;
+  }
+  if (Error e = isakit::spec::expandRoots(*config, encodingsFilename)) {
+    WithColor::error(errs(), "isakit-spec") << toString(std::move(e)) << "\n";
     return 1;
   }
 

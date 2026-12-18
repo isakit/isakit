@@ -1191,8 +1191,11 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
     if (!encoding)
       continue;
     os << "  if instr &&& " << literal(encoding->mask)
-       << " == " << literal(encoding->value) << " then " << rootName(func)
-       << " s e instr else\n";
+       << " == " << literal(encoding->value);
+    for (auto &[mask, value] : encoding->exclude)
+      os << " && !(instr &&& " << literal(mask) << " == " << literal(value)
+         << ")";
+    os << " then " << rootName(func) << " s e instr else\n";
   }
   os << "  { outcome := .Undecoded, state := s, env := e }\n\n";
 }

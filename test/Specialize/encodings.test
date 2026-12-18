@@ -1,0 +1,116 @@
+; Roots without a function expand to the encodings of an encoding tree that
+; their patterns select, and specialize like roots by function.
+; REQUIRES: aslref
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %aslref --no-exec --serialize-bin %t/basic.msgpack %S/spec-basic.asl
+; RUN: isakit-import %t/basic.msgpack -o %t/basic.mlir
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json --check 100 | \
+; RUN:   FileCheck %s
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/select.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json | FileCheck %s \
+; RUN:   --check-prefix=SELECT
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/wide.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json | FileCheck %s \
+; RUN:   --check-prefix=WIDE
+;
+; An expanded root is the root by function with the same name, pattern,
+; and the runs of free bits of its splits, lowest first.
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/add32.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json -o %t/add32.mlir
+; RUN: isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/add32-function.yaml -o %t/function.mlir
+; RUN: diff %t/add32.mlir %t/function.mlir
+; RUN: isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/split-encoding.yaml --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json -o %t/split.mlir
+; RUN: isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/split-function.yaml -o %t/split-function.mlir
+; RUN: diff %t/split.mlir %t/split-function.mlir
+; RUN: isakit-spec %t/basic.mlir \
+; RUN:   --config %S/Inputs/encodings/split-middle-encoding.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json -o %t/middle.mlir
+; RUN: isakit-spec %t/basic.mlir \
+; RUN:   --config %S/Inputs/encodings/split-middle-function.yaml \
+; RUN:   -o %t/middle-function.mlir
+; RUN: diff %t/middle.mlir %t/middle-function.mlir
+; RUN: isakit-spec %t/basic.mlir --config %S/Inputs/encodings/disjoint.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json \
+; RUN:   | FileCheck %s --check-prefix=DISJOINT
+;
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/named.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
+; RUN:   %s --check-prefix=NAMED
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/twice.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
+; RUN:   %s --check-prefix=TWICE
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/collide.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
+; RUN:   %s --check-prefix=COLLIDE
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/covered.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck \
+; RUN:   %s --check-prefix=COVERED
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/unknown-class.yaml --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=CLASS
+; RUN: not isakit-spec %t/basic.mlir --config \
+; RUN:   %S/Inputs/encodings/unknown-name.yaml --encodings \
+; RUN:   %S/Inputs/encodings/basic-encodings.json 2>&1 | FileCheck %s \
+; RUN:   --check-prefix=NAME
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=NO-TREE
+; RUN: not isakit-spec %t/basic.mlir \
+; RUN:   --config %S/Inputs/encodings/function-classes.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=NO-TREE
+; RUN: not isakit-spec %t/basic.mlir \
+; RUN:   --config %S/Inputs/encodings/function-collide.yaml \
+; RUN:   --encodings %S/Inputs/encodings/basic-encodings.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=COLLIDE
+; RUN: not isakit-spec %t/basic.mlir \
+; RUN:   --config %S/Inputs/encodings/empty-root.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=EMPTY
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
+; RUN:   --encodings %S/Inputs/encodings/bad-format.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=FORMAT
+; RUN: not isakit-spec %t/basic.mlir --config %S/Inputs/encodings/enc.yaml \
+; RUN:   --encodings %S/Inputs/encodings/bad-class.json 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=BAD-CLASS
+
+; A pattern selects every encoding it intersects, and the condition of an
+; encoding keeps its exclusions.
+; CHECK-LABEL: func.func @ADD_32(
+; CHECK-SAME: attributes {isa.encoding = "0x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+; CHECK-LABEL: func.func @ADD_64(
+; CHECK-SAME: attributes {isa.encoding = "1x01xxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+; CHECK-LABEL: func.func @LOAD(
+; CHECK-SAME: attributes {isa.encoding = "0011xxxxxxxxxxxxxxxxxxxxxxxxxxxx", isa.exclude = ["0011xxxxxxxxxxxxxxxxxxxxxxx11111", "0011xxxxxxxxxxxxxxxxxxxxxxx11110"]}
+; CHECK-LABEL: func.func @set_mode(
+; CHECK-SAME: attributes {isa.encoding = "001000000000000000000000000000xx"}
+; CHECK-LABEL: func.func @MODE_0(
+; CHECK-SAME: attributes {isa.encoding = "1110xxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+; CHECK-LABEL: func.func @MODE_1(
+; CHECK-SAME: attributes {isa.encoding = "1111xxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+
+; SELECT-NOT: func.func @ADD
+; SELECT-NOT: func.func @MODE
+; SELECT: func.func @SET_MODE(
+; SELECT-NOT: func.func @MODE
+
+; The features of an encoding do not select it, since its decode checks them.
+; WIDE: func.func @ADD_64(
+
+; NAMED: error: the root add selects 2 encodings, and a name needs one
+; Two roots may select disjoint parts of one encoding under two names.
+; DISJOINT: func.func @add_low(
+; DISJOINT: func.func @add_high(
+
+; TWICE: error: two roots select overlapping parts of the encoding ADD_32
+; COLLIDE: error: two roots are named ADD_32
+; COVERED: error: the root 0011xxxxxxxxxxxxxxxxxxxxxxx1111x selects no encoding of the tree
+; CLASS: error: the tree has no class sme
+; NAME: error: the tree has no allocated encoding NOPE
+; NO-TREE: error: the configuration needs an encoding tree, given with --encodings
+; EMPTY: error: {{.*}}a root needs a function or an encoding
+; FORMAT: error: {{.*}}bad-format.json: not an encoding tree of format 1
+; BAD-CLASS: error: {{.*}}bad-class.json: the class of an encoding is a string

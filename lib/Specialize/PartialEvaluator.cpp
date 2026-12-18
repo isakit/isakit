@@ -4287,6 +4287,7 @@ bool Specializer::specializeRoot(const Root &root) {
   conditions.clear();
   splitting.clear();
   encoding = root.encoding;
+  exclude.assign(root.exclude.begin(), root.exclude.end());
   fixedUsed = false;
   OpBuilder b = OpBuilder::atBlockEnd(residual.getBody());
   function = func::FuncOp::create(b, loc, root.name, b.getFunctionType({}, {}));
@@ -4703,6 +4704,8 @@ bool Specializer::finalize(Location loc) {
       function.setResultAttr(i, "isa.length", builder.getI64IntegerAttr(*n));
   if (!encoding.empty())
     function->setAttr("isa.encoding", builder.getStringAttr(encoding));
+  if (!exclude.empty())
+    function->setAttr("isa.exclude", builder.getStrArrayAttr(exclude));
   if (fixedUsed)
     function->setAttr("isa.fixed", builder.getUnitAttr());
   return true;

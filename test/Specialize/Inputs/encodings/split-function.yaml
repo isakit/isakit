@@ -1,0 +1,9 @@
+roots:
+  - name: ADD_32
+    function: instr_add
+    encoding: '0x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+    splits: ['30']
+  - name: ADD_64
+    function: instr_add
+    encoding: '1x01 xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+    splits: ['30']

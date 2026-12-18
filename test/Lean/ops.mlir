@@ -341,9 +341,19 @@ func.func @fixedchoice() -> (!O {isa.output = "outcome"},
   return %r, %c0 : !O, i8
 }
 
+// A root with exclusions decodes only the words its condition admits.
+func.func @excluded(%a: i4 {isa.input = "encoding[3:0]"})
+    -> (!O {isa.output = "outcome"}, i4 {isa.output = "global:Ex"})
+    attributes {isa.encoding = "1101000000000000000000000000xxxx",
+                isa.exclude = ["11010000000000000000000000001111"]} {
+  %r = isa.enum.constant "Retired" : !O
+  return %r, %a : !O, i4
+}
+
 // CHECK-LABEL: def step
 // CHECK: if instr &&& 0xFFFE0000#32 == 0x60000000#32 then Ops.bits s e instr else
 // CHECK: then Ops.e s e instr else
+// CHECK: if instr &&& 0xFFFFFFF0#32 == 0xD0000000#32 && !(instr &&& 0xFFFFFFFF#32 == 0xD000000F#32) then Ops.excluded s e instr else
 // CHECK-NOT: plain
 // CHECK: { outcome := .Undecoded, state := s, env := e }
 // CHECK: #guard

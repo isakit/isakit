@@ -25,6 +25,9 @@ struct Root {
   /// The encoding pattern, most significant bit first, with spaces removed.
   /// Empty when the root takes no instruction.
   std::string encoding;
+  /// The patterns the instruction does not match, from the condition of an
+  /// encoding of an encoding tree.
+  std::vector<std::string> exclude;
   /// The bit ranges of the encoding to split on, as pairs of the high and the
   /// low bit.
   std::vector<std::pair<unsigned, unsigned>> splits;
@@ -41,6 +44,11 @@ struct Config {
   std::vector<std::pair<std::string, std::string>> pinned;
   std::vector<std::string> cuts;
   std::vector<Root> roots;
+  /// The instruction classes of the encodings a root without a function
+  /// selects from an encoding tree, or every class when empty.
+  std::vector<std::string> classes;
+  /// The names of encodings that roots without a function do not select.
+  std::vector<std::string> excludedEncodings;
 };
 
 llvm::Expected<Config> readConfig(llvm::StringRef path);

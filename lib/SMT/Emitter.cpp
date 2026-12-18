@@ -345,11 +345,16 @@ LogicalResult Emitter::run(llvm::raw_ostream &os) {
   Value instruction;
   if (takesInstruction(root)) {
     instruction = declare(b.getIntegerType(32), "enc0").front();
-    if (std::optional<Encoding> encoding = encodingOf(root))
-      assumptions.push_back(smt::EqOp::create(
-          b, loc,
-          smt::BVAndOp::create(b, loc, instruction, constant(encoding->mask)),
-          constant(encoding->value)));
+    if (std::optional<Encoding> encoding = encodingOf(root)) {
+      auto fixed = [&](const APInt &mask, const APInt &value) -> Value {
+        return smt::EqOp::create(
+            b, loc, smt::BVAndOp::create(b, loc, instruction, constant(mask)),
+            constant(value));
+      };
+      assumptions.push_back(fixed(encoding->mask, encoding->value));
+      for (auto &[mask, value] : encoding->exclude)
+        assumptions.push_back(smt::NotOp::create(b, loc, fixed(mask, value)));
+    }
   }
   Value envBefore, envAfter;
   if (hasCuts)

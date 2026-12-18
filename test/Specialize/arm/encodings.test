@@ -1,0 +1,36 @@
+; The encoding tree of the Arm XML names the function of every encoding, and
+; roots by encoding specialize like roots by function.
+;
+; RUN: %python -I %isakit_src/spec/arm/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: FileCheck %s --check-prefix=TREE < %t.json
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: isakit-spec %t.mlir --config %S/Inputs/add-encoding.yaml \
+; RUN:   --encodings %t.json -o %t.add.mlir
+; RUN: isakit-spec %t.mlir --config %S/Inputs/add-function.yaml \
+; RUN:   -o %t.function.mlir
+; RUN: diff %t.add.mlir %t.function.mlir
+; RUN: isakit-spec %t.mlir --config %S/Inputs/hints.yaml --encodings %t.json \
+; RUN:   --check 20 | FileCheck %s --check-prefix=HINTS
+; REQUIRES: aslref, arm-asl
+
+; TREE: "isa": "A64",
+; TREE-NEXT: "release": "2026-06",
+; TREE: "name": "ADD_64_addsub_imm",
+; TREE-NEXT: "function": "instr_add_addsub_imm",
+; TREE-NEXT: "condition": {
+; TREE-NEXT: "pattern": "100100010xxxxxxxxxxxxxxxxxxxxxxx",
+; TREE-NEXT: "exclude": []
+
+; The hint that the other hints leave excludes their patterns, and a hint
+; whose feature the configuration does not implement ends its decode as a
+; NOP, the end of the instruction with the reason Retired.
+; HINTS-LABEL: func.func @HINT_HM_hints(
+; HINTS-SAME: isa.encoding = "11010101000000110010xxxxxxx11111", isa.exclude = ["11010101000000110010000000011111",
+; HINTS-LABEL: func.func @NOP_HI_hints(
+; HINTS-SAME: isa.encoding = "11010101000000110010000000011111"
+; HINTS-LABEL: func.func @BTI_HB_hints(
+; HINTS: isa.enum.constant "EndOfInstructionReason_Retired"

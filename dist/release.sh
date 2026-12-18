@@ -17,6 +17,7 @@
 #                   default
 #   ISAKIT_ARM_AST  serialized Arm specification to bundle, required by the
 #                   isakit step
+#   ISAKIT_ARM_ENCODINGS  encoding tree of the Arm specification to bundle
 #   ASSERTIONS      ON or OFF, ON by default
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
@@ -100,7 +101,8 @@ build_isakit() {
         -DCMAKE_EXE_LINKER_FLAGS="$LINK_FLAGS" \
         -DMLIR_DIR="$TOOLCHAIN_DIR/lib/cmake/mlir" \
         -DCIRCT_DIR="$TOOLCHAIN_DIR/lib/cmake/circt" \
-        -DISAKIT_ARM_AST="$ISAKIT_ARM_AST"
+        -DISAKIT_ARM_AST="$ISAKIT_ARM_AST" \
+        -DISAKIT_ARM_ENCODINGS="${ISAKIT_ARM_ENCODINGS:-}"
     cmake --build "$WORK_DIR/isakit" --target install-distribution-stripped \
         -j "$JOBS"
 }
