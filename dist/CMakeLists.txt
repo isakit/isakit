@@ -42,7 +42,7 @@ endforeach()
 
 file(GLOB_RECURSE runtime_files RELATIVE ${ISAKIT_SOURCE_DIR}/runtime
      CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/runtime/*.c
-     ${ISAKIT_SOURCE_DIR}/runtime/*.h)
+     ${ISAKIT_SOURCE_DIR}/runtime/*.h ${ISAKIT_SOURCE_DIR}/runtime/*.txt)
 foreach(file ${runtime_files})
   isakit_copy_resource(${ISAKIT_SOURCE_DIR}/runtime/${file} runtime/${file})
 endforeach()
@@ -108,6 +108,34 @@ elseif(Python3_FOUND AND EXISTS ${arm_xml}/encodingindex.xml AND
 else()
   message(STATUS "The AArch64 encoding tree is not in the default sysroot: "
                  "set ISAKIT_AARCH64_ENCODINGS or run setup.sh")
+endif()
+
+set(ISAKIT_RISCV64_RELEASE "2026-12-17" CACHE STRING
+    "Release of the RISC-V specification in the default sysroot, the date of the sail-riscv commit that setup-sail.sh pins")
+set(ISAKIT_RISCV64_AST "${ISAKIT_SOURCE_DIR}/external/sail-riscv.msgpack"
+    CACHE FILEPATH "Serialized AST of the RISC-V specification")
+set(ISAKIT_RISCV64_ENCODINGS
+    "${ISAKIT_SOURCE_DIR}/external/sail-riscv-encodings.json" CACHE FILEPATH
+    "Encoding tree of the RISC-V specification")
+
+set(riscv64_dir sysroot/riscv64)
+file(GLOB config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/riscv
+     CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/riscv/*.yaml)
+foreach(file ${config_files})
+  isakit_copy_resource(${ISAKIT_SOURCE_DIR}/spec/riscv/${file}
+                       ${riscv64_dir}/configs/${file})
+endforeach()
+
+# setup-sail.sh serializes the sail-riscv model and extracts its encoding tree.
+if(EXISTS ${ISAKIT_RISCV64_AST} AND EXISTS ${ISAKIT_RISCV64_ENCODINGS})
+  isakit_copy_resource(${ISAKIT_RISCV64_AST}
+    ${riscv64_dir}/riscv64-${ISAKIT_RISCV64_RELEASE}.msgpack)
+  isakit_copy_resource(${ISAKIT_RISCV64_ENCODINGS}
+    ${riscv64_dir}/riscv64-${ISAKIT_RISCV64_RELEASE}-encodings.json)
+else()
+  message(STATUS "The RISC-V specification is not in the default sysroot: "
+                 "set ISAKIT_RISCV64_AST and ISAKIT_RISCV64_ENCODINGS or run "
+                 "setup-sail.sh")
 endif()
 
 add_custom_target(isakit-resources ALL DEPENDS ${resources})
