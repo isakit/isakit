@@ -3,3 +3,4 @@ docs
 external
 reference
 lean/.lake
+PATCH-*
