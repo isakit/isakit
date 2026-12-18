@@ -118,6 +118,39 @@ theorem add_x3_x2_spec {E : Type} [Env E] (s : State) (e : E) (n : BitVec 12) :
   · intro i h; simp [h]
 ```
 
+## Simulation
+
+ISAKit can also generate a C simulator from the specification. This takes 1m15s
+on my desktop and generates ~2.7M lines of C.
+
+```
+isakit --target=aarch64 \
+    --config=$(isakit --print-sysroot)/aarch64/configs/linux-user.yaml \
+    --c-project=a64-sim
+make -C a64-sim -j$(nproc)
+```
+
+Building the simulator requires clang 18 or newer for `_BitInt` support. The
+result is a single executable, `a64-sim/isakit-user`.
+
+Now you can compile a hello world program as a static AArch64 executable:
+
+```c
+#include <stdio.h>
+
+int main(void) {
+  printf("Hello, world!\n");
+  return 0;
+}
+```
+
+```
+aarch64-linux-gnu-gcc -static -O2 hello.c -o hello
+./a64-sim/isakit-user ./hello
+```
+
+This should print `Hello, world!`.
+
 # Setup
 
 ## Prebuilt release
