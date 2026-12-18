@@ -15,19 +15,22 @@ body become builtin declarations, with a builtin setter for a getter that the
 SDM publishes alone for a getter and setter pair.
 
 operations.isa holds one function Instr_NAME for each instruction operation.
-The parameters are the inputs of the operation, the result is its output or a
-tuple of its outputs, and the function is marked as throwing when its code
-calls a function marked with ? or ! or throws. Operations that several pages
-repeat are emitted once.
+The parameters are the inputs of the operation, with the types that
+INPUT_TYPES corrects, the result is its output or a tuple of its outputs, and
+the function is marked as throwing when its code calls a function marked with
+? or ! or throws. Operations that several pages repeat are emitted once.
 
-iforms.isa holds one function IForm::NAME for each iform valid in 64-bit mode.
-It takes the address after the opcode and any ModRM byte, the decoded
+iforms.isa holds one function IForm::NAME for each iform valid in 64-bit mode,
+except those of the pages in INVALID_IN_64BIT, which the XML marks valid
+against their pages. It takes the address after the opcode and any ModRM byte, the decoded
 Instruction_Context, the last opcode byte, and the fields of the ModRM byte,
 and binds address_size, operand_size, and stack_address_size when the code
 reads them without binding them. The code sections follow in the order of the
 XML: decode arguments, operand reads, decode checks, then the exception checks
 of the iform, then the execution. An exception check names its condition and
 fault instead of giving code, and becomes a conditional call of the fault.
+CHECKS corrects the exception checks of iforms whose XML disagrees with their
+pages.
 EVAL(e) is the expression e, CPUID(X) is the absence of CPUID_X, the VMX forms
 hold in VMX non-root operation, and Eq_a_b compares the register numbers a_reg
 and b_reg that the iform binds. Every other condition is a predicate
@@ -94,6 +97,46 @@ CONDITION_ARGS = {
 
 # Conditions written as a call, whose arguments are expressions of the iform.
 CONDITION_CALLS = {"Tile_Not_Valid"}
+
+# Inputs of operations whose published type contradicts the code of the
+# operation, with the published and the corrected type. PCMPISTRM passes its
+# sources to a function of 128-bit values, as the other PCMPxSTRx operations
+# declare them.
+INPUT_TYPES = {
+    ("PCMPISTRM", "src1"): ("Bits(register_size)", "Bits(128)"),
+    ("PCMPISTRM", "src2"): ("Bits(register_size)", "Bits(128)"),
+}
+
+# Pages whose iforms the XML marks valid in 64-bit mode although the page
+# lists them as invalid in 64-bit mode and raises #UD there.
+INVALID_IN_64BIT = {"BOUND", "POPA-POPAD", "PUSHA-PUSHAD"}
+
+# Exception checks that the XML of an iform omits or adds against its page,
+# as the checks to add after the published ones and the checks to remove.
+# The legacy forms of GF2P8MULB and PCLMULQDQ omit the checks of the Type 4
+# class that their pages cite, and the VEX.128 forms of the AES instructions
+# require VAES although their pages require AES and AVX.
+TYPE4_LEGACY = (("CR4_OSFXSR_0", "#UD"), ("CR0_EM_1", "#UD"),
+                ("CR0_TS_1", "#NM"))
+VAES = (("CPUID(VAES)", "#UD"),)
+CHECKS = {
+    "GF2P8MULB_XMMu8_MEMu8": (TYPE4_LEGACY, ()),
+    "GF2P8MULB_XMMu8_XMMu8": (TYPE4_LEGACY, ()),
+    "PCLMULQDQ_XMMdq_MEMdq_IMMb": (TYPE4_LEGACY, ()),
+    "PCLMULQDQ_XMMdq_XMMdq_IMMb": (TYPE4_LEGACY, ()),
+    "VAESDEC_XMMdq_XMMdq_MEMdq": ((), VAES),
+    "VAESDEC_XMMdq_XMMdq_XMMdq": ((), VAES),
+    "VAESDECLAST_XMMdq_XMMdq_MEMdq": ((), VAES),
+    "VAESDECLAST_XMMdq_XMMdq_XMMdq": ((), VAES),
+    "VAESENC_XMMdq_XMMdq_MEMdq": ((), VAES),
+    "VAESENC_XMMdq_XMMdq_XMMdq": ((), VAES),
+    "VAESENCLAST_XMMdq_XMMdq_MEMdq": ((), VAES),
+    "VAESENCLAST_XMMdq_XMMdq_XMMdq": ((), VAES),
+    "VAESIMC_XMMdq_MEMdq": ((), VAES),
+    "VAESIMC_XMMdq_XMMdq": ((), VAES),
+    "VAESKEYGENASSIST_XMMdq_MEMdq_IMMb": ((), VAES),
+    "VAESKEYGENASSIST_XMMdq_XMMdq_IMMb": ((), VAES),
+}
 
 CALL_MARK = re.compile(r"[A-Za-z_][\w:]*[?!]\s*\(")
 FUNCTION = re.compile(r"^function\s", re.M)
@@ -171,7 +214,22 @@ def definitions(root):
     return "\n\n".join(s for s in out if s) + "\n", builtins
 
 
-def operation(op):
+def input_type(op, element, corrected):
+    """Returns the type of an input of an operation, corrected when
+    INPUT_TYPES lists it."""
+    key = (op.get("name"), element.get("name"))
+    published = element.get("type")
+    if key not in INPUT_TYPES:
+        return published
+    expected, correction = INPUT_TYPES[key]
+    if published != expected:
+        raise ExtractError(f"Instr_{key[0]}: input {key[1]} has type "
+                           f"{published} instead of {expected}")
+    corrected.add(key)
+    return correction
+
+
+def operation(op, corrected):
     """Returns the function of an instruction operation.
 
     The operation lists its inputs and outputs, and its code declares the
@@ -179,7 +237,8 @@ def operation(op):
     and returns the outputs, as a tuple when there are several.
     """
     name = "Instr_" + op.get("name")
-    inputs = [(i.get("name"), i.get("type")) for i in op.findall("input")]
+    inputs = [(i.get("name"), input_type(op, i, corrected))
+              for i in op.findall("input")]
     outputs = [(o.get("name"), o.get("type")) for o in op.findall("output")]
     for n, t in inputs + outputs:
         if not n or not t:
@@ -271,6 +330,22 @@ def uses(lines, name):
     return any(pattern.search(line) for line in lines)
 
 
+def exception_checks(name, code):
+    """Returns the exception checks of an iform as pairs of a condition and a
+    fault, corrected when CHECKS lists the iform."""
+    checks = [((c.findtext("exception_condition") or "").strip(),
+               (c.findtext("exception_fault") or "").strip())
+              for c in code.findall("exception_check")]
+    added, removed = CHECKS.get(name, ((), ()))
+    for check in added:
+        if check in checks:
+            raise ExtractError(f"{name}: already has the check {check}")
+    for check in removed:
+        if check not in checks:
+            raise ExtractError(f"{name}: no check {check} to remove")
+    return [c for c in checks if c not in removed] + list(added)
+
+
 def iform(element):
     """Returns the function of an iform.
 
@@ -291,10 +366,8 @@ def iform(element):
         if s is None:
             raise ExtractError(f"{name}: no section '{section}'")
         body += code_of(s)
-    for check in code.findall("exception_check"):
-        cond = condition(check.findtext("exception_condition") or "")
-        action = fault(check.findtext("exception_fault") or "")
-        body.append(f"if {cond} then {action}; endif;")
+    for text, fault_text in exception_checks(name, code):
+        body.append(f"if {condition(text)} then {fault(fault_text)}; endif;")
     for section in EXECUTE_SECTIONS:
         s = code.find(section)
         if s is None:
@@ -370,6 +443,11 @@ def extract(sdm, output, select):
                 raise ExtractError(f"operation {name} differs between "
                                    f"{prev[1]} and {stem}")
             operations.setdefault(name, (op, stem))
+        if stem in INVALID_IN_64BIT:
+            if not any(e.get("valid64") == "V" for e in root.iter("iform")):
+                raise ExtractError(f"{stem}: no iform marked valid in 64-bit "
+                                   f"mode to exclude")
+            continue
         for element in root.iter("iform"):
             if element.get("valid64") != "V":
                 continue
@@ -385,7 +463,16 @@ def extract(sdm, output, select):
         raise ExtractError("no iform matches the selection")
 
     defs_text, builtins = definitions(defs_root)
-    ops_text = "\n\n".join(operation(op) for op, _ in operations.values())
+    corrected = set()
+    ops_text = "\n\n".join(operation(op, corrected)
+                           for op, _ in operations.values())
+    for key in sorted(set(INPUT_TYPES) - corrected):
+        raise ExtractError(f"Instr_{key[0]}: no input {key[1]} to correct")
+    if not select:
+        for name in sorted(set(CHECKS) - set(iforms)):
+            raise ExtractError(f"{name}: no iform to correct")
+        for page in sorted(INVALID_IN_64BIT - set(p[:-4] for p in pages)):
+            raise ExtractError(f"{page}: no such page")
     iforms_text = "\n\n".join(iform(e) for e, _ in iforms.values())
     meta = [metadata(e, page) for e, page in iforms.values()]
 

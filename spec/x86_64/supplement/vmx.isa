@@ -1,0 +1,97 @@
+// The VM-execution controls and the VMCS fields that the SDM reads without
+// declaring them (SDM Vol. 3C, VM-Execution Control Fields).
+
+bitfield Pin_Based_VM_Execution_Controls_Bits = {
+    External_Interrupt_Exiting    => [0],
+    NMI_Exiting                   => [3],
+    Virtual_NMIs                  => [5],
+    Activate_VMX_Preemption_Timer => [6],
+    Process_Posted_Interrupts     => [7]
+} : Bits(32);
+
+bitfield Primary_Processor_Based_VM_Execution_Controls_Bits = {
+    Interrupt_Window_Exiting    => [2],
+    Use_TSC_Offsetting          => [3],
+    HLT_Exiting                 => [7],
+    INVLPG_Exiting              => [9],
+    MWAIT_Exiting               => [10],
+    RDPMC_Exiting               => [11],
+    RDTSC_Exiting               => [12],
+    CR3_Load_Exiting            => [15],
+    CR3_Store_Exiting           => [16],
+    Activate_Tertiary_Controls  => [17],
+    CR8_Load_Exiting            => [19],
+    CR8_Store_Exiting           => [20],
+    Use_TPR_Shadow              => [21],
+    NMI_Window_Exiting          => [22],
+    MOV_DR_Exiting              => [23],
+    Unconditional_IO_Exiting    => [24],
+    Use_IO_Bitmaps              => [25],
+    Monitor_Trap_Flag           => [27],
+    Use_MSR_Bitmaps             => [28],
+    MONITOR_Exiting             => [29],
+    PAUSE_Exiting               => [30],
+    Activate_Secondary_Controls => [31]
+} : Bits(32);
+
+bitfield Secondary_Processor_Based_VM_Execution_Controls_Bits = {
+    Virtualize_APIC_Accesses           => [0],
+    Enable_EPT                         => [1],
+    Descriptor_Table_Exiting           => [2],
+    Enable_RDTSCP                      => [3],
+    Virtualize_X2APIC_Mode             => [4],
+    Enable_VPID                        => [5],
+    WBINVD_Exiting                     => [6],
+    Unrestricted_Guest                 => [7],
+    Enable_INVPCID                     => [12],
+    Enable_VM_Functions                => [13],
+    VMCS_Shadowing                     => [14],
+    EPT_Violation_VE                   => [18],
+    Enable_XSAVES_XRSTORS              => [20],
+    PASID_Translation                  => [21],
+    Mode_Based_Execute_Control_For_EPT => [22],
+    Enable_User_Wait_And_Pause         => [26],
+    Enable_PCONFIG                     => [27]
+} : Bits(32);
+
+bitfield Tertiary_Processor_Based_VM_Execution_Controls_Bits = {
+    LOADIWKEY_Exiting            => [0],
+    Enable_HLAT                  => [1],
+    EPT_Paging_Write_Control     => [2],
+    Guest_Paging_Verification    => [3],
+    IPI_Virtualization           => [4],
+    Enable_MSR_List_Instructions => [6]
+} : Bits(64);
+
+// The extended-page-table pointer (SDM Vol. 3C, Extended-Page-Table
+// Pointer). The address occupies bits M-1:12 for a physical-address width of
+// M, and bits 51:M are reserved.
+bitfield EPT_Pointer_Bits = {
+    Memory_Type                              => [2:0],
+    EPT_Page_Walk_Length                     => [5:3],
+    Enable_EPT_Accessed_And_Dirty_Flags      => [6],
+    Enable_Supervisor_Shadow_Stack           => [7],
+    EPT_PML4_Or_PML5_Table_Physical_Address  => [51:12]
+} : Bits(64);
+
+// VMCS fields of the VMCS at the given address.
+__builtin function CR0_Guest_Host_Mask[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR0_Read_Shadow[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR4_Guest_Host_Mask[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR4_Read_Shadow[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR3_Target_Value0[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR3_Target_Value1[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR3_Target_Value2[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR3_Target_Value3[vmcs : Bits(64)] -> Bits(64);
+__builtin function CR3_Target_Count[vmcs : Bits(64)] -> Bits(32);
+__builtin function Exception_Bitmap[vmcs : Bits(64)] -> Bits(32);
+__builtin function Page_Fault_Error_Code_Mask[vmcs : Bits(64)] -> Bits(32);
+__builtin function Page_Fault_Error_Code_Match[vmcs : Bits(64)] -> Bits(32);
+__builtin function Address_Of_IO_Bitmap_A[vmcs : Bits(64)] -> Bits(64);
+__builtin function Address_Of_IO_Bitmap_B[vmcs : Bits(64)] -> Bits(64);
+__builtin function EPTP_Index[vmcs : Bits(64)] -> Bits(16);
+__builtin function PASID_Directory_Pointer_Low[vmcs : Bits(64)] -> Bits(64);
+__builtin function PASID_Directory_Pointer_High[vmcs : Bits(64)] -> Bits(64);
+__builtin function PCONFIG_Exiting[vmcs : Bits(64)] -> Bits(64);
+__builtin function HLAT_PLR_Prefix_Size[vmcs : Bits(64)] -> Bits(16);
+__builtin function Virtualization_Exception_Information_Address[vmcs : Bits(64)] -> Bits(64);

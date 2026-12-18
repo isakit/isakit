@@ -1,0 +1,51 @@
+// Functions and state outside the architecture that the SDM uses without
+// declaring them: the hooks of the simulator, the opcode dispatch, and
+// platform state.
+
+function Bit(b : Boolean) -> Bit
+begin
+    return if b then 0b1 else 0b0;
+end
+
+// Hooks through which the simulator traces execution, randomizes the order
+// of memory writes, and reads physical memory.
+__builtin function __Trace_Physical_Mem(implicit N : Integer, is_fetch : Boolean, kind : String, address : Bits(64), memory_type : Memory_Type, value : Bits(N));
+__builtin function __Trace_Next_Cycle();
+__builtin function __Trace_Error_Message(message : String, advice : String);
+__builtin function __Fuzz_Next_Mem_Write(name : String);
+__builtin function __Physical_Mem_Fetch(address : Bits(64), memory_type : Memory_Type) -> Bits(8);
+
+// The execution of an instruction whose opcode is in the given map, from the
+// address that follows its prefixes and escape bytes.
+__builtin function Decode_Legacy_0?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_Legacy_1?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_Legacy_2?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_Legacy_3?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_1?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_2?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_3?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_4?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_5?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_6?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_VEX_7?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_1?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_2?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_3?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_4?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_5?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_6?(ip : Bits(64), context : Instruction_Context);
+__builtin function Decode_EVEX_7?(ip : Bits(64), context : Instruction_Context);
+
+// The values of the registers and MSRs after a reset or INIT.
+__builtin function Reset_Registers(is_cold_reset : Boolean);
+__builtin function Reset_MSRs(is_cold_reset : Boolean);
+
+// Whether RDMSRLIST or WRMSRLIST may access an MSR.
+__builtin function Is_MSR_Accessible_To_MSRLIST(msr_address : Integer, is_rdmsr : Boolean) -> Boolean;
+
+// MSR_BIOS_DONE, whose bit 0 disables INVD (SDM Vol. 2, INVD).
+bitfield BIOS_DONE_Type = {
+    ENABLE_IA_UNTRUSTED => [0]
+} : Bits(64);
+
+var BIOS_DONE : BIOS_DONE_Type;

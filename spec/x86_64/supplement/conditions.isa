@@ -1,0 +1,241 @@
+// The named conditions of the exception checks of iforms. Each holds when the
+// fault of its check is raised. The SDM gives these conditions as names in the
+// exception tables of the instruction pages, and their meaning follows the
+// text of those tables.
+
+function Exception_Condition::LockPrefix(context : Instruction_Context) -> Boolean
+begin
+    return context.lock_prefix_present;
+end
+
+function Exception_Condition::OSZ_Prefix(context : Instruction_Context) -> Boolean
+begin
+    return context.osz_prefix_present;
+end
+
+function Exception_Condition::REP_Not0(context : Instruction_Context) -> Boolean
+begin
+    return context.rep_prefix != 0;
+end
+
+function Exception_Condition::VEX_W_0(context : Instruction_Context) -> Boolean
+begin
+    return context.rex_w == 0b0;
+end
+
+function Exception_Condition::VEX_W_1(context : Instruction_Context) -> Boolean
+begin
+    return context.rex_w == 0b1;
+end
+
+function Exception_Condition::VEX_L_1(context : Instruction_Context) -> Boolean
+begin
+    return context.vex_LL != 0b00;
+end
+
+function Exception_Condition::Mask_0(context : Instruction_Context) -> Boolean
+begin
+    return context.evex_aaa == 0b000;
+end
+
+function Exception_Condition::RealMode(context : Instruction_Context) -> Boolean
+begin
+    return Current_Mode() == Real_Address_Mode;
+end
+
+function Exception_Condition::ModeV86(context : Instruction_Context) -> Boolean
+begin
+    return Current_Mode() == Virtual_8086_Mode;
+end
+
+function Exception_Condition::ModeRealOrVirtual(context : Instruction_Context) -> Boolean
+begin
+    return Current_Mode() in {Real_Address_Mode, Virtual_8086_Mode};
+end
+
+function Exception_Condition::NotMode64(context : Instruction_Context) -> Boolean
+begin
+    return not In_64Bit_Mode();
+end
+
+function Exception_Condition::CPL_Not0(context : Instruction_Context) -> Boolean
+begin
+    return CPL != 0;
+end
+
+function Exception_Condition::IN_SMM(context : Instruction_Context) -> Boolean
+begin
+    return SMM::In_SMM;
+end
+
+function Exception_Condition::In_VMX_NonRoot(context : Instruction_Context) -> Boolean
+begin
+    return VMX_Operation_Mode == VMX_Non_Root;
+end
+
+function Exception_Condition::CR0_PE_0(context : Instruction_Context) -> Boolean
+begin
+    return CR0.PE == 0b0;
+end
+
+function Exception_Condition::CR0_EM_1(context : Instruction_Context) -> Boolean
+begin
+    return CR0.EM == 0b1;
+end
+
+function Exception_Condition::CR0_TS_1(context : Instruction_Context) -> Boolean
+begin
+    return CR0.TS == 0b1;
+end
+
+function Exception_Condition::CR4_OSFXSR_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.OSFXSR == 0b0;
+end
+
+function Exception_Condition::CR4_OSXSAVE_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.OSXSAVE == 0b0;
+end
+
+function Exception_Condition::CR4_FSGSBASE_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.FSGSBASE == 0b0;
+end
+
+function Exception_Condition::CR4_KL_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.KL == 0b0;
+end
+
+// The iforms that name this condition are the shadow-stack instructions,
+// which are also not recognized in real-address and virtual-8086 mode, a
+// fault that their exception checks do not name (SDM Vol. 2, INCSSPD/INCSSPQ
+// and the other shadow-stack instruction pages).
+function Exception_Condition::CR4_CET_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.CET == 0b0 or Current_Mode() in {Real_Address_Mode, Virtual_8086_Mode};
+end
+
+function Exception_Condition::CR4_UINTR_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.UINTR == 0b0;
+end
+
+function Exception_Condition::CR4_FRED_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.FRED == 0b0;
+end
+
+function Exception_Condition::CR4_FRED_1(context : Instruction_Context) -> Boolean
+begin
+    return CR4.FRED == 0b1;
+end
+
+function Exception_Condition::CR4_FRED_0_EFER_SCE_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.FRED == 0b0 and IA32_EFER.SCE == 0b0;
+end
+
+function Exception_Condition::CR4_UMIP_1_CPL_Not0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.UMIP == 0b1 and CPL != 0;
+end
+
+function Exception_Condition::CR4_TSD_1_CPL_Not0_CR0_PE_1(context : Instruction_Context) -> Boolean
+begin
+    return CR4.TSD == 0b1 and CPL != 0 and CR0.PE == 0b1;
+end
+
+function Exception_Condition::CR4_PKE_0(context : Instruction_Context) -> Boolean
+begin
+    return CR4.PKE == 0b0;
+end
+
+// The OS has not enabled the state components of the instruction: SSE and
+// AVX state for VEX encodings, and also the opmask and ZMM state for EVEX
+// encodings, whose iforms name this condition alone (SDM Vol. 2, Exception
+// Classifications of EVEX-Encoded Instructions).
+function Exception_Condition::XCR0_AVX_0(context : Instruction_Context) -> Boolean
+begin
+    return XCR0.SSE == 0b0 or XCR0.AVX == 0b0
+        or (context.evex_prefix_present
+            and (XCR0.KMASK == 0b0 or XCR0.ZMM_Hi256 == 0b0 or XCR0.Hi16_ZMM == 0b0));
+end
+
+// The OS has not enabled the opmask and ZMM state components (SDM Vol. 1,
+// Detection of AVX-512 Foundation Instructions).
+function Exception_Condition::XCR0_ZMM_0(context : Instruction_Context) -> Boolean
+begin
+    return XCR0.KMASK == 0b0 or XCR0.ZMM_Hi256 == 0b0 or XCR0.Hi16_ZMM == 0b0;
+end
+
+function Exception_Condition::XCR0_TILE_0(context : Instruction_Context) -> Boolean
+begin
+    return XCR0.XTILECONFIG == 0b0 or XCR0.XTILEDATA == 0b0;
+end
+
+// Extended feature disable is armed for TILEDATA (SDM Vol. 1, Extended
+// Feature Disable).
+function Exception_Condition::XFD_TILE_1(context : Instruction_Context) -> Boolean
+begin
+    return IA32_XFD[18] == 0b1;
+end
+
+// An x87 instruction raises #NM when CR0.EM or CR0.TS is set, and WAIT raises
+// it when CR0.MP and CR0.TS are both set (SDM Vol. 3A, Control Registers).
+function Exception_Condition::X87FPDisabled(context : Instruction_Context) -> Boolean
+begin
+    return CR0.EM == 0b1 or CR0.TS == 0b1;
+end
+
+function Exception_Condition::X87WaitNotOk(context : Instruction_Context) -> Boolean
+begin
+    return CR0.MP == 0b1 and CR0.TS == 0b1;
+end
+
+function Exception_Condition::Tiles_Not_Configured(context : Instruction_Context) -> Boolean
+begin
+    return not Tile::Config.Configured;
+end
+
+// A tile is valid when the palette names it and the configuration has set
+// it up.
+function Exception_Condition::Tile_Not_Valid(tile : Bits(3)) -> Boolean
+begin
+    return Unsigned(tile) >= Tile::Palette_Table[Tile::Config.Palette].Max_Names
+        or not TMM[Unsigned(tile)].Valid;
+end
+
+function Exception_Condition::CET_CPL_SS_EN_0(context : Instruction_Context) -> Boolean
+begin
+    return IA32_CET[CPL].SH_STK_EN == 0b0;
+end
+
+function Exception_Condition::CET_CPL_WR_SS_EN_0(context : Instruction_Context) -> Boolean
+begin
+    return IA32_CET[CPL].WR_SHSTK_EN == 0b0;
+end
+
+function Exception_Condition::S_CET_SS_EN_0(context : Instruction_Context) -> Boolean
+begin
+    return IA32_S_CET.SH_STK_EN == 0b0;
+end
+
+function Exception_Condition::User_MSR_Not_En(context : Instruction_Context) -> Boolean
+begin
+    return IA32_USER_MSR_CTL.ENABLE == 0b0;
+end
+
+// AES instructions are disabled when both the lock and the disable bit of
+// the AES configuration MSR are set.
+function Exception_Condition::AES_Disabled_In_MSR(context : Instruction_Context) -> Boolean
+begin
+    return FEATURE_CONFIG.LOCK == 0b1 and FEATURE_CONFIG.AES_DISABLE == 0b1;
+end
+
+// INVPCID supports invalidation types 0 to 3 (SDM Vol. 2, INVPCID).
+function Exception_Condition::INVPCID_Type(implicit N : {0..}, type_value : Bits(N)) -> Boolean
+begin
+    return Unsigned(type_value) > 3;
+end

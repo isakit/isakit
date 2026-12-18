@@ -1,0 +1,159 @@
+// The floating-point library that the SDM uses without publishing it. The
+// declarations give the types that the published code requires, and the
+// functions have no bodies.
+
+enumeration Rounding_Mode = {
+    Rounding_Mode_RNE,
+    Rounding_Mode_RTN,
+    Rounding_Mode_RTP,
+    Rounding_Mode_RTZ
+};
+
+// An IEEE 754 value with an exponent of E bits in a format of N bits,
+// unpacked, together with the flags of the operation that produced it. The
+// fields are those that the published code reads.
+record UFloat(E, N) = {
+    sign                : Boolean,
+    exp                 : Integer,
+    isnan               : Boolean,
+    isinf               : Boolean,
+    invalid             : Boolean,
+    overflow            : Boolean,
+    underflow           : Boolean,
+    inexact             : Boolean,
+    inexact_significand : Boolean,
+    nan_mantissa        : Bits(N - E)
+};
+
+// The rounding of results to the format with an exponent of E bits in N bits.
+record RoundingContext(E, N) = {
+    rm               : Rounding_Mode,
+    flush_subnormals : Boolean
+};
+
+// A value in the packed format with an exponent of E bits in N bits.
+record PFloat_Value(E, N) = {
+    bits : Bits(N)
+};
+
+enumeration UFloat_Class = {
+    UFLOAT_CLASS_SIGNALING_NAN,
+    UFLOAT_CLASS_QUIET_NAN,
+    UFLOAT_CLASS_NEGATIVE_INFINITY,
+    UFLOAT_CLASS_NEGATIVE_NORMAL,
+    UFLOAT_CLASS_NEGATIVE_SUBNORMAL,
+    UFLOAT_CLASS_NEGATIVE_ZERO,
+    UFLOAT_CLASS_POSITIVE_ZERO,
+    UFLOAT_CLASS_POSITIVE_SUBNORMAL,
+    UFLOAT_CLASS_POSITIVE_NORMAL,
+    UFLOAT_CLASS_POSITIVE_INFINITY
+};
+
+enumeration FPCompare_Result = {
+    FPCompare_GREATER,
+    FPCompare_LESS,
+    FPCompare_EQUAL,
+    FPCompare_ZERO_GREATER,
+    FPCompare_ZERO_LESS,
+    FPCompare_NAN_LEFT,
+    FPCompare_NAN_RIGHT,
+    FPCompare_NAN_SIGN_LESS,
+    FPCompare_NAN_SIGN_GREATER,
+    FPCompare_NAN_MANTISSA_LESS,
+    FPCompare_NAN_MANTISSA_GREATER,
+    FPCompare_NAN_EQUAL
+};
+
+__builtin function IEEE754Context(E : Integer, N : Integer) -> RoundingContext(E, N);
+
+__builtin function PFloat(implicit E : Integer, implicit N : Integer, x : Bits(N), ctx : RoundingContext(E, N)) -> PFloat_Value(E, N);
+__builtin function PFloatUnpack(implicit E : Integer, implicit N : Integer, x : PFloat_Value(E, N)) -> UFloat(E, N);
+
+// Special values of a format.
+__builtin function ContextZero(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function ContextOne(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function ContextInfinity(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function ContextNan(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function ContextMaxNorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function ContextMaxVal(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function ContextMinSubnorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function UncheckedContextMaxNorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+__builtin function IEEE754ContextNan(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean, quiet : Boolean, payload : Bits(N - E - 2)) -> UFloat(E, N);
+__builtin function UFloatFinite(implicit E : Integer, implicit N : Integer, sign : Boolean, exp : Integer, mantissa : Bits(N - E), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+
+// Conversions from integers.
+__builtin function SignedToUFloat(implicit E : Integer, implicit N : Integer, implicit M : Integer, ctx : RoundingContext(E, N), x : Bits(M)) -> UFloat(E, N);
+__builtin function UnsignedToUFloat(implicit E : Integer, implicit N : Integer, implicit M : Integer, ctx : RoundingContext(E, N), x : Bits(M)) -> UFloat(E, N);
+
+// Arithmetic. The operands may have a different format from the result,
+// which has the format of the context.
+__builtin function UFloatRound(implicit E1 : Integer, implicit N1 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatAdd(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatSub(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatMul(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatDiv(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatFma(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N), z : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatSqrt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatScaleB(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), scale : Integer, ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatRoundAt(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), x : UFloat(E, N), position : Integer) -> UFloat(E, N);
+__builtin function UFloatRoundAt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), position : Integer, ctx : RoundingContext(E, N)) -> UFloat(E, N);
+__builtin function UFloatNeg(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> UFloat(E, N);
+__builtin function UFloatMax(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N);
+__builtin function UFloatMin(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N);
+__builtin function UFloatRSqrt14(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), flush_subnormals : Boolean) -> UFloat(E, N);
+__builtin function UFloatGetExponent(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), rm : Rounding_Mode, flush_subnormals : Boolean) -> UFloat(E, N);
+__builtin function UFloatGetMantissa(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), rm : Rounding_Mode, flush_subnormals : Boolean) -> UFloat(E, N);
+__builtin function UFloatToInt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), rm : Rounding_Mode) -> Integer;
+__builtin function UFloatNormalizedExponent(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Integer;
+
+// Classification and comparison.
+__builtin function UFloatClass(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> UFloat_Class;
+__builtin function UFloatIsNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsQNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsSNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsZero(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsSubnormal(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsInfinite(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsFinite(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsPositive(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatIsInexact(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
+__builtin function UFloatCompare(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> FPCompare_Result;
+__builtin function UFloatEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+__builtin function UFloatNotEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+__builtin function UFloatLessThan(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+__builtin function UFloatLessEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+__builtin function UFloatGreaterThan(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+__builtin function UFloatGreaterEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+__builtin function UFloatOrdered(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+
+// The x87 operations on 80-bit values. Most return their result, whether the
+// result was rounded up, and the exception flags, and the trigonometric
+// operations also report an operand out of range. The partial remainders
+// return the condition codes C3 to C0 in place of the rounding, and the
+// subtraction for comparisons returns only the difference.
+__builtin function FP87::Quietize_NaN(x : F80_Type) -> F80_Type;
+__builtin function Emulate_FADD(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FSUB(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FMUL(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FDIV(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FSQRT(x : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FSUB_For_Compare(x : F80_Type, y : F80_Type) -> F80_Type;
+__builtin function Emulate_FPREM(x : F80_Type, y : F80_Type) -> (F80_Type, Bits(4), FP_Exception_Flags_Type);
+__builtin function Emulate_FPREM1(x : F80_Type, y : F80_Type) -> (F80_Type, Bits(4), FP_Exception_Flags_Type);
+__builtin function Emulate_FRNDINT(x : F80_Type, rc : Bits(2)) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FBSTP(x : F80_Type) -> (Bits(80), Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FBLD(x : Bits(80)) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_F2XM1(x : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FYL2X(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FYL2XP1(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FPATAN(x : F80_Type, y : F80_Type) -> (F80_Type, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FSIN(x : F80_Type) -> (F80_Type, Boolean, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FCOS(x : F80_Type) -> (F80_Type, Boolean, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FSINCOS(x : F80_Type) -> (F80_Type, F80_Type, Boolean, Boolean, FP_Exception_Flags_Type);
+__builtin function Emulate_FPTAN(x : F80_Type) -> (F80_Type, F80_Type, Boolean, Boolean, FP_Exception_Flags_Type);
+
+// The approximate reciprocal and reciprocal square root instructions.
+__builtin function Emulate_RCPSS(x : Bits(32)) -> Bits(32);
+__builtin function Emulate_RSQRTSS(x : Bits(32)) -> Bits(32);
+__builtin function Emulate_RCP14SS(x : Bits(32)) -> Bits(32);
+__builtin function Emulate_RCP14SD(x : Bits(64)) -> Bits(64);

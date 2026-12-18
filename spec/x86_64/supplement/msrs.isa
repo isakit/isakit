@@ -1,0 +1,248 @@
+// Model-specific registers that the SDM uses by name without declaring them.
+// Field positions follow the SDM, cited for each register. Fields marked
+// provisional have positions that no published source gives.
+
+// Extended feature enable (SDM Vol. 4, IA32_EFER).
+bitfield IA32_EFER_Type = {
+    SCE => [0],
+    LME => [8],
+    LMA => [10],
+    NXE => [11]
+} : Bits(64);
+
+var IA32_EFER : IA32_EFER_Type;
+
+// Control-flow enforcement for user and supervisor mode (SDM Vol. 1,
+// Control-flow Enforcement Technology).
+bitfield IA32_U_CET_Type = {
+    SH_STK_EN          => [0],
+    WR_SHSTK_EN        => [1],
+    ENDBR_EN           => [2],
+    LEG_IW_EN          => [3],
+    NO_TRACK_EN        => [4],
+    SUPPRESS_DIS       => [5],
+    SUPPRESS           => [10],
+    TRACKER            => [11],
+    EB_LEG_BITMAP_BASE => [63:12]
+} : Bits(64);
+
+var IA32_U_CET : IA32_U_CET_Type;
+var IA32_S_CET : IA32_U_CET_Type;
+
+var IA32_PL0_SSP : Bits(64);
+var IA32_PL1_SSP : Bits(64);
+var IA32_PL2_SSP : Bits(64);
+var IA32_PL3_SSP : Bits(64);
+var IA32_INTERRUPT_SSP_TABLE_ADDR : Bits(64);
+
+// Flexible return and event delivery (FRED). The current stack level is
+// IA32_FRED_CONFIG[1:0] (SDM Vol. 2, ERETS).
+bitfield IA32_FRED_CONFIG_Type = {
+    CURRENT_STACK_LEVEL => [1:0]
+} : Bits(64);
+
+var IA32_FRED_CONFIG : IA32_FRED_CONFIG_Type;
+var IA32_FRED_SSP1 : Bits(64);
+var IA32_FRED_SSP2 : Bits(64);
+var IA32_FRED_SSP3 : Bits(64);
+
+// System call targets (SDM Vol. 2, SYSCALL and SYSENTER).
+var IA32_STAR : Bits(64);
+var IA32_LSTAR : Bits(64);
+var IA32_FMASK : Bits(64);
+var IA32_KERNEL_GS_BASE : Bits(64);
+var IA32_SYSENTER_CS : Bits(64);
+var IA32_SYSENTER_ESP : Bits(64);
+var IA32_SYSENTER_EIP : Bits(64);
+
+var IA32_TSC_AUX : Bits(64);
+
+// Protection keys for supervisor pages (SDM Vol. 3A, Protection Keys).
+var IA32_PKRS : Bits(64);
+
+// Process address-space identifier (SDM Vol. 2, ENQCMD).
+bitfield IA32_PASID_Type = {
+    PASID => [19:0],
+    VALID => [31]
+} : Bits(64);
+
+var IA32_PASID : IA32_PASID_Type;
+
+// User MSR access control. Bit 0 enables URDMSR and UWRMSR, and bits 63:12
+// hold the linear address of the user-MSR bitmap (SDM Vol. 2, URDMSR).
+bitfield IA32_USER_MSR_CTL_Type = {
+    ENABLE        => [0],
+    MSRBITMAPADDR => [63:12]
+} : Bits(64);
+
+var IA32_USER_MSR_CTL : IA32_USER_MSR_CTL_Type;
+
+// The MSRs that UWRMSR can write. The SDM names IA32_UARCH_MISC_CTL (1B01H)
+// as the only one (SDM Vol. 2, UWRMSR). The published code also allows a
+// user-interrupt deadline MSR whose address the SDM does not give, and this
+// supplement assigns it an address that UWRMSR rejects before the check, so
+// that writes to it fault as the SDM describes.
+let IA32_UINT_DEADLINE_Address : Integer := 16384;
+let IA32_UARCH_MISC_CTL_Address : Integer := 6913;
+
+// Miscellaneous enables (SDM Vol. 4, IA32_MISC_ENABLE).
+bitfield IA32_MISC_ENABLE_Type = {
+    ENABLE_MONITOR_FSM => [18],
+    LIMIT_CPUID_MAXVAL => [22]
+} : Bits(64);
+
+var IA32_MISC_ENABLE : IA32_MISC_ENABLE_Type;
+
+// Microcode update options (SDM Vol. 4, IA32_MCU_OPT_CTRL).
+bitfield IA32_MCU_OPT_CTRL_Type = {
+    IGN_UMONITOR => [6]
+} : Bits(64);
+
+var IA32_MCU_OPT_CTRL : IA32_MCU_OPT_CTRL_Type;
+
+// Debug and last branch records (SDM Vol. 3B, Last Branch Recording).
+bitfield IA32_DEBUGCTL_Type = {
+    LBR             => [0],
+    BTF             => [1],
+    BUS_LOCK_DETECT => [2]
+} : Bits(64);
+
+var IA32_DEBUGCTL : IA32_DEBUGCTL_Type;
+var IA32_LBR_CTL : Bits(64);
+var IA32_LBR_DEPTH : Bits(64);
+var IA32_LER_FROM_LIP : Bits(64);
+var IA32_LER_TO_LIP : Bits(64);
+var IA32_LER_INFO : Bits(64);
+
+// Intel Processor Trace (SDM Vol. 3C, Intel Processor Trace).
+bitfield IA32_RTIT_CTL_Type = {
+    TRACE_EN   => [0],
+    FUP_ON_PTW => [5],
+    PTW_EN     => [12]
+} : Bits(64);
+
+bitfield IA32_RTIT_STATUS_Type = {
+    FILTER_EN  => [0],
+    CONTEXT_EN => [1],
+    TRIGGER_EN => [2]
+} : Bits(64);
+
+var IA32_RTIT_CTL : IA32_RTIT_CTL_Type;
+var IA32_RTIT_STATUS : IA32_RTIT_STATUS_Type;
+var IA32_RTIT_OUTPUT_BASE : Bits(64);
+var IA32_RTIT_OUTPUT_MASK_PTRS : Bits(64);
+var IA32_RTIT_CR3_MATCH : Bits(64);
+var IA32_RTIT_ADDR0_A : Bits(64);
+var IA32_RTIT_ADDR0_B : Bits(64);
+var IA32_RTIT_ADDR1_A : Bits(64);
+var IA32_RTIT_ADDR1_B : Bits(64);
+
+// Performance monitoring (SDM Vol. 2, RDPMC).
+bitfield IA32_PERF_CAPABILITIES_Type = {
+    PERF_METRICS_AVAILABLE => [15],
+    RDPMC_METRICS_CLEAR    => [19]
+} : Bits(64);
+
+bitfield IA32_FIXED_CTR_CTRL_Type = {
+    METRICS_CLEAR_ENABLE => [14]
+} : Bits(64);
+
+var IA32_PERF_CAPABILITIES : IA32_PERF_CAPABILITIES_Type;
+var IA32_FIXED_CTR_CTRL : IA32_FIXED_CTR_CTRL_Type;
+var IA32_PM_CTR1 : Bits(64);
+
+// Transactional synchronization (SDM Vol. 4, IA32_ARCH_CAPABILITIES and
+// IA32_TSX_CTRL).
+bitfield IA32_ARCH_CAPABILITIES_Type = {
+    TSX_CTRL => [7]
+} : Bits(64);
+
+bitfield IA32_TSX_CONTROL_Type = {
+    RTM_DISABLE     => [0],
+    TSX_CPUID_CLEAR => [1]
+} : Bits(64);
+
+var IA32_ARCH_CAPABILITIES : IA32_ARCH_CAPABILITIES_Type;
+var IA32_TSX_CONTROL : IA32_TSX_CONTROL_Type;
+
+// Hardware-controlled performance states and history reset.
+var IA32_HWP_REQUEST : Bits(64);
+var IA32_HRESET_ENABLE : Bits(64);
+
+// User interrupts (SDM Vol. 3A, User Interrupts).
+var IA32_UINTR_HANDLER : Bits(64);
+var IA32_UINTR_STACKADJUST : Bits(64);
+var IA32_UINTR_NV : Bits(64);
+var IA32_UINTR_PD : Bits(64);
+var IA32_UINTR_RR : Bits(64);
+var IA32_UINTR_TT : Bits(64);
+
+// Extended feature disable (SDM Vol. 1, Extended Feature Disable).
+var IA32_XFD : Bits(64);
+var IA32_XFD_ERR : Bits(64);
+
+// VMX capability MSRs (SDM Vol. 3D, VMX Capability Reporting Facility). Bits
+// 53:48 of IA32_VMX_EPT_VPID_CAP give the maximum HLAT prefix size.
+bitfield IA32_VMX_EPT_VPID_CAP_Type = {
+    SUPPORTS_EPT_EXECUTE_ONLY => [0],
+    PLR_PREFIX_SIZE_0         => [48],
+    PLR_PREFIX_SIZE_5_1       => [53:49]
+} : Bits(64);
+
+var IA32_VMX_EPT_VPID_CAP : IA32_VMX_EPT_VPID_CAP_Type;
+var IA32_VMX_CR0_FIXED0 : Bits(64);
+var IA32_VMX_CR0_FIXED1 : Bits(64);
+var IA32_VMX_CR4_FIXED0 : Bits(64);
+var IA32_VMX_CR4_FIXED1 : Bits(64);
+
+// Model-specific controls without the IA32 prefix. AES configuration in
+// MSR_FEATURE_CONFIG and MSR_MEMORY_CTRL follow SDM Vol. 4. CPUID faulting in
+// MSR_PLATFORM_INFO and MSR_MISC_FEATURES_ENABLES follows the Intel
+// Virtualization Technology FlexMigration Application Note, since SDM Vol. 4
+// lists those bits as reserved. The positions of THREAD_SW_DEFEATURE and
+// AET_EVENT_CTRL are provisional.
+bitfield PLATFORM_INFO_Type = {
+    CPUID_FAULTING_EN => [31]
+} : Bits(64);
+
+bitfield FEATURE_ENABLES_Type = {
+    CPUID_GP_ON_CPL_GT_0 => [0]
+} : Bits(64);
+
+bitfield FEATURE_CONFIG_Type = {
+    LOCK        => [0],
+    AES_DISABLE => [1]
+} : Bits(64);
+
+bitfield MEMORY_CONTROL_Type = {
+    UC_LOCK_DISABLE    => [28],
+    SPLIT_LOCK_DISABLE => [29]
+} : Bits(64);
+
+bitfield THREAD_SW_DEFEATURE_Type = {
+    XINIT_DISABLE => [0]
+} : Bits(64);
+
+bitfield AET_EVENT_CTRL_Type = {
+    ENABLE          => [0],
+    CODE_BREAKPOINT => [1],
+    DATA_BREAKPOINT => [2]
+} : Bits(64);
+
+// Processor reserved memory range (SDM Vol. 4, MSR_PRMRR_PHYS_MASK).
+bitfield PRMRR_PHYS_MASK_Type = {
+    LOCK  => [10],
+    VALID => [11]
+} : Bits(64);
+
+var PRMRR_PHYS_MASK : PRMRR_PHYS_MASK_Type;
+
+// The SMM feature control MSR, whose fields the SDM does not read.
+type SMM_FEATURE_CONTROL_Type = Bits(64);
+
+var PLATFORM_INFO : PLATFORM_INFO_Type;
+var FEATURE_ENABLES : FEATURE_ENABLES_Type;
+var FEATURE_CONFIG : FEATURE_CONFIG_Type;
+var MEMORY_CONTROL : MEMORY_CONTROL_Type;
+var THREAD_SW_DEFEATURE : THREAD_SW_DEFEATURE_Type;
+var AET_EVENT_CTRL : AET_EVENT_CTRL_Type;

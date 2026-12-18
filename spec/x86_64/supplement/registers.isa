@@ -1,0 +1,337 @@
+// Architectural registers that the SDM uses without declaring them. Layouts
+// follow the Intel 64 and IA-32 Architectures Software Developer's Manual
+// (SDM), cited by volume and section title.
+
+// General-purpose registers, including the APX registers R16 to R31
+// (SDM Vol. 1, General-Purpose Registers).
+var GPR : array [32] of Bits(64);
+
+function RAX -> Bits(64) begin return GPR[0]; end
+function RAX := value : Bits(64) begin GPR[0] := value; end
+function RCX -> Bits(64) begin return GPR[1]; end
+function RCX := value : Bits(64) begin GPR[1] := value; end
+function RDX -> Bits(64) begin return GPR[2]; end
+function RDX := value : Bits(64) begin GPR[2] := value; end
+function RBX -> Bits(64) begin return GPR[3]; end
+function RBX := value : Bits(64) begin GPR[3] := value; end
+function RSP -> Bits(64) begin return GPR[4]; end
+function RSP := value : Bits(64) begin GPR[4] := value; end
+function RBP -> Bits(64) begin return GPR[5]; end
+function RBP := value : Bits(64) begin GPR[5] := value; end
+function RSI -> Bits(64) begin return GPR[6]; end
+function RSI := value : Bits(64) begin GPR[6] := value; end
+function RDI -> Bits(64) begin return GPR[7]; end
+function RDI := value : Bits(64) begin GPR[7] := value; end
+function R8 -> Bits(64) begin return GPR[8]; end
+function R8 := value : Bits(64) begin GPR[8] := value; end
+function R9 -> Bits(64) begin return GPR[9]; end
+function R9 := value : Bits(64) begin GPR[9] := value; end
+function R10 -> Bits(64) begin return GPR[10]; end
+function R10 := value : Bits(64) begin GPR[10] := value; end
+function R11 -> Bits(64) begin return GPR[11]; end
+function R11 := value : Bits(64) begin GPR[11] := value; end
+function R12 -> Bits(64) begin return GPR[12]; end
+function R12 := value : Bits(64) begin GPR[12] := value; end
+function R13 -> Bits(64) begin return GPR[13]; end
+function R13 := value : Bits(64) begin GPR[13] := value; end
+function R14 -> Bits(64) begin return GPR[14]; end
+function R14 := value : Bits(64) begin GPR[14] := value; end
+function R15 -> Bits(64) begin return GPR[15]; end
+function R15 := value : Bits(64) begin GPR[15] := value; end
+function R16 -> Bits(64) begin return GPR[16]; end
+function R16 := value : Bits(64) begin GPR[16] := value; end
+function R17 -> Bits(64) begin return GPR[17]; end
+function R17 := value : Bits(64) begin GPR[17] := value; end
+function R18 -> Bits(64) begin return GPR[18]; end
+function R18 := value : Bits(64) begin GPR[18] := value; end
+function R19 -> Bits(64) begin return GPR[19]; end
+function R19 := value : Bits(64) begin GPR[19] := value; end
+function R20 -> Bits(64) begin return GPR[20]; end
+function R20 := value : Bits(64) begin GPR[20] := value; end
+function R21 -> Bits(64) begin return GPR[21]; end
+function R21 := value : Bits(64) begin GPR[21] := value; end
+function R22 -> Bits(64) begin return GPR[22]; end
+function R22 := value : Bits(64) begin GPR[22] := value; end
+function R23 -> Bits(64) begin return GPR[23]; end
+function R23 := value : Bits(64) begin GPR[23] := value; end
+function R24 -> Bits(64) begin return GPR[24]; end
+function R24 := value : Bits(64) begin GPR[24] := value; end
+function R25 -> Bits(64) begin return GPR[25]; end
+function R25 := value : Bits(64) begin GPR[25] := value; end
+function R26 -> Bits(64) begin return GPR[26]; end
+function R26 := value : Bits(64) begin GPR[26] := value; end
+function R27 -> Bits(64) begin return GPR[27]; end
+function R27 := value : Bits(64) begin GPR[27] := value; end
+function R28 -> Bits(64) begin return GPR[28]; end
+function R28 := value : Bits(64) begin GPR[28] := value; end
+function R29 -> Bits(64) begin return GPR[29]; end
+function R29 := value : Bits(64) begin GPR[29] := value; end
+function R30 -> Bits(64) begin return GPR[30]; end
+function R30 := value : Bits(64) begin GPR[30] := value; end
+function R31 -> Bits(64) begin return GPR[31]; end
+function R31 := value : Bits(64) begin GPR[31] := value; end
+
+// Byte, word, and doubleword registers. Writes of a byte or word leave the
+// other bits of the full register unchanged, and writes of a doubleword clear
+// its upper half (SDM Vol. 1, General-Purpose Registers in 64-Bit
+// Mode).
+function AL -> Bits(8) begin return GPR[0][7:0]; end
+function AL := value : Bits(8) begin GPR[0][7:0] := value; end
+function AH -> Bits(8) begin return GPR[0][15:8]; end
+function AH := value : Bits(8) begin GPR[0][15:8] := value; end
+function AX -> Bits(16) begin return GPR[0][15:0]; end
+function AX := value : Bits(16) begin GPR[0][15:0] := value; end
+function CL -> Bits(8) begin return GPR[1][7:0]; end
+function CL := value : Bits(8) begin GPR[1][7:0] := value; end
+function CH -> Bits(8) begin return GPR[1][15:8]; end
+function CH := value : Bits(8) begin GPR[1][15:8] := value; end
+function DL -> Bits(8) begin return GPR[2][7:0]; end
+function DL := value : Bits(8) begin GPR[2][7:0] := value; end
+function DH -> Bits(8) begin return GPR[2][15:8]; end
+function DH := value : Bits(8) begin GPR[2][15:8] := value; end
+function ESP -> Bits(32) begin return GPR[4][31:0]; end
+function ESP := value : Bits(32) begin GPR[4] := Zero_Extend(value, 64); end
+function DX -> Bits(16) begin return GPR[2][15:0]; end
+function DX := value : Bits(16) begin GPR[2][15:0] := value; end
+function BL -> Bits(8) begin return GPR[3][7:0]; end
+function BL := value : Bits(8) begin GPR[3][7:0] := value; end
+function BH -> Bits(8) begin return GPR[3][15:8]; end
+function BH := value : Bits(8) begin GPR[3][15:8] := value; end
+function SPL -> Bits(8) begin return GPR[4][7:0]; end
+function SPL := value : Bits(8) begin GPR[4][7:0] := value; end
+function BPL -> Bits(8) begin return GPR[5][7:0]; end
+function BPL := value : Bits(8) begin GPR[5][7:0] := value; end
+function SIL -> Bits(8) begin return GPR[6][7:0]; end
+function SIL := value : Bits(8) begin GPR[6][7:0] := value; end
+function DIL -> Bits(8) begin return GPR[7][7:0]; end
+function DIL := value : Bits(8) begin GPR[7][7:0] := value; end
+
+// Instruction pointer (SDM Vol. 1, Instruction Pointer).
+var RIP : Bits(64);
+
+// RFLAGS (SDM Vol. 1, EFLAGS Register).
+bitfield RFLAGS_Type = {
+    CF           => [0],
+    RESERVED_ONE => [1],
+    PF           => [2],
+    AF           => [4],
+    ZF           => [6],
+    SF           => [7],
+    TF           => [8],
+    IF           => [9],
+    DF           => [10],
+    OF           => [11],
+    IOPL         => [13:12],
+    NT           => [14],
+    RF           => [16],
+    VM           => [17],
+    AC           => [18],
+    VIF          => [19],
+    VIP          => [20],
+    ID           => [21],
+    RESERVED_ZERO => [63:22, 15, 5, 3]
+} : Bits(64);
+
+var RFLAGS : RFLAGS_Type;
+
+// Control registers (SDM Vol. 3A, Control Registers).
+bitfield CR0_Type = {
+    PE => [0],
+    MP => [1],
+    EM => [2],
+    TS => [3],
+    ET => [4],
+    NE => [5],
+    WP => [16],
+    AM => [18],
+    NW => [29],
+    CD => [30],
+    PG => [31],
+    RESERVED => [63:32, 28:19, 17, 15:6]
+} : Bits(64);
+
+bitfield CR3_Type = {
+    PWT     => [3],
+    PCD     => [4],
+    LAM_U57 => [61],
+    LAM_U48 => [62]
+} : Bits(64);
+
+bitfield CR4_Type = {
+    VME        => [0],
+    PVI        => [1],
+    TSD        => [2],
+    DE         => [3],
+    PSE        => [4],
+    PAE        => [5],
+    MCE        => [6],
+    PGE        => [7],
+    PCE        => [8],
+    OSFXSR     => [9],
+    OSXMMEXCPT => [10],
+    UMIP       => [11],
+    LA57       => [12],
+    VMXE       => [13],
+    SMXE       => [14],
+    FSGSBASE   => [16],
+    PCIDE      => [17],
+    OSXSAVE    => [18],
+    KL         => [19],
+    SMEP       => [20],
+    SMAP       => [21],
+    PKE        => [22],
+    CET        => [23],
+    PKS        => [24],
+    UINTR      => [25],
+    LASS       => [27],
+    LAM_SUP    => [28],
+    FRED       => [32],
+    RESERVED   => [63:33, 31:29, 26, 15]
+} : Bits(64);
+
+var CR0 : CR0_Type;
+var CR2 : Bits(64);
+var CR3 : CR3_Type;
+var CR4 : CR4_Type;
+var CR8 : Bits(64);
+
+// Extended control register 0. The type also holds the supervisor state
+// components of IA32_XSS in the bitmaps of XSAVE (SDM Vol. 1, XSAVE-Supported
+// Features and State-Component Bitmaps).
+bitfield XCR0_Type = {
+    X87         => [0],
+    SSE         => [1],
+    AVX         => [2],
+    BNDREG      => [3],
+    BNDCSR      => [4],
+    KMASK       => [5],
+    ZMM_Hi256   => [6],
+    Hi16_ZMM    => [7],
+    RTIT        => [8],
+    PKRU        => [9],
+    PASID       => [10],
+    CET_U       => [11],
+    CET_S       => [12],
+    HDC         => [13],
+    UINTR       => [14],
+    ARCH_LBR    => [15],
+    HWP         => [16],
+    XTILECONFIG => [17],
+    XTILEDATA   => [18],
+    APX_F       => [19]
+} : Bits(64);
+
+var XCR0 : XCR0_Type;
+
+// XINUSE, the state components that are not in their initial configuration,
+// which XGETBV with ECX = 1 reports masked by XCR0 (SDM Vol. 1, Processor
+// Tracking of XSAVE-Managed State).
+var XINIT_BV : Bits(64);
+
+// Debug registers (SDM Vol. 3B, Debug Registers).
+var DR0 : Bits(64);
+var DR1 : Bits(64);
+var DR2 : Bits(64);
+var DR3 : Bits(64);
+
+bitfield DR6_Type = {
+    B   => [3:0],
+    BLD => [11],
+    BD  => [13],
+    BS  => [14],
+    BT  => [15],
+    RTM => [16]
+} : Bits(64);
+
+bitfield DR7_Type = {
+    L0   => [0],
+    G0   => [1],
+    L1   => [2],
+    G1   => [3],
+    L2   => [4],
+    G2   => [5],
+    L3   => [6],
+    G3   => [7],
+    LE   => [8],
+    GE   => [9],
+    RTM  => [11],
+    GD   => [13],
+    RW0  => [17:16],
+    LEN0 => [19:18],
+    RW1  => [21:20],
+    LEN1 => [23:22],
+    RW2  => [25:24],
+    LEN2 => [27:26],
+    RW3  => [29:28],
+    LEN3 => [31:30]
+} : Bits(64);
+
+var DR6 : DR6_Type;
+var DR7 : DR7_Type;
+
+// MXCSR (SDM Vol. 1, MXCSR Control and Status Register). The published code
+// reads DAZ16 and FTZ16, which would control denormal FP16 values, but the
+// SDM gives them no positions and describes MXCSR[31:16] as reserved and FP16
+// denormals as never treated as zero. RESERVED therefore covers bits 16 and
+// 17 as well, so that writes setting DAZ16 or FTZ16 fault and both stay zero.
+bitfield MXCSR_Type = {
+    IE              => [0],
+    DE              => [1],
+    ZE              => [2],
+    OE              => [3],
+    UE              => [4],
+    PE              => [5],
+    Exception_Flags => [5:0],
+    DAZ             => [6],
+    IM              => [7],
+    DM              => [8],
+    ZM              => [9],
+    OM              => [10],
+    UM              => [11],
+    PM              => [12],
+    Exception_Masks => [12:7],
+    RC              => [14:13],
+    FTZ             => [15],
+    DAZ16           => [16],
+    FTZ16           => [17],
+    RESERVED        => [31:16]
+} : Bits(32);
+
+var MXCSR : MXCSR_Type;
+
+// Vector and opmask registers (SDM Vol. 1, Programming with Intel AVX-512).
+var ZMM : array [32] of Bits(512);
+var K : array [8] of Bits(64);
+
+// Protection-key rights for user pages (SDM Vol. 3A, Protection Keys).
+var PKRU : Bits(32);
+
+// Shadow-stack pointer, also the layout of a supervisor shadow-stack token
+// (SDM Vol. 1, Control-flow Enforcement Technology).
+bitfield SSP_Type = {
+    Busy          => [0],
+    Reserved      => [2:1],
+    LinearAddress => [63:3]
+} : Bits(64);
+
+var SSP : SSP_Type;
+
+// User-interrupt flag (SDM Vol. 3A, User Interrupts).
+var UIF : Bit;
+
+// MPX bounds registers and their configuration and status. The upper bound
+// is held in one's complement form.
+bitfield BND_Type = {
+    LB => [63:0],
+    UB => [127:64]
+} : Bits(128);
+
+var BND : array [4] of BND_Type;
+var BNDCFGU : Bits(64);
+
+bitfield BNDSTATUS_Type = {
+    EC  => [1:0],
+    ABD => [63:2]
+} : Bits(64);
+
+var BNDSTATUS : BNDSTATUS_Type;

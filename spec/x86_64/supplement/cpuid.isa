@@ -1,0 +1,121 @@
+// Processor features and parameters that the CPUID instruction reports
+// (SDM Vol. 2, CPUID). A configuration of the specification sets them.
+
+// Feature flags.
+var CPUID_ADX : Boolean;
+var CPUID_AESNI : Boolean;
+var CPUID_AES_WIDE : Boolean;
+var CPUID_AMX_COMPLEX : Boolean;
+var CPUID_AMX_TILE : Boolean;
+var CPUID_APX_F : Boolean;
+var CPUID_AVX : Boolean;
+var CPUID_AVX512_FP16 : Boolean;
+var CPUID_BMI1 : Boolean;
+var CPUID_BMI2 : Boolean;
+var CPUID_BUS_LOCK_DETECT : Boolean;
+var CPUID_CET_IBT : Boolean;
+var CPUID_CET_SS : Boolean;
+var CPUID_CLDEMOTE : Boolean;
+var CPUID_CPL0_RESTRICT : Boolean;
+var CPUID_DE : Boolean;
+var CPUID_ENQCMD : Boolean;
+var CPUID_FCS_FDS_DEPRECATION : Boolean;
+var CPUID_FDP_EXCPTN_ONLY : Boolean;
+var CPUID_FRED : Boolean;
+var CPUID_FSGSBASE : Boolean;
+var CPUID_FXSR : Boolean;
+var CPUID_GFNI : Boolean;
+var CPUID_HLE : Boolean;
+var CPUID_HRESET : Boolean;
+var CPUID_INVD_DISABLE_POST_BIOS_DONE : Boolean;
+var CPUID_INVPCID : Boolean;
+var CPUID_KEY_LOCKER : Boolean;
+var CPUID_LA57 : Boolean;
+var CPUID_LAHF_SAHF_64 : Boolean;
+var CPUID_LAM : Boolean;
+var CPUID_LASS : Boolean;
+var CPUID_LKGS : Boolean;
+var CPUID_LZCNT : Boolean;
+var CPUID_MCE : Boolean;
+var CPUID_MMX : Boolean;
+var CPUID_MONITOR : Boolean;
+var CPUID_MSRLIST : Boolean;
+var CPUID_MSR_IMM : Boolean;
+var CPUID_NOBACKUP : Boolean;
+var CPUID_NO_DECRYPT_RESTRICT : Boolean;
+var CPUID_NO_ENCRYPT_RESTRICT : Boolean;
+var CPUID_PAE : Boolean;
+var CPUID_PCID : Boolean;
+var CPUID_PCONFIG : Boolean;
+var CPUID_PGE : Boolean;
+var CPUID_PKS : Boolean;
+var CPUID_PKU : Boolean;
+var CPUID_PSE : Boolean;
+var CPUID_PTTT : Boolean;
+var CPUID_PTWRITE : Boolean;
+var CPUID_RAND_IWKEY : Boolean;
+var CPUID_RDPID : Boolean;
+var CPUID_RDTSCP : Boolean;
+var CPUID_RTM : Boolean;
+var CPUID_SHA : Boolean;
+var CPUID_SHA512 : Boolean;
+var CPUID_SM3 : Boolean;
+var CPUID_SM4 : Boolean;
+var CPUID_SMAP : Boolean;
+var CPUID_SMEP : Boolean;
+var CPUID_SMX : Boolean;
+var CPUID_SSE : Boolean;
+var CPUID_TRIGGER_DR_MATCH : Boolean;
+var CPUID_TSC : Boolean;
+var CPUID_TSXLDTRK : Boolean;
+var CPUID_UC_LOCK_DISABLE : Boolean;
+var CPUID_UINTR : Boolean;
+var CPUID_UIRET_UIF : Boolean;
+var CPUID_UMIP : Boolean;
+var CPUID_USER_MSR : Boolean;
+var CPUID_VAES : Boolean;
+var CPUID_VME : Boolean;
+var CPUID_VMX : Boolean;
+var CPUID_WAITPKG : Boolean;
+var CPUID_XGETBV1 : Boolean;
+var CPUID_XSAVE : Boolean;
+
+// The state components of leaf 0DH that XCR0 can enable, and the offsets of
+// the state components in the standard format of XSAVE that leaf 0DH reports
+// in EBX, which XSAVE::Get_Block_Offset reads despite the COMP in their
+// names.
+var CPUID_APX_COMP_OFFSET : Bits(32);
+var CPUID_AVX3_ZMM_15_0_COMP_OFFSET : Bits(32);
+var CPUID_AVX3_ZMM_31_16_COMP_OFFSET : Bits(32);
+var CPUID_Arch_LBRs_COMP_OFFSET : Bits(32);
+var CPUID_CET_Supervisor_COMP_OFFSET : Bits(32);
+var CPUID_CET_User_COMP_OFFSET : Bits(32);
+var CPUID_EAX_0x0000000D_ECX_0x00000000_EAX : Bits(32);
+var CPUID_EAX_0x0000000D_ECX_0x00000000_EDX : Bits(32);
+var CPUID_HWP_COMP_OFFSET : Bits(32);
+var CPUID_KMASK_COMP_OFFSET : Bits(32);
+var CPUID_PASID_COMP_OFFSET : Bits(32);
+var CPUID_PKRU_COMP_OFFSET : Bits(32);
+var CPUID_Processor_Trace_COMP_OFFSET : Bits(32);
+var CPUID_UINT_COMP_OFFSET : Bits(32);
+var CPUID_XTILECFG_XSAVE_COMP_OFFSET : Bits(32);
+var CPUID_XTILEDATA_XSAVE_COMP_OFFSET : Bits(32);
+
+// The version of architectural performance monitoring and the numbers of
+// counters and the fixed counters of leaf 0AH, and the bitmaps of the
+// general-purpose and fixed counters of leaf 23H, subleaf 1.
+var CPUID_VERSION : Bits(8);
+var CPUID_FIXED_COUNTERS : Bits(32);
+var CPUID_FIXED_CTR_MASK : Bits(32);
+var CPUID_GP_COUNTERS : Bits(32);
+var CPUID_NUM_FIXED_CTR : Bits(8);
+var CPUID_NUM_GP_CTRS : Bits(8);
+
+// The tile palettes of leaf 1DH and the TMUL parameters of leaf 1EH.
+var CPUID_MAX_PALETTE : Bits(32);
+var CPUID_TMUL_MAXK : Bits(8);
+var CPUID_TMUL_MAXN : Bits(16);
+
+// The registers EAX, EBX, ECX, and EDX that CPUID returns for a leaf and
+// subleaf.
+__builtin function Get_CPUID_Value(leaf : Bits(32), subleaf : Bits(32)) -> (Bits(32), Bits(32), Bits(32), Bits(32));
