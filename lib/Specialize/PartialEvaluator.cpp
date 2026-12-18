@@ -638,6 +638,7 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
   }
   case ConfiguredCall::Kind::Cut: {
     SmallVector<Value> operands;
+    SmallVector<Attribute> names;
     SmallVector<int64_t> parameters;
     for (auto [i, a] : llvm::enumerate(args)) {
       Type type = callee.getArgumentTypes()[i];
@@ -672,6 +673,8 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
       if (!v)
         return Step::Failed;
       operands.push_back(v);
+      auto name = callee.getArgAttrOfType<StringAttr>(i, "isa.name");
+      names.push_back(name ? name : StringAttr::get(op.getContext()));
     }
     SmallVector<Type> resultTypes;
     for (Value r : op.getResults()) {
@@ -686,6 +689,10 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
         callee->hasAttr("isa.setter"),
         parameters.empty() ? DenseI64ArrayAttr()
                            : b.getDenseI64ArrayAttr(parameters));
+    if (llvm::any_of(names, [](Attribute n) {
+          return !llvm::cast<StringAttr>(n).getValue().empty();
+        }))
+      cut->setAttr("isa.names", b.getArrayAttr(names));
     if (callee->hasAttr("isa.qualifier") &&
         callee->getAttrOfType<StringAttr>("isa.qualifier").getValue() ==
             "noreturn") {
@@ -4788,5 +4795,23 @@ OwningOpRef<ModuleOp> isakit::spec::specialize(ModuleOp module,
     err << "specialization error: the static IR does not verify\n";
     return nullptr;
   }
+  // A root whose outcomes do not include Retired ends with an exception, a
+  // cut that does not return, or a failed check on every input. An
+  // instruction that always traps is one, and so is one whose decode checks
+  // a feature that the configuration does not implement.
+  for (auto func : result->getOps<func::FuncOp>())
+    for (auto [i, type] : llvm::enumerate(func.getResultTypes())) {
+      auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
+      auto outcome = llvm::dyn_cast<ISA::EnumType>(type);
+      if (!output || output.getValue() != "outcome" || !outcome)
+        continue;
+      SmallVector<StringRef> labels;
+      for (Attribute label : outcome.getLabels())
+        labels.push_back(llvm::cast<StringAttr>(label).getValue());
+      if (!llvm::is_contained(labels, "Retired"))
+        err << "specialization warning: the root " << func.getSymName()
+            << " never retires, its outcomes are " << llvm::join(labels, ", ")
+            << "\n";
+    }
   return result;
 }

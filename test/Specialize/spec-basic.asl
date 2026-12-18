@@ -32,7 +32,7 @@
 
 // A cut becomes an abstract operation.
 // CHECK-LABEL: func.func @load(
-// CHECK: isa.cut @Read(%{{.*}}) : (i5) -> i8
+// CHECK: isa.cut @Read(%{{.*}}) {isa.names = ["address"]} : (i5) -> i8
 
 // CHECK-NOT: !ap.bits
 // CHECK-NOT: {{ ap\.(int|bits|real)\.}}

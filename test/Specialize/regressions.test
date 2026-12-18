@@ -126,8 +126,8 @@
 ; ENUM: isa.enum.eq
 
 ; CUTS-DAG: isa.cut @Halt(
-; CUTS-DAG: isa.cut @Mem(%{{[0-9]+}}) parameters [8] : (i4) -> i8
-; CUTS-DAG: isa.cut @Mem(%{{[0-9]+}}, %{{[0-9]+}}) setter parameters [8] : (i8, i4) -> ()
+; CUTS-DAG: isa.cut @Mem(%{{[0-9]+}}) parameters [8] {isa.names = ["address"]} : (i4) -> i8
+; CUTS-DAG: isa.cut @Mem(%{{[0-9]+}}, %{{[0-9]+}}) setter parameters [8] {isa.names = ["value", "address"]} : (i8, i4) -> ()
 
 ; WHOLE: func.func @wh(%arg0: i4 {isa.input = "encoding[3:0]"}, %arg1: !hw.array<4xi8> {isa.input = "global:R"})
 ; WHOLE-SAME: -> (!isa.enum<"Outcome", ["Retired"]> {isa.output = "outcome"}, !hw.array<4xi8> {isa.output = "global:R"})
@@ -138,7 +138,7 @@
 ; INTWIDTH-LABEL: func.func @b(
 ; INTWIDTH-SAME: i2 {isa.output = "global:N"}
 
-; SINT: isa.cut @Note(%{{[0-9]+}}) : (i2) -> ()
+; SINT: isa.cut @Note(%{{[0-9]+}}) {isa.names = ["v"]} : (i2) -> ()
 
 ; DYNSHAPE-LABEL: func.func @arb(
 ; DYNSHAPE-COUNT-4: isa.arbitrary : i{{8|16|32|64}}

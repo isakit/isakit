@@ -163,7 +163,9 @@ def ISA_CutOp : ISA_Op<"cut", [MemoryEffects<[MemRead, MemWrite]>]> {
     overloads apart, and the static IR does not contain it. The backends
     model the operation without its body. `setter` marks the setter of an
     accessor, and `parameters` holds the static values of the parameters of
-    the callee, which are not operands.
+    the callee, which are not operands. The discardable attribute `isa.names`
+    holds the names of the arguments of the callee that are operands, with an
+    empty name for an unnamed argument.
 
     ```mlir
     %r = isa.cut @Mem(%address, %desc) parameters [64]
