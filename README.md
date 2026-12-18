@@ -13,12 +13,11 @@ language frontends. The next goal is to support Intel's ISA language, used to
 specify Intel's official semantics of x86-64. In the future we may also support
 Sail in order to be able to import the official RISC-V specification.
 
+---
+
 ![ISAKit compiler pipeline](assets/pipeline.svg)
 
 ---
-
-You can use ISAKit to prove things about the Arm specification itself or about
-Arm programs or Arm instructions.
 
 Now that formal verification is becoming widespread thanks to AI agents, is it
 critical for our proofs to be derived from official sources via
