@@ -1,19 +1,5 @@
-pinned:
-  config.base.xlen: '64'
-  config.base.E: 'false'
-  config.base.hpmcounter_width_bits: '64'
-  config.base.hpmevent_width_bits: '56'
-  config.memory.physaddr_bits: '56'
-  config.memory.asidlen: '16'
-  config.memory.vmidlen: '14'
-  config.extensions.D.supported: 'true'
-  config.extensions.H.geilen: '63'
-  config.extensions.Smcsrind.miselectlen: '12'
-  config.extensions.Sscsrind.siselectlen: '12'
-  config.extensions.V.vlen_exp: '8'
-  config.extensions.V.elen_exp: '6'
-  config.extensions.Sdtrig.num_triggers: '8'
-functions:
-  - name: addi_x3_x2
-    function: isakit_instruction
-    encoding: 'xxxxxxxxxxxx 00010 000 00011 0010011'
+# ADDI x3, x2, imm on an RV64 hart.
+include: rv64.yaml
+encodings:
+  - encoding: 'xxxxxxxxxxxx 00010 000 00011 0010011'
+    name: addi_x3_x2

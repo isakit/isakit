@@ -1,0 +1,46 @@
+; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit -o %t.msgpack --isakit-encodings %t.json --all-modules riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
+; RUN: isakit --encodings %t.json --encodings-of itype | FileCheck %s --check-prefix=ITYPE
+; RUN: isakit --encodings %t.json --encodings-of LR_W_AQ | FileCheck %s --check-prefix=NAMES
+; RUN: isakit --encodings %t.json --encodings-of MUL | FileCheck %s --check-prefix=MUL
+; RUN: isakit --encodings %t.json --encodings-of 'xxxxxxx xxxxx xxxxx 000 xxxxx 0000111' | FileCheck %s --check-prefix=LOADS
+; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/addi.yaml --check 100 --emit mlir 2>%t.err | FileCheck %s
+; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/rv64.yaml --select ADDI --check 100 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYMBOLIC
+; REQUIRES: sail, sail-riscv
+
+; The operations of the class itype are encodings of their own, and the prefetch hints
+; take their words from ORI.
+; ITYPE: ADDI {{ *}}xxxxxxxxxxxxxxxxx000xxxxx0010011  addi  addi <rd>, <rs1>, <imm>
+; ITYPE: ORI {{ *}}xxxxxxxxxxxxxxxxx110xxxxx0010011  ori  ori <rd>, <rs1>, <imm>
+; ITYPE-NEXT: except xxxxxxx00011xxxxx110000000010011
+; ITYPE-NEXT: except xxxxxxx00001xxxxx110000000010011
+; ITYPE-NEXT: except xxxxxxx00000xxxxx110000000010011
+
+; The ordering bits of a load-reserved are part of its name.
+; NAMES: LR_W_AQ {{ *}}000101000000xxxxx010xxxxx0101111  lr.w.aq  lr.w.aq <rd>, (<rs1>)
+
+; An encoding named like its constructor selects only itself, since classes
+; have lower-case names.
+; MUL: MUL  0000001xxxxxxxxxx000xxxxx0110011  mul
+; MUL-NOT: MULH
+
+; The vector loads of 8-bit elements take their words from the floating-point
+; load of the unsupported width 1, which shares their funct3.
+; LOADS: FLB {{ *}}xxxxxxxxxxxxxxxxx000xxxxx0000111  flb
+; LOADS: except 000000x00000xxxxx000xxxxx0000111
+; LOADS: VLE8_V {{ *}}000000x00000xxxxx000xxxxx0000111  vle8.v
+
+; ADDI with fixed registers reads the immediate, the PC, and x2, and writes the
+; PC, the next PC, and x3.
+; CHECK: func.func @addi_x3_x2(%arg0: i12 {isa.input = "encoding[31:20]"}, %arg1: i64 {isa.input = "global:PC"}, %arg2: i64 {isa.input = "global:x2"})
+; CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]> {isa.output = "outcome"}, i64 {isa.output = "global:PC"}, i64 {isa.output = "global:nextPC"}, i64 {isa.output = "global:x3"})
+; CHECK: %[[FOUR:.*]] = hw.constant 4 : i64
+; CHECK: %[[SIGN:.*]] = comb.extract %arg0 from 11 : (i12) -> i1
+; CHECK: %[[PC:.*]] = comb.add %arg1, %[[FOUR]] : i64
+; CHECK: %[[HIGH:.*]] = comb.replicate %[[SIGN]] : (i1) -> i52
+; CHECK: %[[IMM:.*]] = comb.concat %[[HIGH]], %arg0 : i52, i12
+; CHECK: %[[SUM:.*]] = comb.add %arg2, %[[IMM]] : i64
+; CHECK: return %{{.*}}, %[[PC]], %[[PC]], %[[SUM]]
+
+; ADDI selected by name leaves the registers to the encoding.
+; SYMBOLIC: func.func @ADDI(%arg0: i5 {isa.input = "encoding[11:7]"}, %arg1: i17 {isa.input = "encoding[31:15]"}
+; SYMBOLIC-SAME: attributes {isa.encoding = "xxxxxxxxxxxxxxxxx000xxxxx0010011"}

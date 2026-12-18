@@ -5,13 +5,17 @@
    symbolic. It applies the rewrites below and writes the result with
    [Encode]. With --isakit-dump it also writes the AST in the dump format of
    isakit-sail-ast, and with --isakit-check it compares the decoded output with
-   the original AST using [Check]. *)
+   the original AST using [Check]. With --isakit-encodings it writes the
+   encoding tree of the model, which [Encodings] extracts from the AST before
+   the rewrites. *)
 
 open Libsail
 open Interactive.State
 
 let opt_check = ref false
 let opt_dump = ref None
+let opt_encodings = ref None
+let opt_encodings_function = ref "isakit_instruction"
 
 let options =
   [
@@ -23,7 +27,18 @@ let options =
       Arg.String (fun f -> opt_dump := Some f),
       "write the serialized AST in the dump format of isakit-sail-ast"
     );
+    ( Flag.create ~prefix:["isakit"] ~arg:"file" "encodings",
+      Arg.String (fun f -> opt_encodings := Some f),
+      "write the encoding tree of the clauses of encdec"
+    );
+    ( Flag.create ~prefix:["isakit"] ~arg:"name" "encodings-function",
+      Arg.Set_string opt_encodings_function,
+      "the function that executes every encoding of the tree"
+    );
   ]
+
+let write_encodings ast _ _ =
+  Option.iter (fun f -> Encodings.run ~function_name:!opt_encodings_function f ast) !opt_encodings
 
 (* The rewrites of the C backend that remove mappings, string patterns,
    undefined values, negated patterns, and compound assignments. Outcomes are
@@ -65,6 +80,6 @@ let isakit_target out_file { ast; default_sail_dir; _ } =
   if !opt_check then Check.run ~sail_dir out ast
 
 let () =
-  Target.register ~name:"isakit" ~options ~rewrites ~supports_runtime_config:true ~supports_abstract_types:true
+  Target.register ~name:"isakit" ~options ~pre_rewrites_hook:write_encodings ~rewrites ~supports_runtime_config:true ~supports_abstract_types:true
     isakit_target
   |> ignore
