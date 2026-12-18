@@ -426,6 +426,15 @@ void ModuleImporter::declareFunction(const asl::FuncDecl *d) {
                                  FunctionType::get(context, inputs, results));
   for (unsigned i = 0; i < d->parameters.size(); ++i)
     op.setArgAttr(i, "isa.parameter", UnitAttr::get(context));
+  // The names of the arguments, without the prefix that aslref gives the
+  // locals of its standard library.
+  for (auto [i, arg] : llvm::enumerate(
+           llvm::concat<const asl::Parameter>(d->parameters, d->args))) {
+    StringRef name = arg.name;
+    name.consume_front("__stdlib_local_");
+    if (!name.empty())
+      op.setArgAttr(i, "isa.name", StringAttr::get(context, name));
+  }
   if (d->qualifier) {
     static const char *const names[] = {"pure", "readonly", "noreturn"};
     op->setAttr(

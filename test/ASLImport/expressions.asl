@@ -5,7 +5,7 @@
 type Color of enumeration { Red, Green, Blue };
 
 // Each operator with a precondition is guarded by an assertion.
-// CHECK-LABEL: func.func @IntOps(%arg0: !ap.int, %arg1: !ap.int) -> !ap.int
+// CHECK-LABEL: func.func @IntOps(%arg0: !ap.int {isa.name = "a"}, %arg1: !ap.int {isa.name = "b"}) -> !ap.int
 // CHECK: isa.assert %{{.*}}, "division by a non-positive value"
 // CHECK: isa.assert %{{.*}}, "inexact division"
 // CHECK: ap.int.div %arg0, %arg1
@@ -25,7 +25,7 @@ begin
 end;
 
 // Type parameters lead the arguments, and widths are attached as facts.
-// CHECK-LABEL: func.func @BitsOps(%arg0: !ap.int {isa.parameter}, %arg1: !ap.bits, %arg2: !ap.bits, %arg3: !ap.int)
+// CHECK-LABEL: func.func @BitsOps(%arg0: !ap.int {isa.name = "N", isa.parameter}, %arg1: !ap.bits {isa.name = "x"}, %arg2: !ap.bits {isa.name = "y"}, %arg3: !ap.int {isa.name = "i"})
 // CHECK: %[[X:.*]] = ap.bits.assume_width %arg1, %arg0
 // CHECK: %[[Y:.*]] = ap.bits.assume_width %arg2, %arg0
 // CHECK: %[[AND:.*]] = ap.bits.and %[[X]], %[[Y]]
@@ -117,7 +117,7 @@ begin
   return RoundDown((a / 2.0) * n);
 end;
 
-// CHECK-LABEL: func.func @Enums(%arg0: !isa.enum<"Color", ["Red", "Green", "Blue"]>)
+// CHECK-LABEL: func.func @Enums(%arg0: !isa.enum<"Color", ["Red", "Green", "Blue"]> {isa.name = "c"})
 // CHECK: %[[G:.*]] = isa.enum.constant "Green"
 // CHECK: isa.enum.eq %arg0, %[[G]]
 func Enums(c: Color) => boolean

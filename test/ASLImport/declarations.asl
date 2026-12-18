@@ -24,7 +24,7 @@ begin
   return (Origin, c);
 end;
 
-// CHECK-LABEL: func.func @Wide(%arg0: !ap.int {isa.parameter}, %arg1: !ap.bits)
+// CHECK-LABEL: func.func @Wide(%arg0: !ap.int {isa.name = "N", isa.parameter}, %arg1: !ap.bits {isa.name = "x"})
 // CHECK-SAME: attributes {isa.qualifier = "pure"}
 // CHECK: ap.bits.assume_width %arg1, %arg0
 // CHECK: call @Zeros
