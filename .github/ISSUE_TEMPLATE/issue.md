@@ -1,3 +1,8 @@
+---
+name: Issue
+about: Report a bug or request a feature
+---
+
 <!--
 Please provide an overview of the issue, specifying if the issue is a feature
 request or a bug report. Your overview must describe your motivation for
