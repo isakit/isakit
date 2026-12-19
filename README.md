@@ -10,7 +10,9 @@ it possible to use official specifications for ISA semantics in proofs.
 
 ISAKit supports Arm's Architecture Specification Language (ASL), Intel's ISA Specification
 Language (ISL), and Sail, and can
-process the official specifications for AArch64, x86-64, and RISC-V.
+process the official specifications for AArch64, x86-64, and RISC-V. It is
+built on top of [MLIR](https://mlir.llvm.org/) and
+[CIRCT](https://circt.llvm.org/) from the LLVM project.
 
 ---
 
