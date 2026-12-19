@@ -377,7 +377,9 @@ llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
                                    name + ": " + message);
   };
-  for (const auto &[from, to] : config.replaced) {
+  for (const auto &replacement : config.replaced) {
+    const auto &from = replacement.first;
+    const auto &to = replacement.second;
     if (llvm::is_contained(config.cuts, from) ||
         llvm::is_contained(config.cuts, to))
       return error("the function " +
