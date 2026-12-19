@@ -31,6 +31,16 @@ save:
   ret
   .size save, .-save
 
+  .p2align 4
+mask:
+  .quad 0x08090a0b0c0d0e0f, 0x0001020304050607
+  .globl constant
+  .type constant, @function
+constant:
+  movdqa xmm0, xmmword ptr [rip + mask]
+  ret
+  .size constant, .-constant
+
   .globl padded
   .type padded, @function
 padded:

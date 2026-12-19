@@ -18,8 +18,62 @@ namespace Isakit
     a + b - a = b := by
   rw [BitVec.add_comm, BitVec.add_sub_cancel]
 
-attribute [isakit_exec] BitVec.sub_self BitVec.add_assoc BitVec.reduceAdd
-  BitVec.ofNat_eq_ofNat
+attribute [isakit_exec] BitVec.sub_self BitVec.add_zero BitVec.add_assoc
+  BitVec.reduceAdd BitVec.ofNat_eq_ofNat
+
+theorem add_sub_of_sub {w : Nat} (x a b c : BitVec w) (h : a - b = c) :
+    x + a - b = x + c := by
+  rw [← h, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
+
+theorem sub_add_of_sub {w : Nat} (x a b c : BitVec w) (h : b - a = c) :
+    x - a + b = x + c := by
+  rw [← h, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc,
+    BitVec.add_comm (-a)]
+
+theorem add_eq_sub {w : Nat} (x a b : BitVec w) : x + (a - b) = x - (b - a) := by
+  rw [BitVec.sub_eq_add_neg x, BitVec.neg_sub, BitVec.add_comm (-b),
+    ← BitVec.sub_eq_add_neg]
+
+theorem add_sub_of_sub' {w : Nat} (x a b c : BitVec w) (h : b - a = c) :
+    x + a - b = x - c := by
+  rw [add_sub_of_sub x a b _ rfl, add_eq_sub, h]
+
+theorem sub_add_of_sub' {w : Nat} (x a b c : BitVec w) (h : a - b = c) :
+    x - a + b = x - c := by
+  rw [sub_add_of_sub x a b _ rfl, add_eq_sub, h]
+
+open Lean Meta Simp in
+/-- Combines the literals of an addition and a subtraction, as of the offset of
+the PC and a negative displacement, into one of them with the smaller
+literal. -/
+def combineLiterals (e x a b : Expr) (add sub : Name) (fwd : Bool) :
+    SimpM Step := do
+  let some ⟨w, av⟩ ← getBitVecValue? a | return .continue
+  let some ⟨w', bv⟩ ← getBitVecValue? b | return .continue
+  if hw : w' = w then
+    let bv := hw ▸ bv
+    -- The sum of the two literals with their signs, and its negation.
+    let up := if fwd then av - bv else bv - av
+    let down := -up
+    let (thm, op, c, l, r) := if up.toNat ≤ down.toNat
+      then (add, ``HAdd.hAdd, up, if fwd then a else b, if fwd then b else a)
+      else (sub, ``HSub.hSub, down, if fwd then b else a, if fwd then a else b)
+    let c := toExpr c
+    let h ← mkDecideProof (← mkEq (← mkAppM ``HSub.hSub #[l, r]) c)
+    let new ← mkAppM op #[x, c]
+    let proof := mkAppN (mkConst thm) #[toExpr w, x, a, b, c, h]
+    return .visit { expr := new, proof? := ← mkExpectedTypeHint proof (← mkEq e new) }
+  return .continue
+
+simproc [isakit_exec] reduceAddSub ((_ + _ - _ : BitVec _)) := fun e => do
+  let_expr HSub.hSub _ _ _ _ y b ← e | return .continue
+  let_expr HAdd.hAdd _ _ _ _ x a ← y | return .continue
+  combineLiterals e x a b ``add_sub_of_sub ``add_sub_of_sub' true
+
+simproc [isakit_exec] reduceSubAdd ((_ - _ + _ : BitVec _)) := fun e => do
+  let_expr HAdd.hAdd _ _ _ _ y b ← e | return .continue
+  let_expr HSub.hSub _ _ _ _ x a ← y | return .continue
+  combineLiterals e x a b ``sub_add_of_sub ``sub_add_of_sub' false
 
 open Lean Meta Simp in
 /-- Reads the element at a literal index of an array through updates at

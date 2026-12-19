@@ -244,6 +244,7 @@ func.func @effects(%a: i4 {isa.input = "encoding[3:0]"},
 // that another root accesses whole are elements of its field.
 // CHECK-LABEL: def plain {E : Type} [Env E] (s : State) (e : E) : Result E :=
 // CHECK: s.M (1#2)
+// CHECK: x{{[0-9]+}} + s.V - (3#8)
 // CHECK: M := (Isakit.update s.M (3#2) x{{[0-9]+}})
 func.func @plain(%v: i8 {isa.input = "global:V"},
                  %m1: i8 {isa.input = "global:M[1]"})
@@ -251,7 +252,8 @@ func.func @plain(%v: i8 {isa.input = "global:V"},
         i8 {isa.output = "global:V"}) {
   %one = hw.constant 1 : i8
   %n = comb.add %v, %one : i8
-  %w = comb.add %m1, %v : i8
+  %neg = hw.constant -3 : i8
+  %w = comb.add %m1, %v, %neg : i8
   %r = isa.enum.constant "Retired" : !O
   return %r, %w, %n : !O, i8, i8
 }

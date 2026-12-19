@@ -551,8 +551,21 @@ std::optional<std::string> Emitter::expression(Operation &op) {
     return "(" + expr.str() + ").getLsbD 0";
   };
 
+  if (isa<comb::AddOp>(op) && !isBool(op.getResult(0))) {
+    // The kernel evaluates a sum with a literal in as many steps as the value
+    // of the literal, so a literal with its top bit set is subtracted.
+    std::string text = x(0);
+    for (Value v : op.getOperands().drop_front()) {
+      auto constant = v.getDefiningOp<hw::ConstantOp>();
+      if (constant && constant.getValue().isNegative())
+        text += " - (" + literal(-constant.getValue()) + ")";
+      else
+        text += " + " + operand(v);
+    }
+    return text;
+  }
   if (isa<comb::AddOp, comb::XorOp>(op))
-    return variadic(isa<comb::AddOp>(op) ? "+" : "^^^", "^^");
+    return variadic("^^^", "^^");
   if (isa<comb::MulOp, comb::AndOp>(op))
     return variadic(isa<comb::MulOp>(op) ? "*" : "&&&", "&&");
   if (isa<comb::OrOp>(op))

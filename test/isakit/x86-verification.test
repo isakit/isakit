@@ -70,6 +70,12 @@
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=save --namespace=Save -o %t/save.lean 2> /dev/null
 ; RUN: cd %isakit_lean && %lean %t/save.lean
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=constant --namespace=Constant -o %t/constant.lean 2> /dev/null
+; RUN: FileCheck %s --check-prefix=CONSTANT < %t/constant.lean
+; RUN: cat %t/constant.lean %S/Inputs/x86_constant.lean > %t/constant.full.lean
+; RUN: cd %isakit_lean && %lean %t/constant.full.lean
 ; RUN: not isakit --encodings=%S/Inputs/window-32.json \
 ; RUN:   --program=%t/program.o --symbol=sum_pair --list 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=WINDOW
@@ -140,5 +146,8 @@
 ; PADDED-NEXT: (0x8#64, 0xc3#120),        -- c3  RET_NEAR
 ; PADDED-NEXT: -- invalid
 ; PADDED-NEXT: (0x9#64, 0x6#120),         -- 06  X86::Execute
+
+; A negative displacement is subtracted.
+; CONSTANT: s.RIP - (16#64)
 
 ; WINDOW: error: the instructions of {{.*}}program.o need an instruction window of 120 bits
