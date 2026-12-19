@@ -27,8 +27,9 @@
 #error "user mode requires a model that holds RIP, GPR, and RFLAGS"
 #endif
 
-#if !defined(ISAKIT_CUT_Instr_SYSCALL) || !defined(ISAKIT_CUT_Handle_Exception)
-#error "user mode requires the cuts Instr_SYSCALL and Handle_Exception"
+#if !defined(ISAKIT_CUT_Instr_SYSCALL) ||                                      \
+    !defined(ISAKIT_OUTCOME_Exception_X86__Event)
+#error "user mode requires the cut Instr_SYSCALL and the outcome of X86::Event"
 #endif
 
 // The load address of a position-independent executable.
@@ -64,7 +65,7 @@ const struct guest_abi guest_abi = {
 struct isakit_state *guest_state;
 FILE *runtime_log;
 const char *guest_path;
-struct guest_event last_event;
+bool syscall_pending;
 static uint64_t steps;
 
 _Noreturn void fatal(const char *format, ...) {
@@ -542,7 +543,7 @@ int main(int argc, char **argv) {
         decoded[slot].root = decode_prefixes(bytes, &decoded[slot].canonical,
                                              &decoded[slot].skip);
     }
-    last_event.kind = GUEST_EVENT_NONE;
+    syscall_pending = false;
     isakit_outcome outcome = ISAKIT_OUTCOME_Undecoded;
     unsigned skip = decoded[slot].skip;
     if (decoded[slot].root) {
@@ -568,30 +569,30 @@ int main(int argc, char **argv) {
     if (stats)
       count(&start);
     if (outcome == ISAKIT_OUTCOME_Retired) {
-      if (last_event.kind == GUEST_EVENT_NONE)
+      if (!syscall_pending)
         continue;
       // SYSCALL leaves the address of the next instruction in RCX and
       // RFLAGS in R11, as the kernel sees them.
-      if (last_event.kind == GUEST_EVENT_SYSCALL) {
-        s->GPR.e[RCX] = s->RIP;
-        s->GPR.e[R11] = s->RFLAGS;
-        syscall_run(s);
-        continue;
-      }
+      s->GPR.e[RCX] = s->RIP;
+      s->GPR.e[R11] = s->RFLAGS;
+      syscall_run(s);
+      continue;
     }
     char text[48];
     print_window(window, text);
-    if (outcome == ISAKIT_OUTCOME_Retired &&
-        last_event.kind == GUEST_EVENT_EXCEPTION)
-      fatal("%s (vector %u, error code 0x%x, address 0x%llx) at RIP 0x%llx, "
-            "bytes %s",
-            exception_name(last_event.vector), last_event.vector,
-            last_event.error_code, (unsigned long long)last_event.address,
+    if (outcome == ISAKIT_OUTCOME_Exception_X86__Event) {
+      unsigned vector = (unsigned)s->payload.X86__Event.vector;
+      if (s->payload.X86__Event.event_type ==
+          ISAKIT_Vectored_Event_Type_Hardware_Exception)
+        fatal("%s (vector %u, error code 0x%x, address 0x%llx) at RIP 0x%llx, "
+              "bytes %s",
+              exception_name(vector), vector,
+              (unsigned)s->payload.X86__Event.error_code,
+              (unsigned long long)s->payload.X86__Event.linear_address,
+              (unsigned long long)rip, text);
+      fatal("software interrupt %u at RIP 0x%llx, bytes %s", vector,
             (unsigned long long)rip, text);
-    if (outcome == ISAKIT_OUTCOME_Retired &&
-        last_event.kind == GUEST_EVENT_INTERRUPT)
-      fatal("software interrupt %u at RIP 0x%llx, bytes %s", last_event.vector,
-            (unsigned long long)rip, text);
+    }
     if (outcome == ISAKIT_OUTCOME_Undecoded)
       fatal("undefined instruction at RIP 0x%llx, bytes %s",
             (unsigned long long)rip, text);

@@ -89,15 +89,6 @@ static void build(const struct instruction *in) {
   __builtin___clear_cache((char *)code, (char *)code + 256);
 }
 
-static int vector;
-
-ISAKIT_CUT_Handle_Exception {
-  (void)s;
-  (void)a1;
-  (void)a2;
-  vector = a0;
-}
-
 static uint64_t random64(void) {
   return (uint64_t)rand() << 62 ^ (uint64_t)rand() << 31 ^ (uint64_t)rand();
 }
@@ -256,7 +247,6 @@ int main(int argc, char **argv) {
       s.FP87.e[6] = to_bits(r.st[0]);
       s.FP87.e[7] = to_bits(r.st[1]);
       isakit_b120 window = (isakit_b120)in->bytes[1] << 8 | in->bytes[0];
-      vector = -1;
       isakit_outcome o = isakit_step(&s, window);
 
       uint16_t status, tags;
@@ -265,7 +255,7 @@ int main(int argc, char **argv) {
       unsigned top = (unsigned)(s.FP87_Status >> 11) & 7;
       bool transcendental = in->domain != ANY;
       uint16_t ignored = transcendental ? 0x0200 : 0;
-      bool same = o == ISAKIT_OUTCOME_Retired && vector < 0 &&
+      bool same = o == ISAKIT_OUTCOME_Retired &&
                   ((uint16_t)s.FP87_Status & ~ignored) == (status & ~ignored) &&
                   (s.RFLAGS & 0x8d5) == (r.rflags & 0x8d5);
       for (unsigned k = 0; k < 8; ++k)

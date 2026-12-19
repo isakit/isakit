@@ -77,3 +77,26 @@ function X86::Unimplemented_Feature(name : String, continue_with_step : Boolean,
 begin
     assert continue_with_step;
 end
+
+// The delivery of an exception or an interrupt, which ends the instruction
+// with the type of the event, its vector, its error code, and the linear
+// address of a page fault. The vector has a width of its own, so that the
+// payload has one type in every root.
+exception X86::Event = {
+    event_type : Vectored_Event_Type,
+    vector : Bits(8),
+    error_code : Bits(32),
+    linear_address : Bits(64)
+};
+
+// The delivery of an exception, with the signature of Handle_Exception.
+function X86::Deliver_Exception!(vector : {0..255}, linear_address : Bits(64), error_code : Bits(32))
+begin
+    throw X86::Event{ event_type=>Hardware_Exception, vector=>Std::Bits::From_Integer(vector, 8), error_code=>error_code, linear_address=>linear_address };
+end
+
+// The delivery of an interrupt, with the signature of Handle_Vectored_Event.
+function X86::Deliver_Vectored_Event!(event_type : Vectored_Event_Type, vector : {0..255}, error_code : Bits(32), return_ip : Bits(64))
+begin
+    throw X86::Event{ event_type=>event_type, vector=>Std::Bits::From_Integer(vector, 8), error_code=>error_code, linear_address=>Zero(64) };
+end

@@ -11,31 +11,16 @@
 
 #include "../common/user.h"
 
+#include <stdbool.h>
+
 // The features that CPUID leaf 1 reports in EDX, the instructions of the
 // linux-user configuration, which the auxiliary vector reports as AT_HWCAP:
 // FPU, TSC, CX8, CMOV, MMX, FXSR, SSE, and SSE2.
 #define GUEST_CPUID_1_EDX UINT32_C(0x07808111)
 
-// The kinds of events that a root raises through its cuts, which the step
-// loop serves after the root returns.
-enum guest_event_kind {
-  GUEST_EVENT_NONE,
-  GUEST_EVENT_SYSCALL,
-  GUEST_EVENT_EXCEPTION,
-  GUEST_EVENT_INTERRUPT,
-};
-
-// The first event that the last root raised, with the vector, the error code,
-// and the linear address of an exception, or the vector of a software
-// interrupt.
-struct guest_event {
-  enum guest_event_kind kind;
-  unsigned vector;
-  uint32_t error_code;
-  uint64_t address;
-};
-
-extern struct guest_event last_event;
+// Whether the last root reached SYSCALL, which the step loop serves after the
+// root returns.
+extern bool syscall_pending;
 
 // Reads and writes size bytes of guest memory, at most 8, in little-endian
 // order on a host of either endianness.

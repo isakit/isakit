@@ -35,10 +35,6 @@ RD(128, isakit_b128)
 WR(32)
 WR(64)
 WR(128)
-ISAKIT_CUT_Handle_Exception {
-  printf("exception %d\n", (int)a0);
-  exit(1);
-}
 
 static unsigned long long r64(unsigned o) {
   unsigned long long v = 0;
@@ -75,6 +71,10 @@ static int run(struct isakit_state *s, unsigned modrm) {
   s->GPR.e[0] = BASE + 0x40;
   isakit_b120 instr = 0x48 | (0x0f << 8) | (0xae << 16) | (modrm << 24);
   isakit_outcome o = isakit_step(s, instr);
+  if (o == ISAKIT_OUTCOME_Exception_X86__Event) {
+    printf("exception %d\n", (int)s->payload.X86__Event.vector);
+    exit(1);
+  }
   if (o != ISAKIT_OUTCOME_Retired) {
     printf("outcome %s\n", isakit_outcome_names[o]);
     return 0;
@@ -111,7 +111,7 @@ int main(void) {
     a.ZMM.e[i] = (a.ZMM.e[i] >> 128 << 128) | (b.ZMM.e[i] & ~(isakit_b512)0 >> 384);
   for (int i = 0; i < 16; i++)
     a.ZMM.e[i] ^= 1;
-  isakit_A2 upper = a.ZMM;
+  typeof(a.ZMM) upper = a.ZMM;
   if (!run(&a, 0x08))
     return 1;
   int same = a.FP87_Control == b.FP87_Control && a.FP87_Status == b.FP87_Status &&

@@ -259,16 +259,6 @@ static void build(const struct instruction *in) {
   __builtin___clear_cache((char *)code, (char *)code + 256);
 }
 
-static int vector;
-
-ISAKIT_CUT_Handle_Exception {
-  (void)s;
-  (void)a1;
-  (void)a2;
-  if (vector < 0)
-    vector = a0;
-}
-
 // Runs an instruction of the model from the registers, and returns the
 // vector of the exception that it raised, or -1.
 static int model(const struct instruction *in, struct regs *r) {
@@ -290,9 +280,11 @@ static int model(const struct instruction *in, struct regs *r) {
   isakit_b120 window = 0;
   for (int i = in->length - 1; i >= 0; i--)
     window = window << 8 | in->bytes[i];
-  vector = -1;
   isakit_outcome o = isakit_step(&s, window);
-  if (o != ISAKIT_OUTCOME_Retired) {
+  int vector = -1;
+  if (o == ISAKIT_OUTCOME_Exception_X86__Event) {
+    vector = (int)s.payload.X86__Event.vector;
+  } else if (o != ISAKIT_OUTCOME_Retired) {
     printf("%s: outcome %s\n", in->name, isakit_outcome_names[o]);
     exit(1);
   }

@@ -2,11 +2,10 @@
 //
 // Defines the cuts of spec/x86_64/user.yaml apart from the floating-point
 // operations: the reads and writes of memory at linear addresses, which are
-// guest addresses, the delivery of exceptions and software interrupts and
-// SYSCALL, which the step loop serves after the root, the values that CPUID
-// reports, and the time-stamp counter. The I/O ports, IRET, and the
-// redirection of interrupts in virtual-8086 mode end the program. Each
-// definition is present only when the model has the cut.
+// guest addresses, SYSCALL, which the step loop serves after the root, the
+// values that CPUID reports, and the time-stamp counter. The I/O ports, IRET,
+// and the redirection of interrupts in virtual-8086 mode end the program.
+// Each definition is present only when the model has the cut.
 //
 //===----------------------------------------------------------------------===//
 
@@ -86,40 +85,10 @@ WRITE(256)
 WRITE(512)
 #endif
 
-static void raise_event(enum guest_event_kind kind, unsigned vector,
-                        uint32_t error_code, uint64_t address) {
-  if (last_event.kind != GUEST_EVENT_NONE)
-    return;
-  last_event.kind = kind;
-  last_event.vector = vector;
-  last_event.error_code = error_code;
-  last_event.address = address;
-}
-
-#ifdef ISAKIT_CUT_Handle_Exception
-// The arguments are the vector, the linear address of a page fault, and the
-// error code.
-ISAKIT_CUT_Handle_Exception {
-  (void)s;
-  raise_event(GUEST_EVENT_EXCEPTION, (unsigned)a0, (uint32_t)a2, (uint64_t)a1);
-}
-#endif
-
-#ifdef ISAKIT_CUT_Handle_Vectored_Event
-// The arguments are the type of the event, the vector, the error code, and
-// the address of the next instruction.
-ISAKIT_CUT_Handle_Vectored_Event {
-  (void)s;
-  (void)a0;
-  (void)a3;
-  raise_event(GUEST_EVENT_INTERRUPT, (unsigned)a1, (uint32_t)a2, 0);
-}
-#endif
-
 #ifdef ISAKIT_CUT_Instr_SYSCALL
 ISAKIT_CUT_Instr_SYSCALL {
   (void)s;
-  raise_event(GUEST_EVENT_SYSCALL, 0, 0, 0);
+  syscall_pending = true;
 }
 #endif
 

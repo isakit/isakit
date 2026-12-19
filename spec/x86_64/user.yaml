@@ -11,11 +11,12 @@
 # instruction. Memory is held at linear addresses: the translation of a
 # linear address is the address itself, and the reads and writes of physical
 # memory are cut at X86::Read_Memory and X86::Write_Memory with the address,
-# the size, and the value. The delivery of an exception is cut at
-# Handle_Exception with its vector, the delivery of a software interrupt at
-# Handle_Vectored_Event, the return of IRET in 64-bit mode at
-# Iret_Protected_Or_IA32e_Mode, and SYSCALL is cut at Instr_SYSCALL after
-# its checks, so that the runtime makes the system call and the step
+# the size, and the value. The delivery of an exception or a software
+# interrupt ends the instruction with the exception X86::Event of the
+# supplement, which holds the type of the event, its vector, its error code,
+# and the linear address of a page fault. The return of IRET in 64-bit mode
+# is cut at Iret_Protected_Or_IA32e_Mode, and SYSCALL is cut at Instr_SYSCALL
+# after its checks, so that the runtime makes the system call and the step
 # continues after the instruction. The x87 operations on 80-bit values, which
 # the SDM leaves unpublished, are cut for the runtime to compute, and so are
 # the platform functions that the SDM declares without bodies: the I/O ports,
@@ -52,6 +53,8 @@ replace:
   Physical_Mem_Read: X86::Physical_Read
   Physical_Mem_Write: X86::Physical_Write
   Unimplemented_Feature: X86::Unimplemented_Feature
+  Handle_Exception: X86::Deliver_Exception
+  Handle_Vectored_Event: X86::Deliver_Vectored_Event
   Read_GPR: X86::Read_GPR
   Write_GPR: X86::Write_GPR
   Read_GPR8: X86::Read_GPR8
@@ -70,8 +73,6 @@ replace:
   FP::Pack: Float::Pack
   FP::To_Int: Float::To_Int
 cuts:
-  - Handle_Exception
-  - Handle_Vectored_Event
   - Iret_Protected_Or_IA32e_Mode
   - Instr_SYSCALL
   - IO_Read

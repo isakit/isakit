@@ -54,12 +54,17 @@
 ; CHECK-NOT: isa.cut
 ; CHECK-LABEL: func.func @MFENCE(
 ; CHECK-NOT: isa.cut
+
+; The x87 addition and CPUID are cuts, and INT3 ends with the event of the
+; supplement in place of a cut.
 ; CHECK-LABEL: func.func @FADD_ST0_X87(
 ; CHECK: isa.cut @Emulate_FADD
 ; CHECK-LABEL: func.func @CPUID(
 ; CHECK: isa.cut @Get_CPUID_Value
 ; CHECK-LABEL: func.func @INT3(
-; CHECK: isa.cut @Handle_Vectored_Event
+; CHECK-SAME: "Exception_X86::Event"
+; CHECK-NOT: isa.cut @Handle_Vectored_Event
+; CHECK: return
 
 ; RESULT: 300 of 300 checks passed
 
