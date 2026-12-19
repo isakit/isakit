@@ -1294,6 +1294,10 @@ bool Machine::Impl::execute(Operation &op) {
         }
         return set(o, fromBuiltin(result, o.getType()));
       })
+      .Case([&](circt::comb::ParityOp o) {
+        APInt input = builtin(o.getInput());
+        return set(o, fromBuiltin(APInt(1, input.popcount() & 1), o.getType()));
+      })
       .Case([&](circt::comb::ReplicateOp o) {
         APInt part = builtin(o.getInput());
         APInt result = part;

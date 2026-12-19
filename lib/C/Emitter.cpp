@@ -253,12 +253,11 @@ private:
     return iface->window == 32 ? "uint32_t"
                                : "isakit_b" + std::to_string(iface->window);
   }
-  /// Returns a constant of the instruction window.
-  std::string windowLiteral(const APInt &v);
-  std::string matchCondition(const Encoding &e);
   void emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
                   ArrayRef<unsigned> set, const llvm::BitVector &known,
                   unsigned indent, llvm::raw_ostream &os);
+  void emitDecodeTable(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
+                       llvm::raw_ostream &os);
   void emitStep(llvm::raw_ostream &os);
 
   void encodeWords(const RuntimeValue &v, Type type,
@@ -778,6 +777,17 @@ std::optional<std::string> Emitter::expression(Operation &op) {
       text += (i ? " | " : "") + term;
     }
     return text + ")";
+  }
+  if (auto parity = dyn_cast<comb::ParityOp>(op)) {
+    // The parity of the exclusive or of the chunks of 64 bits of the input.
+    unsigned w = width(parity.getInput());
+    std::string in = x(0);
+    std::string chunks;
+    for (unsigned low = 0; low < std::max(w, 1u); low += 64)
+      chunks += (low ? " ^ " : "") + std::string("(unsigned long long)(") +
+                (low ? "(" + in + " >> " + std::to_string(low) + ")" : in) +
+                ")";
+    return cast("__builtin_parityll(" + chunks + ")");
   }
   if (auto replicate = dyn_cast<comb::ReplicateOp>(op)) {
     unsigned w = width(replicate.getInput());
@@ -1394,19 +1404,14 @@ void Emitter::emitHeader(llvm::raw_ostream &os) {
   os << "#endif // ISAKIT_MODEL_H\n";
 }
 
-std::string Emitter::windowLiteral(const APInt &v) {
-  if (iface->window == 32)
+/// Returns the condition under which a word matches an encoding.
+static std::string matchCondition(const Encoding &e) {
+  auto hex = [](const APInt &v) {
     return "0x" + llvm::toString(v, 16, /*Signed=*/false) + "u";
-  return literal(v);
-}
-
-/// Returns the condition under which an instruction matches an encoding.
-std::string Emitter::matchCondition(const Encoding &e) {
-  std::string text =
-      "(instr & " + windowLiteral(e.mask) + ") == " + windowLiteral(e.value);
+  };
+  std::string text = "(instr & " + hex(e.mask) + ") == " + hex(e.value);
   for (auto &[mask, value] : e.exclude)
-    text +=
-        " && (instr & " + windowLiteral(mask) + ") != " + windowLiteral(value);
+    text += " && (instr & " + hex(mask) + ") != " + hex(value);
   return text;
 }
 
@@ -1459,10 +1464,7 @@ void Emitter::emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
     if (!e.mask[*best] || e.value[*best])
       ones.push_back(i);
   }
-  if (iface->window == 32)
-    os << pad << "if (instr & (1u << " << *best << ")) {\n";
-  else
-    os << pad << "if ((instr >> " << *best << ") & 1) {\n";
+  os << pad << "if (instr & (1u << " << *best << ")) {\n";
   llvm::BitVector next = known;
   next.set(*best);
   emitDecode(roots, ones, next, indent + 2, os);
@@ -1471,18 +1473,98 @@ void Emitter::emitDecode(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
   os << pad << "}\n";
 }
 
+/// Emits the decoder of a window wider than a word as a table of the fixed
+/// bits and the exclusions of the roots, in buckets by the value of the first
+/// byte of the window, which the decoder searches in the order of the module.
+/// A root whose first byte leaves bits free is in the bucket of each value it
+/// admits. The table compiles in time linear in the roots, where a decision
+/// tree over the bits of a wide window repeats the roots that leave a bit
+/// free on both of its sides.
+void Emitter::emitDecodeTable(ArrayRef<std::pair<func::FuncOp, Encoding>> roots,
+                              llvm::raw_ostream &os) {
+  std::string window = windowType();
+  std::vector<std::vector<unsigned>> buckets(256);
+  for (auto [i, root] : llvm::enumerate(roots)) {
+    uint64_t mask = root.second.mask.extractBitsAsZExtValue(8, 0);
+    uint64_t value = root.second.value.extractBitsAsZExtValue(8, 0);
+    for (uint64_t byte = 0; byte < 256; ++byte)
+      if ((byte & mask) == value)
+        buckets[byte].push_back(i);
+  }
+  std::vector<unsigned> firstExclusion;
+  os << "static const struct {\n  " << window << " mask, value;\n"
+     << "} isakit_decode_exclusions[] = {\n";
+  unsigned exclusions = 0;
+  for (auto &[func, encoding] : roots) {
+    firstExclusion.push_back(exclusions);
+    for (auto &[mask, value] : encoding.exclude) {
+      os << "  {" << literal(mask) << ", " << literal(value) << "},\n";
+      ++exclusions;
+    }
+  }
+  firstExclusion.push_back(exclusions);
+  // An array has at least one element.
+  if (exclusions == 0)
+    os << "  {0, 0},\n";
+  os << "};\n\n";
+  os << "static const struct {\n  " << window << " mask, value;\n"
+     << "  unsigned exclusions, end;\n  isakit_root_fn root;\n"
+     << "} isakit_decode_entries[] = {\n";
+  std::vector<unsigned> starts;
+  unsigned entries = 0;
+  for (const std::vector<unsigned> &bucket : buckets) {
+    starts.push_back(entries);
+    for (unsigned i : bucket) {
+      const Encoding &e = roots[i].second;
+      os << "  {" << literal(e.mask) << ", " << literal(e.value) << ", "
+         << firstExclusion[i] << ", " << firstExclusion[i + 1] << ", "
+         << rootName(roots[i].first) << "},\n";
+      ++entries;
+    }
+  }
+  starts.push_back(entries);
+  if (entries == 0)
+    os << "  {0, 0, 0, 0, 0},\n";
+  os << "};\n\n";
+  os << "static const unsigned isakit_decode_buckets[257] = {";
+  for (auto [i, start] : llvm::enumerate(starts))
+    os << (i % 8 ? " " : "\n  ") << start << ",";
+  os << "\n};\n\n";
+  os << "isakit_root_fn isakit_decode(" << window << " instr) {\n"
+     << "  unsigned byte = (unsigned)(instr & 255);\n"
+     << "  for (unsigned i = isakit_decode_buckets[byte];\n"
+     << "       i < isakit_decode_buckets[byte + 1]; ++i) {\n"
+     << "    if ((instr & isakit_decode_entries[i].mask) !=\n"
+     << "        isakit_decode_entries[i].value)\n"
+     << "      continue;\n"
+     << "    unsigned j = isakit_decode_entries[i].exclusions;\n"
+     << "    while (j < isakit_decode_entries[i].end &&\n"
+     << "           (instr & isakit_decode_exclusions[j].mask) !=\n"
+     << "               isakit_decode_exclusions[j].value)\n"
+     << "      ++j;\n"
+     << "    if (j == isakit_decode_entries[i].end)\n"
+     << "      return isakit_decode_entries[i].root;\n"
+     << "  }\n"
+     << "  return 0;\n"
+     << "}\n\n";
+}
+
 void Emitter::emitStep(llvm::raw_ostream &os) {
   SmallVector<std::pair<func::FuncOp, Encoding>> roots;
   for (func::FuncOp func : iface->roots)
     if (std::optional<Encoding> encoding = encodingOf(func))
       roots.push_back({func, *encoding});
-  SmallVector<unsigned> set;
-  for (unsigned i = 0; i < roots.size(); ++i)
-    set.push_back(i);
   std::string window = windowType();
-  os << "isakit_root_fn isakit_decode(" << window << " instr) {\n";
-  emitDecode(roots, set, llvm::BitVector(iface->window), 2, os);
-  os << "}\n\n";
+  if (iface->window == 32) {
+    SmallVector<unsigned> set;
+    for (unsigned i = 0; i < roots.size(); ++i)
+      set.push_back(i);
+    os << "isakit_root_fn isakit_decode(" << window << " instr) {\n";
+    emitDecode(roots, set, llvm::BitVector(iface->window), 2, os);
+    os << "}\n\n";
+  } else {
+    emitDecodeTable(roots, os);
+  }
   os << "isakit_outcome isakit_step(struct isakit_state *s, " << window
      << " instr) "
         "{\n"

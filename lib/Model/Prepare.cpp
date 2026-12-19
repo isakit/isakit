@@ -93,7 +93,28 @@ LogicalResult isakit::model::prepare(ModuleOp module, StringRef backend) {
   pm.addPass(createLiftControlFlowToSCFPass());
   pm.addPass(createCanonicalizerPass());
   pm.addPass(createCSEPass());
-  return pm.run(module);
+  if (failed(pm.run(module)))
+    return failure();
+  // The canonicalizer turns the exclusive or of every bit of a value into a
+  // parity, which the backends compute as that exclusive or again.
+  SmallVector<comb::ParityOp> parities;
+  module.walk([&](comb::ParityOp op) { parities.push_back(op); });
+  for (comb::ParityOp op : parities) {
+    OpBuilder b(op);
+    Location loc = op.getLoc();
+    unsigned width = op.getInput().getType().getIntOrFloatBitWidth();
+    Value acc = hw::ConstantOp::create(b, loc, APInt(1, 0));
+    for (unsigned i = 0; i < width; ++i) {
+      Value bit = width == 1 ? op.getInput()
+                             : comb::ExtractOp::create(b, loc, b.getI1Type(),
+                                                       op.getInput(), i)
+                                   .getResult();
+      acc = comb::XorOp::create(b, loc, acc, bit);
+    }
+    op.replaceAllUsesWith(acc);
+    op.erase();
+  }
+  return success();
 }
 
 void isakit::model::expandClmul(ModuleOp module) {

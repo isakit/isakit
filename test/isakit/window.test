@@ -30,10 +30,14 @@
 ; SMT: (declare-const enc0 (_ BitVec 120))
 ; SAT: sat
 
-; The decision tree tests a bit of the window that splits the roots.
+; The decoder of a window wider than a word searches a table of the fixed
+; bits and the exclusions of the roots, in buckets by the first byte.
 ; C: isakit_outcome isakit_root_ADD_RR(struct isakit_state *s, isakit_b120 instr) {
+; C: isakit_decode_exclusions[] = {
+; C-NEXT: {((isakit_b120)0xFFFuwb), ((isakit_b120)0x1uwb)},
+; C: isakit_decode_entries[] = {
+; C-NEXT: {((isakit_b120)0xFFuwb), ((isakit_b120)0x1uwb), 0, 1, isakit_root_ADD_RR},
 ; C: isakit_root_fn isakit_decode(isakit_b120 instr) {
-; C-NEXT: if ((instr >> 5) & 1) {
-; C-NEXT: if ((instr & ((isakit_b120)0xFFuwb)) == ((isakit_b120)0x29uwb))
+; C-NEXT: unsigned byte = (unsigned)(instr & 255);
 
 ; RESULT: 200 of 200 checks passed
