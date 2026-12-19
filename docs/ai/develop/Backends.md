@@ -1,0 +1,83 @@
+# Backends
+
+The backends read static IR and need no configuration, since the attributes of
+the static IR (see [IR.md](IR.md)) name every input, output, and encoding.
+The user-facing shape of each output is in [../using/Lean.md](../using/Lean.md)
+and [../using/Simulation.md](../using/Simulation.md).
+
+## Shared model interface
+
+`lib/Model` (`include/isakit/Model/Model.h`) computes what the backends share:
+the state (every global path any root reads or writes, with a bounded integer
+at the widest width any root uses, and an array as one field when its length is
+known), the outcomes and payload types, the names of cuts (`cutName`), and the
+preparation passes that the Lean and SMT emitters run first. Lean and SMT
+therefore agree on the state by construction. Generated names must not collide
+with reserved names of the outputs, and the emitters quote or number names
+where needed.
+
+## Lean
+
+`lib/Lean/Emitter.cpp`. Preparation turns `isa.unreachable` exits into
+returns, lifts `cf` to `scf`, and runs canonicalize and cse. The emitter then
+writes structured `let`/`if` code per root, the `State`, `Outcome`, `Env`, and
+`Result` declarations, `step` and `stepAdvance`, the `memoryEnv` instance when
+the cuts allow it, and in program mode the program definitions and per-program
+`isakit_exec` lemmas (`program_length` and `fetch_*` by `rfl`, and `step_*`
+by `simp [step]`, so that the kernel does not unfold the roots). `--tests N`
+appends `#guard` checks that run each root on an `Isakit.Tape` environment against results computed by
+the interpreter. Lean output tests are in `test/Lean`.
+
+## SMT-LIB
+
+`lib/SMT`. `Conversion.cpp` converts a root to CIRCT's `smt` dialect, and the
+emitter inlines it into a solver scope whose declared constants stand for the
+states, environments, instruction, and implementation choices, asserts the
+relation, and prints with CIRCT's `ExportSMTLIB` after a header with the logic
+and enumeration labels. Cuts become uninterpreted functions, one per result
+plus one for the next environment. Tests in `test/SMT` check the relations
+with Z3.
+
+## C
+
+`lib/C/Emitter.cpp` works on the static IR directly, without structuring
+control flow.
+
+* `model.h` declares the types (`_BitInt` for bitvectors), the state struct,
+  the outcomes, the cuts, and the roots. `model.c` holds `isakit_step` and the
+  decoder, and `model-N.c` holds the roots when `--parts` is given.
+* Each root is `isakit_root_<name>(struct isakit_state *s, W instr)`, where `W`
+  is the type of the instruction window, and returns its outcome. Blocks are
+  labels in reverse post-order, block arguments are locals assigned before each `goto`, and arrays of the state
+  are updated in place when that preserves value semantics, which is when one
+  version is current at each point and no cut runs after an update. Otherwise
+  the root copies the array.
+* `isakit_decode` returns the root of an instruction, so the runtime can cache
+  decoding, and `isakit_step` runs the decoded root. For a 32-bit window the
+  decoder is a decision tree over free bits. For a wider window it is a table
+  bucketed by the first byte and searched in module order.
+* A cut is `isakit_cut_<name>(state, a0, a1, ...)`, defined by the runtime
+  using the macro `ISAKIT_CUT_<name>` as its head, so the runtime does not
+  name generated types and can test with `#ifdef` whether a model has the cut.
+  When roots narrow the fields of a structure argument differently, the cut
+  takes the widest version and calls convert.
+* Division guards and the zero value of `isa.arbitrary` keep the output free
+  of undefined behavior and consistent with the interpreter.
+* `--checks N` writes a program whose cuts journal their arguments and answer
+  from a tape, and compares outcomes, outputs, and journals with the
+  interpreter.
+
+`tools/isakit/isakit.cpp` writes the `--c-project` Makefile and copies the
+runtime parts for the architecture (`common`, the architecture directory, and
+`softfloat` for RISC-V and x86-64).
+
+## The C runtime
+
+`runtime/common` loads static ELF programs into a guest address space mapped
+directly onto a reserved host range and implements Linux system calls on the
+host. Each architecture directory has `main.c` (loader, initial stack, step
+loop), `cuts.c` (memory, system registers, exception and system call cuts), and
+architecture-specific files such as the floating-point cuts (`float.c`), the
+x87 operations of x86-64 (`x86_64/x87.c`), and `riscv64/hwprobe.c`. The
+simulator tests in `test/C` (`user-mode.test`, `riscv-user.test`,
+`x86-user.test`) run programs through generated models.

@@ -1,0 +1,102 @@
+# Configurations
+
+A configuration is a YAML file that describes the machine and selects the roots
+to specialize. The parser is `lib/Specialize/Config.cpp` and the parsed form is
+`isakit::spec::Config` in `include/isakit/Specialize/Config.h`. The shipped
+configurations in `spec/aarch64`, `spec/riscv`, and `spec/x86_64` (installed
+under `configs/` in the sysroot) begin with comments that explain the machine
+they describe, and are the best examples.
+
+```yaml
+include: el0.yaml
+features:
+  default: false
+  FEAT_FP: true
+impdef:
+  "Maximum Physical Address Size": 48
+pinned:
+  PSTATE.EL: '00'
+  _FPCR: '0000000000000000000000000000000000000xxxxx0000000000000000000000'
+cuts:
+  - Mem
+classes: [general, float]
+exclude:
+  - memcms
+encodings:
+  - CLZ_64_dp_1src
+  - encoding: '1 0 0 100010 0 xxxxxxxxxxxx 00010 00011'
+    name: add_x3_x2
+```
+
+## Keys
+
+| Key | Meaning |
+|---|---|
+| `include` | one file or a list, relative to this file, and the first key if present |
+| `window` | width in bits of the instruction window, taken from the encoding tree when omitted (32 for AArch64 and RISC-V, 120 for x86-64) |
+| `features` | map from feature to boolean, plus `default` for unlisted features and `selected` to implement every feature that a selected encoding needs |
+| `exclude-unimplemented` | leave out encodings whose features the configuration does not implement |
+| `impdef` | values of implementation choices, by string (`ImpDef*` calls) or by function name |
+| `pinned` | fixed values of globals or their fields and elements, by path |
+| `cuts` | functions that are not evaluated and become abstract operations of the model |
+| `replace` | map from function to replacement, calls to the first call the second |
+| `encodings` | selections from the encoding tree |
+| `functions` | roots given by function, without a tree |
+| `classes` | keep only selected encodings of these instruction classes |
+| `exclude` | drop encodings by name, or add bit patterns as exclusions of every encoding |
+
+## Machine
+
+**Features.** Every feature is static. `IsFeatureImplemented` folds to a
+constant, so an encoding that needs a missing feature decodes to its undefined
+behavior (or a NOP for hints).
+
+**Implementation choices.** A choice without an entry becomes an input of the
+model (an `Env` method in Lean), so the model stays general over it.
+
+**Pinned state.** Bitvectors are written in binary, integers in decimal,
+booleans as `true` or `false`, and enumerations by label. A bitvector of a
+mutable global outside an array may contain `x` bits, which stay inputs while
+the pinned bits fold. A path that ends with a pinned value changed ends with
+the outcome `Unpinned`, so callers must pass states whose pinned bits match.
+
+**Cuts.** A call to a cut function becomes an `isa.cut` operation, which is an
+`Env` method in Lean, an uninterpreted function in SMT-LIB, and an
+`isakit_cut_<name>` function that the C runtime defines. Memory accesses,
+exception entry, and system register accesses are the usual cuts. A cut's
+static parameters, such as access widths, become part of its name, as in
+`Mem_64`. A `noreturn` cut ends the instruction with outcome `Cut_<name>`.
+
+**Replacements.** `replace` substitutes a function of the specification or a
+supplement, which the x86-64 configurations use heavily. Calls inside the
+replacement still reach the original.
+
+## Includes
+
+Included files are read first. A feature, choice, or pinned path in the
+including file replaces the included value, and lists append without
+duplicates. `spec/aarch64/el0.yaml`, `spec/riscv/rv64.yaml`, and
+`spec/x86_64/user.yaml` are the shared bases.
+
+## Selections
+
+Each entry of `encodings` is a selector, or a mapping with `encoding` (the
+selector) and `name`. A selector is a pattern of the window width (`0`, `1`,
+`x`, with spaces and underscores ignored, most significant bit first), or the
+name of an encoding, encoding class, or group of the tree. A pattern selects
+every allocated encoding whose condition it intersects. Each selected encoding
+becomes a root named after the encoding, and an encoding name that appears
+more than once in the tree gets `_0`, `_1`, and so on. `name` renames the root
+and is only allowed when the selector selects one encoding.
+
+It is an error for a selection to select nothing, to name a missing class, or
+for two selections to overlap. Disjoint parts of one encoding may be selected
+under different names.
+
+## Functions
+
+An entry of `functions` has `function`, and optionally `name`, `encoding` (a
+pattern whose free runs become inputs), and `splits` (bit ranges such as
+`'31'` or `'23:22'`, specialized value by value). This form needs no encoding
+tree and is used by the tests in `test/Specialize`. Function roots come before
+selected roots.
