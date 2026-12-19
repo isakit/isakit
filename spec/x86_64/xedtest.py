@@ -1,7 +1,7 @@
 """Compares the decoder that decoder.py generates with Intel XED.
 
     python3 xedtest.py EXTRACTED_DIR XED_KIT [--variants N] [--seed S]
-        [--show N] [--random N]
+        [--show N] [--random N] [--tree TREE]
 
 XED_KIT is the kit directory of a built XED (obj/wkit after `python3
 mfile.py` in a checkout of intelxed/xed next to intelxed/mbuild), whose
@@ -24,15 +24,19 @@ checks, and the LOCK check of the selected iform, which raise #UD at
 decoding, and its checks that the destination differs from a source and that
 a mask is given, and every CPUID feature is present. With --random, the
 script also decodes random byte sequences and lists the XED iforms of those
-where the two differ without a known reason. Sequences
-of instructions that the SDM lacks are listed without failing, and the
-others fail the test. Disagreements that the SDM code explains are counted
+where the two differ without a known reason. With --tree, the sequences
+are N windows drawn from each encoding of the tree that encodings.py writes,
+and the script also fails when the model does not decode a window to the
+iform of its encoding, or to #UD for a destination equal to a source.
+Sequences of instructions that the SDM lacks are listed without failing, and
+the others fail the test. Disagreements that the SDM code explains are counted
 by reason (explain()), and the script reports the other mismatches by kind
 and fails when there are any.
 """
 
 import argparse
 import collections
+import json
 import os
 import random
 import subprocess
@@ -199,15 +203,56 @@ def model(code, decoding):
                 return "UD"
             if env["aaa"] == 0 and "Mask_0" in checks:
                 return "UD"
-            dest = env["R4"] << 4 | env["R"] << 3 | env["reg"]
-            src1 = env["v4"] << 4 | env["vvvv"]
-            src2 = env["X"] << 4 | env["B"] << 3 | env["rm"]
-            if ("Eq_dest_src1" in checks and dest == src1) or (
-                    "Eq_dest_src2" in checks and env["mod"] == 3
-                    and dest == src2):
+            if equal_registers(it, env):
                 return "UD"
             return it.data["xed_iform"]
     return "UD"
+
+
+def equal_registers(it, env):
+    """Returns whether an iform raises #UD for a destination register equal
+    to a source register."""
+    checks = {c for c, f in it.data["exception_checks"]}
+    dest = env["R4"] << 4 | env["R"] << 3 | env["reg"]
+    src1 = env["v4"] << 4 | env["vvvv"]
+    src2 = env["X"] << 4 | env["B"] << 3 | env["rm"]
+    return ("Eq_dest_src1" in checks and dest == src1) or (
+        "Eq_dest_src2" in checks and env["mod"] == 3 and dest == src2)
+
+
+def tree_windows(path, iforms, rng, count):
+    """Returns windows drawn from the conditions of the encodings of the tree
+    that encodings.py writes, each with the iform of its encoding. An
+    encoding is named after its iform, followed by two underscores and the
+    bytes of its form when it has any."""
+    with open(path) as f:
+        tree = json.load(f)
+    by_name = {it.name: it for it in iforms}
+    width = tree["window"]
+    cases = []
+
+    def walk(node):
+        for child in node.get("children", []):
+            walk(child)
+        for e in node.get("encodings", []):
+            it = by_name[e["name"].split("__")[0]]
+            pattern = e["condition"]["pattern"]
+            exclude = e["condition"]["exclude"]
+            drawn = 0
+            for _ in range(100 * count):
+                if drawn == count:
+                    break
+                bits = "".join(c if c != "x" else rng.choice("01")
+                               for c in pattern)
+                if any(all(x in ("x", b) for x, b in zip(q, bits))
+                       for q in exclude):
+                    continue
+                value = int(bits, 2)
+                cases.append((it, value.to_bytes(width // 8, "little")))
+                drawn += 1
+
+    walk(tree["root"])
+    return cases
 
 
 # Mismatches that the SDM code explains, as pages and iforms that raise #UD at
@@ -390,6 +435,11 @@ def main():
     parser.add_argument("--random", type=int, default=0, metavar="N",
                         help="also decode N random sequences and list what "
                         "XED decodes and the decoder does not")
+    parser.add_argument("--tree", metavar="TREE",
+                        help="decode windows drawn from the encodings of the "
+                        "tree of encodings.py instead of sequences "
+                        "synthesized from the iforms, and check that the "
+                        "model selects the iform of each encoding")
     args = parser.parse_args()
 
     data, iforms = decoder.load(args.extracted)
@@ -399,10 +449,41 @@ def main():
     rng = random.Random(args.seed)
     randoms = [random_sequence(rng) for _ in range(args.random)]
     cases = []
-    for it in iforms:
-        register = register_form(it)
-        for _ in range(args.variants):
-            cases.append((it, synthesize(rng, it, register)))
+    if args.tree:
+        cases = tree_windows(args.tree, iforms, rng, args.variants)
+    else:
+        for it in iforms:
+            register = register_form(it)
+            for _ in range(args.variants):
+                cases.append((it, synthesize(rng, it, register)))
+    # A window of the tree decodes to the iform of its encoding, or to #UD
+    # when the iform requires a destination that differs from a source.
+    outside = collections.Counter()
+    outside_examples = {}
+    for it, code in cases if args.tree else []:
+        ours = model(code, decoding)
+        if ours == it.data["xed_iform"]:
+            continue
+        if ours == "UD":
+            try:
+                env, space, m, pos = decode_context(code)
+            except Undefined:
+                env = None
+            if env and decoding.get((space, m, code[pos]), (False,))[0]:
+                modrm = code[pos + 1]
+                env.update(mod=modrm >> 6, reg=(modrm >> 3) & 7,
+                           rm=modrm & 7)
+                if equal_registers(it, env):
+                    continue
+        outside[it.name] += 1
+        outside_examples.setdefault(it.name, (code.hex(), ours))
+    if args.tree:
+        print(f"xedtest.py: {len(cases)} windows of the tree, "
+              f"{sum(outside.values())} that the model does not decode to "
+              f"the iform of their encoding")
+        for name, n in sorted(outside.items(), key=lambda x: -x[1])[:50]:
+            code, ours = outside_examples[name]
+            print(f"{n:6d}  {name}  {code}: model {ours}")
 
     with tempfile.TemporaryDirectory() as work:
         batch = compile_batch(args.xed_kit, work)
@@ -415,7 +496,10 @@ def main():
         known = set(subprocess.run([batch, "iforms"], capture_output=True,
                                    text=True, check=True).stdout.split())
     xed = result.stdout.split("\n")[:len(cases)]
-    xed = ["UD" if x == "LONG" else x for x in xed]
+    # A window of the tree may hold an instruction longer than 15 bytes,
+    # which Mem_Fetch rejects at execution.
+    if not args.tree:
+        xed = ["UD" if x == "LONG" else x for x in xed]
 
     by_xed = {}
     for it in iforms:
@@ -497,7 +581,7 @@ def main():
               f"where the decoder and XED differ for no known reason")
         for (kind, iform), n in sorted(missing.items(), key=lambda x: -x[1]):
             print(f"{n:6d}  {kind:15s} {iform}  {missing_examples[(kind, iform)]}")
-    sys.exit(1 if kinds else 0)
+    sys.exit(1 if kinds or outside else 0)
 
 
 if __name__ == "__main__":

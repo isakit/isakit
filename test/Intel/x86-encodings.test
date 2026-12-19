@@ -1,0 +1,49 @@
+; encodings.py writes the encoding tree of x86-64 with a window of 120 bits.
+; An encoding of a legacy iform has a form for each prefix that the iform
+; reads or that makes the decoder select it, a memory form excludes ModRM.mod
+; 11, a VEX iform of map 1 has the two-byte form, and the opcode of a register
+; leaves its low bits free.
+; REQUIRES: intel-sdm
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
+; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json \
+; RUN:   --sdm %intel_sdm 2>&1 | FileCheck %s --check-prefix=COUNT
+; RUN: isakit --encodings=%t/tree.json --encodings-of=legacy_map0_01 \
+; RUN:   | FileCheck %s --check-prefix=ADD
+; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --encodings-of=VADDPS_XMMdq_XMMdq_XMMdq__VEX2 \
+; RUN:   | FileCheck %s --check-prefix=VEX
+; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --encodings-of=VADDPS_ZMMf32_MASKmskw_ZMMf32_MEMf32_AVX512_MASK \
+; RUN:   | FileCheck %s --check-prefix=EVEX
+; RUN: isakit --encodings=%t/tree.json --encodings-of=PUSH \
+; RUN:   | FileCheck %s --check-prefix=PUSH
+; RUN: isakit --encodings=%t/tree.json --encodings-of=CBW_2__66 \
+; RUN:   | FileCheck %s --check-prefix=CBW
+; RUN: isakit --encodings=%t/tree.json --encodings-of=NOP_MEMv_GPRv_0F1C__F3 \
+; RUN:   | FileCheck %s --check-prefix=NOP
+
+; Every iform that the decoder may call has an encoding except the NOPs of
+; the reserved MPX opcodes, whose guards require MPX to be absent, and the
+; 16-bit form of CBW and a NOP of 0F 1C have the prefixes that select them.
+; COUNT: encodings.py: {{[0-9]+}} encodings, 2 iforms of the decoder without an encoding
+; COUNT-NEXT: NOP_GPRv_MEM_0F1B
+; COUNT-NEXT: NOP_GPRv_MEMv_0F1A
+
+; ADD: ADD_GPRv_GPRv_01  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11xxxxxx00000001  Add
+; ADD: ADD_GPRv_GPRv_01__66_REX  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11xxxxxx000000010100xxxx01100110  Add, 66 REX
+; ADD: ADD_LOCK_MEMv_GPRv  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0000000111110000  Add
+; ADD-NEXT: except xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11xxxxxx0000000111110000
+; ADD: ADD_MEMv_GPRv__GS_67_REX2  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx000000010xxxxxxx110101010110011101100101  Add, GS 67 REX2
+
+; VEX: VADDPS_XMMdq_XMMdq_XMMdq__VEX2  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11xxxxxx01011000xxxxx00011000101  Add Packed Single Precision Floating-Point Values, VEX2
+
+; EVEX: VADDPS_ZMMf32_MASKmskw_ZMMf32_MEMf32_AVX512_MASK  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx01011000010xxxxx0xxxxx00xxxxx00101100010  Add Packed Single Precision Floating-Point Values
+; EVEX-NEXT:                                                   except xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx11xxxxxx01011000010xxxxx0xxxxx00xxxxx00101100010
+
+; PUSH: PUSH_GPRv_50_0__REX  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx01010xxx01001xxx
+; PUSH: PUSH_GPRv_50_1  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx01010xxx
+
+; CBW: CBW_2__66  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1001100001100110
+; NOP: NOP_MEMv_GPRv_0F1C__F3  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx000xxx000111000000111111110011
