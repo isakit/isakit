@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 
-HERDTOOLS7_COMMIT=78da20ecd704eaf4518b488be0620ae586bbd137
+HERDTOOLS7_COMMIT=da12c35200d3ed57b9c099616c24d5f6f826f7af
 
 mkdir -p external
 if [ ! -e external/herdtools7 ]; then
