@@ -132,7 +132,7 @@
 ; Proofs run the branches of two_entry and nonzero on a symbolic register with
 ; the lemmas of isakit_exec, one taken when the condition holds and one when it
 ; does not.
-; TWO-LABEL: /-- The offset and the word of every instruction of `two_helper` and `two_entry`,
+; TWO-LABEL: /-- The offset and the window of every instruction of `two_helper` and `two_entry`,
 ; TWO-NEXT: with offsets from `two_helper`. -/
 ; TWO-NEXT: def program : List (BitVec 64 × BitVec 32) := [
 ; TWO-NEXT: -- two_entry
@@ -147,7 +147,7 @@
 ; TWO: theorem stepi_exit
 ; TWO: theorem run_exit
 
-; THREE: /-- The offset and the word of every instruction of `two_helper`, `two_entry`, and `sum_pair`,
+; THREE: /-- The offset and the window of every instruction of `two_helper`, `two_entry`, and `sum_pair`,
 ; THREE-NEXT: with offsets from `two_helper`. -/
 ; THREE: -- sum_pair
 ; THREE: -- two_entry

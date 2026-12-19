@@ -254,6 +254,7 @@ private:
   std::string windowType() const {
     return "BitVec " + std::to_string(iface->window);
   }
+  std::string pcField() const;
 
   void line(unsigned indent, const Twine &text);
   std::string fresh() {
@@ -1246,29 +1247,40 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
   os << "  { outcome := .Undecoded, state := s, env := e }\n\n";
 }
 
+/// Returns the field of the state that holds the address of the instruction,
+/// which is RIP in a model of x86-64 and PC in the others, or an empty string.
+std::string Emitter::pcField() const {
+  for (StringRef name : {"PC", "RIP"})
+    if (llvm::any_of(iface->fields,
+                     [&](const StateField &f) { return f.name == name; }))
+      return name.str();
+  return "";
+}
+
 /// Writes `stepAdvance`, which runs `step` and advances the PC past an
 /// instruction that retires without branching, and returns whether the model
-/// has it. A model whose state has no PC, whose roots never retire, or whose
-/// instruction window is not a word of 32 bits has no `stepAdvance`, and
-/// neither has one whose roots write the PC without a way to tell a branch
-/// apart. A model of a Sail specification whose roots that retire all write
-/// the PC has `stepAdvance` equal to `step`.
+/// has it. A model whose state has no PC or whose roots never retire has no
+/// `stepAdvance`. A model of a Sail specification or of the SDM whose roots
+/// that retire all write the PC has `stepAdvance` equal to `step`. Otherwise,
+/// a model whose instruction window is not a word of 32 bits has no
+/// `stepAdvance`, and neither has one whose roots write the PC without a way
+/// to tell a branch apart.
 bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   auto hasField = [&](StringRef name) {
     return llvm::any_of(iface->fields,
                         [&](const StateField &f) { return f.name == name; });
   };
-  if (!hasField("PC") || !llvm::is_contained(iface->outcomes, "Retired"))
-    return false;
-  if (iface->window != 32)
+  std::string pc = pcField();
+  if (pc.empty() || !llvm::is_contained(iface->outcomes, "Retired"))
     return false;
   // The roots of a Sail specification that retire write the PC, as the roots
-  // of spec/riscv/isakit.sail do through tick_pc.
+  // of spec/riscv/isakit.sail do through tick_pc, and so do those of the SDM,
+  // whose step writes RIP.
   auto writesPC = [&](func::FuncOp func) {
     for (unsigned i = 0; i < func.getNumResults(); ++i) {
       auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
       if (output && output.getValue().starts_with("global:") &&
-          iface->placeOf(output.getValue()).field == "PC")
+          iface->placeOf(output.getValue()).field == pc)
         return true;
     }
     return false;
@@ -1283,16 +1295,21 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
                               StringAttr::get(outcome.getContext(), "Retired"));
   };
   auto frontend = module->getAttrOfType<StringAttr>("isa.frontend");
-  if (frontend && frontend.getValue() == "sail" &&
+  if (frontend &&
+      (frontend.getValue() == "sail" || frontend.getValue() == "intel") &&
       llvm::all_of(iface->roots, [&](func::FuncOp func) {
         return !retires(func) || writesPC(func);
       })) {
-    os << "/-- Runs `step`, whose roots advance the PC themselves. -/\n";
+    os << "/-- Runs `step`, whose roots advance the " << pc
+       << " themselves. -/\n";
     os << "def stepAdvance {E : Type} [Env E] (s : State) (e : E) "
-          "(instr : BitVec 32) : Result E :=\n";
+          "(instr : "
+       << windowType() << ") : Result E :=\n";
     os << "  step s e instr\n\n";
     return true;
   }
+  if (iface->window != 32 || pc != "PC")
+    return false;
   // Every branch writes Branchtypetaken through Hint_Branch, so a label that
   // no branch writes shows that the instruction did not branch. Without the
   // field, a root that writes the PC is a branch that the model cannot tell
@@ -1356,14 +1373,17 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
 }
 
 /// Writes an instance of Env for Isakit.Memory when the model has no methods
-/// or every method is a memory access of one of two conventions, with a lemma
-/// of isakit_exec for each method. The Arm pseudocode reads and writes `Mem`,
-/// whose access descriptor the instance ignores. In the RISC-V user
-/// configuration, the instance answers the physical accesses `mem_read`,
-/// `mem_write_ea`, and `mem_write_value` at their address with `Ok`, gives the
-/// virtual address of an exception for `exception_vaddr`, and keeps the
-/// memory for the cuts `isakit_trap`, `isakit_unretired`, and
-/// `isakit_model_error`, which end instructions.
+/// or every method is a memory access of one of three conventions or a
+/// choice, with a lemma of isakit_exec for each method. The Arm pseudocode
+/// reads and writes `Mem`, whose access descriptor the instance ignores. In
+/// the RISC-V user configuration, the instance answers the physical accesses
+/// `mem_read`, `mem_write_ea`, and `mem_write_value` at their address with
+/// `Ok`, gives the virtual address of an exception for `exception_vaddr`, and
+/// keeps the memory for the cuts `isakit_trap`, `isakit_unretired`, and
+/// `isakit_model_error`, which end instructions. In the x86-64 user
+/// configuration, the instance answers `X86::Read_Memory` and
+/// `X86::Write_Memory` at their linear address. A choice is false, the first
+/// label, or zero, as in the C model.
 void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
   // The binders, the arguments, and the answer of a method.
   struct Answer {
@@ -1406,6 +1426,12 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
     return "{ tag := .Ok, Ok := " + value + ", Err := default }";
   };
   auto answerOf = [&](const Method &m) -> std::optional<Answer> {
+    if (m.kind == Method::Kind::Choice)
+      return Answer{"(m : Isakit.Memory)", "m",
+                    m.results.front().isInteger(1) ? "(m, false)"
+                                                   : "(m, Inhabited.default)"};
+    if (m.kind == Method::Kind::Bits)
+      return Answer{"(m : Isakit.Memory) (n : Nat)", "m n", "(m, 0#n)"};
     if (m.kind != Method::Kind::Cut)
       return std::nullopt;
     const SmallVector<Type> &ops = m.operands;
@@ -1474,26 +1500,45 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       a.value = "m";
       return a;
     }
+    if (m.callee == "X86::Read_Memory" && ops.size() == 2 &&
+        ops[0].isInteger(64) && m.results.size() == 1) {
+      std::optional<unsigned> w = byteWidth(m.results.front());
+      if (!w)
+        return std::nullopt;
+      a.value = "(m, m.read a0 " + std::to_string(*w) + ")";
+      return a;
+    }
+    if (m.callee == "X86::Write_Memory" && ops.size() == 3 &&
+        ops[0].isInteger(64) && byteWidth(ops[2]) && m.results.empty()) {
+      a.value = "m.write a0 " + std::to_string(*byteWidth(ops[2])) + " a2";
+      return a;
+    }
     return std::nullopt;
   };
   std::vector<Answer> answers;
-  bool arm = false;
+  bool arm = false, x86 = false, cuts = false;
   for (const Method &m : methods) {
+    cuts |= m.kind == Method::Kind::Cut;
     std::optional<Answer> answer = answerOf(m);
     if (!answer)
       return;
     arm |= m.callee == "Mem";
+    x86 |= StringRef(m.callee).starts_with("X86::");
     answers.push_back(std::move(*answer));
   }
-  if (arm &&
-      llvm::any_of(methods, [](const Method &m) { return m.callee != "Mem"; }))
+  if (arm && llvm::any_of(methods, [](const Method &m) {
+        return m.kind == Method::Kind::Cut && m.callee != "Mem";
+      }))
     return;
-  if (methods.empty())
+  if (!cuts)
     os << "/-- The environment of a flat memory, which the model does not "
           "access. -/\n";
   else if (arm)
     os << "/-- The environment of a flat memory, which answers every access "
           "to `Mem`\nand ignores its access descriptor. -/\n";
+  else if (x86)
+    os << "/-- The environment of a flat memory at linear addresses, which "
+          "answers every\naccess at its address. -/\n";
   else
     os << "/-- The environment of a flat memory, which answers every "
           "physical access at its\naddress, reports the virtual address of "
@@ -1520,9 +1565,21 @@ static std::string hexLiteral(uint64_t v, unsigned width) {
          std::to_string(width);
 }
 
-/// Returns the literal of an instruction word with all eight digits.
-static std::string wordLiteral(uint32_t word) {
-  return "0x" + llvm::utohexstr(word, /*LowerCase=*/true, 8) + "#32";
+/// Returns the hexadecimal digits of an instruction window, all eight for a
+/// word of 32 bits.
+static std::string windowDigits(const APInt &window) {
+  std::string digits = llvm::toString(window, 16, /*Signed=*/false,
+                                      /*formatAsCLiteral=*/false,
+                                      /*UpperCase=*/false);
+  if (window.getBitWidth() == 32 && digits.size() < 8)
+    digits.insert(0, 8 - digits.size(), '0');
+  return digits;
+}
+
+/// Returns the literal of an instruction window.
+static std::string windowLiteral(const APInt &window) {
+  return "0x" + windowDigits(window) + "#" +
+         std::to_string(window.getBitWidth());
 }
 
 /// Writes the listing of the program, `fetch`, `stepi`, and `run`, and the
@@ -1540,37 +1597,46 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   }
   if (options.instructions.empty())
     return fail(module.getLoc(), "the program has no instructions");
-  if (iface->window != 32)
-    return fail(module.getLoc(),
-                "a program needs roots with an instruction window of 32 bits");
-  os << "/-- The offset and the word of every instruction of " << functions;
+  for (const Instruction &inst : options.instructions)
+    if (inst.window.getBitWidth() != iface->window)
+      return fail(module.getLoc(), "the instructions of the program need an "
+                                   "instruction window of " +
+                                       Twine(inst.window.getBitWidth()) +
+                                       " bits");
+  std::string pc = pcField();
+  std::string window = windowType();
+  os << "/-- The offset and the window of every instruction of " << functions;
   if (options.symbols.size() > 1)
     os << ",\nwith offsets from `" << options.symbols.front() << "`";
   os << ". -/\n";
-  os << "def program : List (BitVec 64 × BitVec 32) := [\n";
-  size_t width = 0;
+  os << "def program : List (BitVec 64 × " << window << ") := [\n";
+  // The comments start two columns after the longest entry with its comma.
+  auto entryOf = [](const Instruction &inst) {
+    return "(" + hexLiteral(inst.offset, 64) + ", " +
+           windowLiteral(inst.window) + ")";
+  };
+  size_t column = 0;
   for (const Instruction &inst : options.instructions)
-    width = std::max(width, hexLiteral(inst.offset, 64).size());
+    column = std::max(column, entryOf(inst).size() + 3);
   for (auto [i, inst] : llvm::enumerate(options.instructions)) {
-    std::string entry = "(" + hexLiteral(inst.offset, 64) + ", " +
-                        wordLiteral(inst.word) + ")" +
-                        (i + 1 < options.instructions.size() ? "," : "");
+    std::string entry =
+        entryOf(inst) + (i + 1 < options.instructions.size() ? "," : "");
     if (!inst.label.empty())
       os << "  -- " << inst.label << "\n";
     os << "  " << entry;
     if (!inst.comment.empty())
-      os.indent(width + 20 - entry.size()) << "-- " << inst.comment;
+      os.indent(column - entry.size()) << "-- " << inst.comment;
     os << "\n";
   }
   os << "]\n\n";
   os << "/-- The instruction at offset `o` of the program. -/\n";
-  os << "def fetch (o : BitVec 64) : Option (BitVec 32) :=\n";
+  os << "def fetch (o : BitVec 64) : Option (" << window << ") :=\n";
   os << "  (program.find? (·.1 = o)).map (·.2)\n\n";
-  os << "/-- Runs the instruction at the PC of the program loaded at `base`. "
-        "-/\n";
+  os << "/-- Runs the instruction at the " << pc
+     << " of the program loaded at `base`. -/\n";
   os << "def stepi {E : Type} [Env E] (base : BitVec 64) (s : State) (e : E) "
         ": Result E :=\n";
-  os << "  match fetch (s.PC - base) with\n";
+  os << "  match fetch (s." << pc << " - base) with\n";
   os << "  | none => { outcome := .Undecoded, state := s, env := e }\n";
   os << "  | some w => stepAdvance s e w\n\n";
   std::string payloads;
@@ -1618,13 +1684,15 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   os << "/-- An instruction outside the program does not retire and leaves the "
         "state. -/\n";
   os << "theorem stepi_exit {E : Type} [Env E] (base : BitVec 64) (s : State) "
-        "(e : E)\n    (h : fetch (s.PC - base) = none) :\n";
+        "(e : E)\n    (h : fetch (s."
+     << pc << " - base) = none) :\n";
   os << "    stepi base s e = { outcome := .Undecoded, state := s, env := e } "
         ":= by\n";
   os << "  simp only [stepi, h]\n\n";
   os << "/-- A run from an instruction outside the program stops there. -/\n";
   os << "theorem run_exit {E : Type} [Env E] (base : BitVec 64) (n : Nat) "
-        "(s : State)\n    (e : E) (h : fetch (s.PC - base) = none) :\n";
+        "(s : State)\n    (e : E) (h : fetch (s."
+     << pc << " - base) = none) :\n";
   os << "    run base (n + 1) s e = { outcome := .Undecoded, state := s, "
         "env := e } := by\n";
   os << "  simp only [run, stepi, h]\n\n";
@@ -1633,25 +1701,24 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   for (const Instruction &inst : options.instructions)
     os << "@[isakit_exec] theorem fetch_" << llvm::utohexstr(inst.offset, true)
        << " : fetch " << hexLiteral(inst.offset, 64) << " = some "
-       << wordLiteral(inst.word) << " := rfl\n\n";
-  // The root that step selects for each word, which is the first whose
-  // encoding the word matches.
-  llvm::DenseSet<uint32_t> seen;
+       << windowLiteral(inst.window) << " := rfl\n\n";
+  // The root that step selects for each window, which is the first whose
+  // encoding the window matches.
+  llvm::StringSet<> seen;
   for (const Instruction &inst : options.instructions) {
-    if (!seen.insert(inst.word).second)
+    std::string digits = windowDigits(inst.window);
+    if (!seen.insert(digits).second)
       continue;
-    APInt word(32, inst.word);
-    std::string w = wordLiteral(inst.word);
+    std::string w = windowLiteral(inst.window);
     std::string selected = "{ outcome := .Undecoded, state := s, env := e }";
     for (func::FuncOp func : iface->roots) {
       std::optional<Encoding> encoding = encodingOf(func);
-      if (encoding && encoding->matches(word)) {
+      if (encoding && encoding->matches(inst.window)) {
         selected = rootName(func) + " s e " + w;
         break;
       }
     }
-    os << "@[isakit_exec] theorem step_"
-       << llvm::format_hex_no_prefix(inst.word, 8)
+    os << "@[isakit_exec] theorem step_" << digits
        << " {E : Type} [Env E] (s : State) (e : E) :\n";
     os << "    step s e " << w << " = " << selected << " := rfl\n\n";
   }

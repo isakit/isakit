@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "isa": "W32",
+  "release": null,
+  "window": 32,
+  "root": {
+    "name": "root",
+    "condition": {
+      "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "exclude": []
+    },
+    "children": []
+  }
+}

@@ -4,7 +4,7 @@ set(LLVM_LINK_COMPONENTS
   Support
 )
 
-add_llvm_executable(isakit isakit.cpp)
+add_llvm_executable(isakit isakit.cpp X86Length.cpp)
 llvm_update_compile_flags(isakit)
 
 target_link_libraries(isakit PRIVATE

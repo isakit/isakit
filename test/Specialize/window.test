@@ -41,9 +41,6 @@
 ; RUN:   2>&1 | FileCheck %s --check-prefix=SPLIT
 ; RUN: not isakit-spec %t/vle.mlir --config %S/Inputs/window/overlap.yaml \
 ; RUN:   2>&1 | FileCheck %s --check-prefix=OVERLAP
-; RUN: not isakit --config=%S/Inputs/window/vle.yaml \
-; RUN:   --encodings=%S/Inputs/window/vle-encodings.json --program=%t/none \
-; RUN:   --symbol=f --list 2>&1 | FileCheck %s --check-prefix=PROGRAM
 
 ; An excluded pattern of the configuration becomes an exclusion of the
 ; roots it overlaps, and the bytes after the opcode are one input.
@@ -78,4 +75,3 @@
 ; EMPTY: error: {{.*}}empty-encoding.yaml: an encoding has characters among 0, 1, and x
 ; SPLIT: error: too many assignments of split bits
 ; OVERLAP: error: {{.*}}overlap.yaml: two splits of add_rr overlap
-; PROGRAM: error: --program requires an instruction window of 32 bits

@@ -1,0 +1,9 @@
+# A selection of x86-64 instructions in user mode, of each kind that programs
+# use, for the tests of the SMT and Lean models.
+include: ../../../spec/x86_64/user.yaml
+encodings: [ADD_GPRv_GPRv_01__REX, SUB_GPRv_GPRv_29__REX, XOR_GPRv_GPRv_31,
+            CMP_GPRv_GPRv_39__REX, TEST_GPRv_GPRv__REX, IMUL_GPRv_GPRv__REX,
+            DIV_GPRv__REX, SHL_GPRv_IMMb_C1r4__REX, LEA_GPRv_AGEN__REX,
+            MOV_GPRv_IMMv__REX, MOV_GPRv_MEMv_1__REX, MOV_MEMv_GPRv_1__REX,
+            PUSH_GPRv_50_1, POP_GPRv_58_1, JZ_RELBRb_0, JMP_RELBRb_1,
+            CALL_NEAR_RELBRd, RET_NEAR, CMOVZ_GPRv_GPRv__REX, SYSCALL]

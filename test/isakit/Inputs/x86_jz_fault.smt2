@@ -1,0 +1,15 @@
+; JZ rel8 with the trap flag clear and ZF set raises #GP with error code 0,
+; and leaves RIP at the instruction, when its target is not canonical.
+(define-fun next () (_ BitVec 64) (bvadd s0.RIP #x0000000000000002))
+(define-fun target () (_ BitVec 64) (bvadd next ((_ sign_extend 56) ((_ extract 15 8) enc0))))
+(assert (distinct target ((_ sign_extend 16) ((_ extract 47 0) target))))
+(assert (= ((_ extract 6 6) s0.RFLAGS) #b1))
+(assert (= ((_ extract 8 8) s0.RFLAGS) #b0))
+(assert (= s0.Repeat_String_Operation #b0))
+(assert (= s0.MSRLIST__In_Process #b0))
+(assert (not (and (= outcome1 Outcome.Exception_X86__Event)
+                  (= payload1.X86__Event.event_type Vectored_Event_Type.Hardware_Exception)
+                  (= payload1.X86__Event.vector #x0d)
+                  (= payload1.X86__Event.error_code #x00000000)
+                  (= s1.RIP s0.RIP))))
+(check-sat)

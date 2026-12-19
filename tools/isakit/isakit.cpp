@@ -29,6 +29,8 @@
 #include "isakit/Specialize/PartialEvaluator.h"
 #include "isakit/Support/Version.h"
 
+#include "X86Length.h"
+
 #include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/HW/HWDialect.h"
 #include "mlir/Bytecode/BytecodeWriter.h"
@@ -441,11 +443,14 @@ struct Function {
 };
 } // namespace
 
-/// Reads the instructions of a function of an AArch64 or RISC-V ELF file,
-/// each at its offset from the start of the function. A RISC-V instruction is
-/// 16 bits when its two lowest bits are not both set, and is then the low half
-/// of its word. A relocation in the function of an object file is an error,
-/// since its instruction is incomplete before linking.
+/// Reads the instructions of a function of an AArch64, RISC-V, or x86-64 ELF
+/// file, each at its offset from the start of the function. An AArch64 or
+/// RISC-V instruction has a window of 32 bits. A RISC-V instruction is 16 bits
+/// when its two lowest bits are not both set, and is then the low half of its
+/// window. An x86-64 instruction occupies the low bytes of a window of 15
+/// bytes, the first in the least significant byte, with zero past its end. A
+/// relocation in the function of an object file is an error, since its
+/// instruction is incomplete before linking.
 static Expected<Function> readFunction(StringRef path, StringRef name) {
   using namespace llvm::object;
   auto error = [&](const Twine &message) {
@@ -457,11 +462,13 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
     return binary.takeError();
   const ObjectFile &file = *binary->getBinary();
   auto *elf = dyn_cast<ELFObjectFileBase>(&file);
-  if (!elf ||
-      (file.getArch() != Triple::aarch64 && file.getArch() != Triple::riscv64))
-    return error("not a little-endian AArch64 or RISC-V ELF file");
-  bool riscv = file.getArch() == Triple::riscv64;
-  unsigned align = riscv ? 2 : 4;
+  Triple::ArchType arch = file.getArch();
+  if (!elf || (arch != Triple::aarch64 && arch != Triple::riscv64 &&
+               arch != Triple::x86_64))
+    return error("not a little-endian AArch64, RISC-V, or x86-64 ELF file");
+  bool riscv = arch == Triple::riscv64;
+  bool x86 = arch == Triple::x86_64;
+  unsigned align = x86 ? 1 : riscv ? 2 : 4;
   for (const ELFSymbolRef &symbol : elf->symbols()) {
     Expected<StringRef> symbolName = symbol.getName();
     if (!symbolName)
@@ -506,6 +513,21 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
     Function function{name.str(), *address, size, (*section)->getIndex(), {}};
     const char *data = contents->data() + start;
     for (uint64_t offset = 0; offset < size;) {
+      if (x86) {
+        ArrayRef<uint8_t> rest(
+            reinterpret_cast<const uint8_t *>(data) + offset, size - offset);
+        std::optional<unsigned> length = isakit::x86InstructionLength(rest);
+        if (!length)
+          return error("the function " + name +
+                       " has no complete instruction at offset 0x" +
+                       utohexstr(offset, true));
+        APInt window(120, 0);
+        for (unsigned i = 0; i < *length; ++i)
+          window.insertBits(rest[i], 8 * i, 8);
+        function.instructions.push_back({offset, window, 8 * *length, "", ""});
+        offset += *length;
+        continue;
+      }
       uint32_t word;
       uint16_t half = support::endian::read16le(data + offset);
       if (riscv && (half & 0x1f) == 0x1f)
@@ -520,7 +542,7 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
                        " does not span whole instructions of its section");
         word = support::endian::read32le(data + offset);
       }
-      function.instructions.push_back({offset, word, "", ""});
+      function.instructions.push_back({offset, APInt(32, word), 32, "", ""});
       offset += riscv && (word & 3) != 3 ? 2 : 4;
     }
     return function;
@@ -528,16 +550,41 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
   return error("no symbol " + name);
 }
 
-/// Returns the name of the root of an instruction word of a program.
-static std::string wordRootName(uint32_t word) {
-  return "w" + utohexstr(word, true, 8);
+/// Returns the bytes of an instruction in hexadecimal, in memory order.
+static std::string instructionBytes(const isakit::lean::Instruction &inst,
+                                    StringRef separator = "") {
+  std::string text;
+  for (unsigned i = 0; i < inst.bits / 8; ++i) {
+    if (i)
+      text += separator;
+    text += utohexstr(inst.window.extractBitsAsZExtValue(8, 8 * i), true, 2);
+  }
+  return text;
 }
 
-/// Returns whether a word matches a pattern of 32 characters among 0, 1, and
-/// x, most significant bit first.
-static bool matchesPattern(StringRef pattern, uint32_t word) {
-  for (unsigned i = 0; i < 32; ++i) {
-    char bit = (word >> (31 - i)) & 1 ? '1' : '0';
+/// Returns the name of the root of an instruction of a program, from its word
+/// of 32 bits or from its bytes.
+static std::string instructionRootName(const isakit::lean::Instruction &inst) {
+  if (inst.window.getBitWidth() == 32)
+    return "w" + utohexstr(inst.window.getZExtValue(), true, 8);
+  return "x" + instructionBytes(inst);
+}
+
+/// Returns a description of an instruction for a warning.
+static std::string describeInstruction(const isakit::lean::Instruction &inst) {
+  if (inst.window.getBitWidth() == 32)
+    return "the word 0x" + utohexstr(inst.window.getZExtValue(), true, 8);
+  return "the instruction " + instructionBytes(inst, " ");
+}
+
+/// Returns whether a window matches a pattern of one character among 0, 1,
+/// and x for each bit, most significant bit first.
+static bool matchesPattern(StringRef pattern, const APInt &window) {
+  unsigned width = window.getBitWidth();
+  if (pattern.size() != width)
+    return false;
+  for (unsigned i = 0; i < width; ++i) {
+    char bit = window[width - 1 - i] ? '1' : '0';
     if (pattern[i] != 'x' && pattern[i] != bit)
       return false;
   }
@@ -545,19 +592,23 @@ static bool matchesPattern(StringRef pattern, uint32_t word) {
 }
 
 /// Reads the functions of --program and adds a selection of each distinct
-/// word to the configuration. The functions share a section, and the offset
-/// of an instruction is from the address of the first function given. A word
-/// that a
-/// root of the configuration already decodes keeps that root. A word that
-/// selects no encoding of the tree, or none that the classes and exclusions of
-/// the configuration leave in, has no root and warns, and step leaves it
+/// instruction to the configuration. The functions share a section, and the
+/// offset of an instruction is from the address of the first function given.
+/// The selection of an instruction fixes the bits that it occupies in its
+/// window. An instruction that a root of the configuration already decodes
+/// keeps that root. In a tree of variable-length instructions whose encodings
+/// all have one function, which decodes the whole window as X86::Execute
+/// does, an instruction that selects no encoding and that no excluded pattern
+/// of the configuration matches has a root of that function, which runs the
+/// decode of the specification on its bytes, as for a prefix that no form of
+/// the tree holds. Otherwise an instruction that selects no encoding of the
+/// tree, or one that selects none that the classes and exclusions of the
+/// configuration leave in, has no root and warns, and step leaves it
 /// undecoded.
 static bool addProgram(isakit::spec::Config &config,
                        std::vector<isakit::lean::Instruction> &instructions) {
   if (programSymbols.empty())
     return fail("--program requires --symbol");
-  if (config.window != 32)
-    return fail("--program requires an instruction window of 32 bits");
   std::vector<Function> functions;
   for (const std::string &name : programSymbols) {
     if (llvm::any_of(functions,
@@ -589,27 +640,46 @@ static bool addProgram(isakit::spec::Config &config,
       isakit::spec::readEncodings(encodingsFilename);
   if (!tree)
     return fail(toString(tree.takeError()));
-  if (tree->window != 32)
-    return fail("--program requires an instruction window of 32 bits");
+  unsigned width = functions.front().instructions.front().window.getBitWidth();
+  if (tree->window != width ||
+      (config.windowDeclared && config.window != width))
+    return fail("the instructions of " + programFilename +
+                " need an instruction window of " + Twine(width) + " bits");
   isakit::spec::Config existing = config;
   if (Error e = isakit::spec::expandRoots(existing, *tree))
     return fail(toString(std::move(e)));
+  // The function of every encoding of a tree of variable-length
+  // instructions, or empty when they differ.
+  std::string decoder;
+  Expected<std::vector<const isakit::spec::TreeEncoding *>> all =
+      isakit::spec::lookupEncodings(*tree, std::string(width, 'x'));
+  if (!all)
+    return fail(toString(all.takeError()));
+  for (const isakit::spec::TreeEncoding *e : *all) {
+    if (width == 32 || e->function != all->front()->function)
+      break;
+    if (e == all->back())
+      decoder = e->function;
+  }
   StringMap<std::string> comments;
-  // Returns the description of a word for the listing, adding a selection of
-  // a word that no root decodes yet.
+  // Returns the description of an instruction for the listing, adding a
+  // selection of an instruction that no root decodes yet.
   auto describe = [&](const Function &f,
                       const isakit::lean::Instruction &inst) -> std::string {
     std::string pattern;
-    for (int bit = 31; bit >= 0; --bit)
-      pattern += (inst.word >> bit) & 1 ? '1' : '0';
+    for (int bit = width - 1; bit >= 0; --bit)
+      pattern += unsigned(bit) >= inst.bits ? 'x'
+                 : inst.window[bit]         ? '1'
+                                            : '0';
     auto known = comments.find(pattern);
     if (known != comments.end())
       return known->second;
     std::string &comment = comments[pattern];
     for (const isakit::spec::Root &root : existing.roots)
-      if (!root.encoding.empty() && matchesPattern(root.encoding, inst.word) &&
+      if (!root.encoding.empty() &&
+          matchesPattern(root.encoding, inst.window) &&
           llvm::none_of(root.exclude, [&](const std::string &x) {
-            return matchesPattern(x, inst.word);
+            return matchesPattern(x, inst.window);
           }))
         return comment =
                    root.encodingName.empty() ? root.name : root.encodingName;
@@ -622,7 +692,7 @@ static bool addProgram(isakit::spec::Config &config,
     alone.features = config.features;
     alone.defaultFeature = config.defaultFeature;
     alone.pinned = config.pinned;
-    alone.selections.push_back({pattern, wordRootName(inst.word)});
+    alone.selections.push_back({pattern, instructionRootName(inst)});
     if (Error e = isakit::spec::expandRoots(alone, *tree)) {
       consumeError(std::move(e));
       Expected<std::vector<const isakit::spec::TreeEncoding *>> found =
@@ -630,21 +700,36 @@ static bool addProgram(isakit::spec::Config &config,
       bool allocated = found && !found->empty();
       if (!found)
         consumeError(found.takeError());
+      bool excluded = llvm::any_of(config.excluded, [&](StringRef x) {
+        std::string compact = x.str();
+        llvm::erase(compact, ' ');
+        return matchesPattern(compact, inst.window);
+      });
+      if (!allocated && !excluded && !decoder.empty()) {
+        config.roots.push_back(
+            {instructionRootName(inst), decoder, pattern, {}, {}, ""});
+        return comment = decoder;
+      }
       WithColor::warning(errs(), "isakit")
-          << "the word 0x" << utohexstr(inst.word, true, 8) << " at offset 0x"
+          << describeInstruction(inst) << " at offset 0x"
           << utohexstr(inst.offset, true) << " of " << f.name << " "
           << (allocated ? "is left out by the configuration"
                         : "is not an allocated encoding")
           << "\n";
       return comment;
     }
-    config.selections.push_back({pattern, wordRootName(inst.word)});
+    config.selections.push_back({pattern, instructionRootName(inst)});
     return comment = alone.roots.front().encodingName;
   };
   instructions.clear();
   for (const Function &f : functions)
     for (isakit::lean::Instruction inst : f.instructions) {
       inst.comment = describe(f, inst);
+      // The bytes of an instruction of variable length are in memory order,
+      // which its window literal reverses.
+      if (width != 32)
+        inst.comment = instructionBytes(inst, " ") +
+                       (inst.comment.empty() ? "" : "  " + inst.comment);
       if (programSymbols.size() > 1 && inst.offset == 0)
         inst.label = f.name;
       inst.offset += f.address - base;

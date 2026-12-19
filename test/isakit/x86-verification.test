@@ -1,0 +1,139 @@
+; The SMT and Lean models of x86-64 instructions of the SDM in user mode
+; support proofs about single instructions, and --program runs the functions
+; of an x86-64 ELF file, split at the lengths of their instructions, in a Lean
+; model over a flat memory that supports proofs about the functions, with the
+; instructions that no form of the encoding tree holds decoded by the SDM.
+; REQUIRES: iii-serialize, intel-sdm, z3, lean, x86_64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
+; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
+; RUN:   --root=ADD_GPRv_GPRv_01__REX -o %t/add.smt2 2> /dev/null
+; RUN: FileCheck %s --check-prefix=SMT < %t/add.smt2
+; RUN: cat %t/add.smt2 %S/Inputs/x86_add.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
+; RUN:   --root=JZ_RELBRb_0 -o %t/jz.smt2 2> /dev/null
+; RUN: FileCheck %s --check-prefix=JZ < %t/jz.smt2
+; RUN: cat %t/jz.smt2 %S/Inputs/x86_jz.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: cat %t/jz.smt2 %S/Inputs/x86_jz_fault.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
+; RUN:   --root=MOV_GPRv_MEMv_1__REX -o %t/mov.smt2 2> /dev/null
+; RUN: cat %t/mov.smt2 %S/Inputs/x86_mov.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
+; RUN:   --root=PUSH_GPRv_50_1 -o %t/push.smt2 2> /dev/null
+; RUN: FileCheck %s --check-prefix=PUSH < %t/push.smt2
+; RUN: cat %t/push.smt2 %S/Inputs/x86_push.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=lean --namespace=X64 \
+; RUN:   --lean-tests=20 -o %t/x86.lean 2> /dev/null
+; RUN: FileCheck %s --check-prefix=LEAN < %t/x86.lean
+; RUN: cat %t/x86.lean %S/Inputs/x86_add.lean > %t/x86.full.lean
+; RUN: cd %isakit_lean && %lean %t/x86.full.lean
+; RUN: %x86_64_cc -c %S/Inputs/x86-program.S -o %t/program.o
+; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=sum_pair --symbol=nonzero --list \
+; RUN:   | FileCheck %s --check-prefix=LIST
+; RUN: isakit --encodings=%t/tree.json --program=%t/program.o \
+; RUN:   --symbol=sum_pair --list | FileCheck %s --check-prefix=NOCONFIG
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=sum_pair --namespace=Prog --lean-tests=10 \
+; RUN:   -o %t/sum_pair.lean 2> /dev/null
+; RUN: FileCheck %s --check-prefix=PROG < %t/sum_pair.lean
+; RUN: cat %t/sum_pair.lean %S/Inputs/x86_sum_pair.lean > %t/sum_pair.full.lean
+; RUN: cd %isakit_lean && %lean %t/sum_pair.full.lean
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=nonzero --namespace=NonZero -o %t/nonzero.lean 2> /dev/null
+; RUN: cat %t/nonzero.lean %S/Inputs/x86_nonzero.lean > %t/nonzero.full.lean
+; RUN: cd %isakit_lean && %lean %t/nonzero.full.lean
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=padded --symbol=invalid --namespace=Padded \
+; RUN:   -o %t/padded.lean 2> /dev/null
+; RUN: FileCheck %s --check-prefix=PADDED < %t/padded.lean
+; RUN: cat %t/padded.lean %S/Inputs/x86_padded.lean > %t/padded.full.lean
+; RUN: cd %isakit_lean && %lean %t/padded.full.lean
+; RUN: not isakit --encodings=%S/Inputs/window-32.json \
+; RUN:   --program=%t/program.o --symbol=sum_pair --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=WINDOW
+
+; The relation of ADD takes the window of 15 bytes and the registers as an
+; array, and z3 proves that ADD writes the sum and no other register, that JZ
+; branches by its displacement to a canonical target and raises #GP for
+; another, that MOV from memory writes no register but its destination, and
+; that PUSH writes the register at the new RSP.
+; SMT: (set-logic QF_ABV)
+; SMT-DAG: (declare-const enc0 (_ BitVec 120))
+; SMT-DAG: (declare-const s0.GPR (Array (_ BitVec 5) (_ BitVec 64)))
+; SMT-DAG: (declare-const s1.RIP (_ BitVec 64))
+; JZ-DAG: (define-fun Outcome.Exception_X86__Event () (_ BitVec 2) #b00)
+; JZ-DAG: (declare-const payload1.X86__Event.vector (_ BitVec 8))
+; PUSH-DAG: (declare-const e0 Env)
+; PUSH-DAG: (declare-fun cut.X86__Write_Memory_64.env (Env
+; Z3: unsat
+
+; The Lean model has the registers as an array, reads memory through the cut
+; of X86::Read_Memory, ends an exception with its event, and has a
+; stepAdvance that is step, since the roots write RIP.
+; LEAN-LABEL: inductive Outcome where
+; LEAN: | Exception_X86__Event
+; LEAN-LABEL: structure State where
+; LEAN: RIP : BitVec 64
+; LEAN: GPR : (BitVec 5 → BitVec 64)
+; LEAN-LABEL: class Env (E : Type) where
+; LEAN: X86__Read_Memory_64 : E →
+; LEAN: payload_X86__Event :
+; LEAN-LABEL: def ADD_GPRv_GPRv_01__REX {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 120) : Result E :=
+; LEAN-LABEL: def stepAdvance {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 120) : Result E :=
+; LEAN-NEXT: step s e instr
+; LEAN: #guard
+
+; An instruction of a program is the bytes of its length, and its selection
+; fixes them and leaves the rest of the window free.
+; LIST: x488b07 x{{x+}}000001111000101101001000
+; LIST: x48034708 x{{x+}}00001000010001110000001101001000
+; LIST: xc3 x{{x+}}11000011
+; LIST: xb801000000 x{{x+}}0000000000000000000000000000000110111000
+
+; Without a configuration, the instructions take the window of the tree.
+; NOCONFIG: x488b07 x{{x+}}000001111000101101001000
+
+; PROG-LABEL: instance memoryEnv : Env Isakit.Memory where
+; PROG-NEXT: X86__Read_Memory_64 m a0 a1 := (m, m.read a0 64)
+; PROG-NEXT: X86__Write_Memory_64 m a0 a1 a2 := m.write a0 64 a2
+; PROG-LABEL: def program : List (BitVec 64 × BitVec 120) := [
+; PROG-NEXT: (0x0#64, 0x78b48#120),    -- 48 8b 07  MOV_GPRv_MEMv_1__REX
+; PROG-NEXT: (0x3#64, 0x8470348#120),  -- 48 03 47 08  ADD_GPRv_MEMv__REX
+; PROG-NEXT: (0x7#64, 0x68948#120),    -- 48 89 06  MOV_MEMv_GPRv_1__REX
+; PROG-NEXT: (0xa#64, 0xc3#120)        -- c3  RET_NEAR
+; PROG-NEXT: ]
+; PROG: match fetch (s.RIP - base) with
+; PROG: @[isakit_exec] theorem fetch_3 : fetch 0x3#64 = some 0x8470348#120 := rfl
+; PROG: @[isakit_exec] theorem step_8470348 {E : Type} [Env E] (s : State) (e : E) :
+; PROG-NEXT: step s e 0x8470348#120 = Prog.x48034708 s e 0x8470348#120 := rfl
+
+; An instruction that no form of the tree holds, such as a NOP with an
+; operand-size prefix or an opcode that is invalid in 64-bit mode, has a root
+; of X86::Execute, which decodes its bytes as the SDM does.
+; PADDED-LABEL: def program : List (BitVec 64 × BitVec 120) := [
+; PADDED-NEXT: -- padded
+; PADDED-NEXT: (0x0#64, 0x9066#120),      -- 66 90  X86::Execute
+; PADDED-NEXT: (0x2#64, 0x441f0f66#120),  -- 66 0f 1f 44 00 00  X86::Execute
+; PADDED-NEXT: (0x8#64, 0xc3#120),        -- c3  RET_NEAR
+; PADDED-NEXT: -- invalid
+; PADDED-NEXT: (0x9#64, 0x6#120),         -- 06  X86::Execute
+
+; WINDOW: error: the instructions of {{.*}}program.o need an instruction window of 120 bits

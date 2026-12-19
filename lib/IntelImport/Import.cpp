@@ -734,6 +734,9 @@ void ModuleImporter::importFunction(Function &f) {
 intel::ImportResult ModuleImporter::run() {
   module = ModuleOp::create(UnknownLoc::get(context));
   ISA::setStage(module, ISA::Stage::Dynamic);
+  // The step of the SDM writes RIP at the end of every instruction, so the
+  // backends treat its roots as those of a Sail specification.
+  module->setAttr("isa.frontend", StringAttr::get(context, "intel"));
   builder.setInsertionPointToEnd(module.getBody());
   declareTypes();
   // Only the entry point is named main.
