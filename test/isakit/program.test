@@ -99,12 +99,14 @@
 ; CHECK: @[isakit_exec] theorem program_length : program.length = 5 := rfl
 ; CHECK: @[isakit_exec] theorem fetch_10 : fetch 0x10#64 = some 0xd65f03c0#32 := rfl
 ; CHECK: @[isakit_exec] theorem step_f9400002 {E : Type} [Env E] (s : State) (e : E) :
-; CHECK-NEXT: step s e 0xf9400002#32 = Prog.wf9400002 s e 0xf9400002#32 := rfl
+; CHECK-NEXT: step s e 0xf9400002#32 = Prog.wf9400002 s e 0xf9400002#32 := by
+; CHECK-NEXT: simp [step]
 
 ; WARNING: warning: the word 0x02000000 at offset 0x0 of unallocated is not an allocated encoding
 
 ; UNALLOCATED: (0x0#64, 0x02000000#32),
-; UNALLOCATED: step s e 0x02000000#32 = { outcome := .Undecoded, state := s, env := e } := rfl
+; UNALLOCATED: step s e 0x02000000#32 = { outcome := .Undecoded, state := s, env := e } := by
+; UNALLOCATED-NEXT: simp [step]
 
 ; RELOCATION: error: {{.*}}: the function call has a relocation at offset 0x0, pass a linked file
 
@@ -118,7 +120,8 @@
 ; COVERED-NOT: w8b030042
 
 ; COVERED-LEAN: (0x8#64, 0x8b030042#32),   -- ADD_64_addsub_shift
-; COVERED-LEAN: step s e 0x8b030042#32 = Prog.ADD_64_addsub_shift s e 0x8b030042#32 := rfl
+; COVERED-LEAN: step s e 0x8b030042#32 = Prog.ADD_64_addsub_shift s e 0x8b030042#32 := by
+; COVERED-LEAN-NEXT: simp [step]
 
 ; EXCLUDED: warning: the word 0xd65f03c0 at offset 0x10 of sum_pair is left out by the configuration
 ; EXCLUDED-NOT: wd65f03c0

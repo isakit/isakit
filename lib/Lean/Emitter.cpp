@@ -1703,7 +1703,8 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
        << " : fetch " << hexLiteral(inst.offset, 64) << " = some "
        << windowLiteral(inst.window) << " := rfl\n\n";
   // The root that step selects for each window, which is the first whose
-  // encoding the window matches.
+  // encoding the window matches. The proofs rewrite the comparisons of step
+  // because a proof by rfl makes the kernel unfold the roots.
   llvm::StringSet<> seen;
   for (const Instruction &inst : options.instructions) {
     std::string digits = windowDigits(inst.window);
@@ -1720,7 +1721,8 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
     }
     os << "@[isakit_exec] theorem step_" << digits
        << " {E : Type} [Env E] (s : State) (e : E) :\n";
-    os << "    step s e " << w << " = " << selected << " := rfl\n\n";
+    os << "    step s e " << w << " = " << selected
+       << " := by\n  simp [step]\n\n";
   }
   return !hadError;
 }

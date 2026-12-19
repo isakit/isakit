@@ -23,6 +23,14 @@ nonzero:
   ret
   .size nonzero, .-nonzero
 
+  .globl save
+  .type save, @function
+save:
+  push rbx
+  pop rbx
+  ret
+  .size save, .-save
+
   .globl padded
   .type padded, @function
 padded:
