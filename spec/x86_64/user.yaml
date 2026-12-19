@@ -26,6 +26,11 @@
 # that the SDM does not model end the model with an error unless the step
 # continues past them, as for the lock of a locked access.
 #
+# The floating-point library of supplement/fp.isa, which holds SSE values in
+# their packed formats, supplies FP::Pack and FP::To_Int, and its IEEE 754
+# operations on packed values, X86::Float_Add and the others, are cut for the
+# runtime to compute.
+#
 # The accessors of the general-purpose registers, and the shifts and
 # rotations through the carry flag, are substituted by those of the
 # supplement that compute the same values without a case for each register
@@ -62,6 +67,8 @@ replace:
   Memory_Fence: X86::No_Fence
   Memory_Load_Fence: X86::No_Fence
   Memory_Store_Fence: X86::No_Fence
+  FP::Pack: Float::Pack
+  FP::To_Int: Float::To_Int
 cuts:
   - Handle_Exception
   - Handle_Vectored_Event
@@ -99,6 +106,14 @@ cuts:
   - Emulate_RSQRTSS
   - Emulate_RCP14SS
   - Emulate_RCP14SD
+  - X86::Float_Add
+  - X86::Float_Sub
+  - X86::Float_Mul
+  - X86::Float_Div
+  - X86::Float_Sqrt
+  - X86::Float_Convert
+  - X86::Float_From_Int
+  - X86::Float_To_Int
 pinned:
   # 64-bit mode at CPL 3 with paging, alignment checking, SYSCALL, and SSE
   # enabled by the operating system, as Linux sets CR0, CR4, and IA32_EFER.

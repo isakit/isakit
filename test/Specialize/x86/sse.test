@@ -1,0 +1,38 @@
+; The SSE and SSE2 instructions on registers specialize with the
+; floating-point library of the supplement, which cuts the IEEE 754
+; operations on packed values, agree with interpreter mode, and give a C
+; model that, with the floating-point cuts of the runtime, computes the
+; registers, flags, and MXCSR of the processor that runs the test.
+; REQUIRES: iii-serialize, intel-sdm, c-compiler, x86_64-linux
+; RUN: rm -rf %t && mkdir -p %t/c
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
+; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
+; RUN: not isakit-import %t/x86.msgpack -o %t/x86.mlir 2> /dev/null
+; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/sse.yaml \
+; RUN:   --encodings %t/tree.json --check 30 -o %t/sse.static.mlir
+; RUN: FileCheck %s < %t/sse.static.mlir
+; RUN: isakit %t/sse.static.mlir --emit=c -o %t/c/model.c
+; RUN: %cc -O1 -w -I%t/c %t/c/model.c %isakit_src/runtime/x86_64/float.c \
+; RUN:   %isakit_src/runtime/riscv64/softfloat/*.c %S/Inputs/sse.c -o %t/c/sse
+; RUN: %t/c/sse 3000 | FileCheck %s --check-prefix=RESULT
+
+; An arithmetic instruction and a conversion round through cuts on packed
+; values, and a comparison and a maximum need no cut.
+; CHECK-LABEL: func.func @ADDSS_XMMss_XMMss(
+; CHECK: isa.cut @"X86::Float_Add"({{.*}}) parameters [32]
+; CHECK-LABEL: func.func @COMISS_XMMss_XMMss(
+; CHECK-NOT: isa.cut @"X86::Float
+; CHECK-LABEL: func.func @CVTDQ2PD_XMMpd_XMMq(
+; CHECK: isa.cut @"X86::Float_From_Int"({{.*}}) parameters [32, 64]
+; CHECK-LABEL: func.func @CVTSD2SS_XMMss_XMMsd(
+; CHECK: isa.cut @"X86::Float_Convert"({{.*}}) parameters [64, 32]
+; CHECK-LABEL: func.func @CVTSS2SI_GPR32d_XMMss(
+; CHECK: isa.cut @"X86::Float_To_Int"({{.*}}) parameters [32, 32]
+; CHECK-LABEL: func.func @MAXSS_XMMss_XMMss(
+; CHECK-NOT: isa.cut @"X86::Float
+; CHECK-LABEL: func.func @MINPD_XMMpd_XMMpd(
+
+; RESULT-NOT: differ
+; RESULT: 204005 of 204005 cases agree

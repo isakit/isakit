@@ -1,4 +1,5 @@
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -137,6 +138,10 @@ if cc:
     if probe.returncode == 0:
         config.available_features.add("c-compiler")
         config.substitutions.append(("%cc", cc + " -std=c23"))
+
+# Tests that compare a model of x86-64 with the processor run on x86-64 Linux.
+if platform.system() == "Linux" and platform.machine() == "x86_64":
+    config.available_features.add("x86_64-linux")
 
 # The RISC-V user-mode runtime runs programs that clang builds for RV64 and
 # lld links.

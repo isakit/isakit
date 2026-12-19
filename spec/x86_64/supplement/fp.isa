@@ -1,6 +1,11 @@
-// The floating-point library that the SDM uses without publishing it. The
-// declarations give the types that the published code requires, and the
-// functions have no bodies.
+// The floating-point library that the SDM uses without publishing it. A
+// UFloat holds its value packed in its format, from which the library
+// computes classifications, comparisons, and special values. The operations
+// that round are model builtins on packed values, and the library gives the
+// IEEE 754 results of those builtins the NaN and flushing behavior of x86.
+// The fused multiply-add, which FMA and later extensions use, and the
+// functions that read or change the exponent of a value as an unbounded
+// integer, which instructions of AVX-512 use, have no bodies.
 
 enumeration Rounding_Mode = {
     Rounding_Mode_RNE,
@@ -9,10 +14,13 @@ enumeration Rounding_Mode = {
     Rounding_Mode_RTZ
 };
 
-// An IEEE 754 value with an exponent of E bits in a format of N bits,
-// unpacked, together with the flags of the operation that produced it. The
-// fields are those that the published code reads.
+// A value of the format with an exponent of E bits in N bits, which bits
+// holds packed, together with the flags of the operation that produced it.
+// The other fields are those that the published code reads, and they are
+// computed from bits. The exponent of a finite nonzero value is that of its
+// leading bit, and nan_mantissa of a NaN is its fraction below a leading one.
 record UFloat(E, N) = {
+    bits                : Bits(N),
     sign                : Boolean,
     exp                 : Integer,
     isnan               : Boolean,
@@ -64,42 +72,345 @@ enumeration FPCompare_Result = {
     FPCompare_NAN_EQUAL
 };
 
-__builtin function IEEE754Context(E : Integer, N : Integer) -> RoundingContext(E, N);
+// The flags of an operation of the model builtins, in the order of the flags
+// of SoftFloat. inexact_significand tells whether the result rounded to the
+// precision of the format with an unbounded exponent is inexact.
+bitfield Float_Flags_Type = {
+    inexact             => [0],
+    underflow           => [1],
+    overflow            => [2],
+    divide_by_zero      => [3],
+    invalid             => [4],
+    inexact_significand => [5]
+} : Bits(6);
 
-__builtin function PFloat(implicit E : Integer, implicit N : Integer, x : Bits(N), ctx : RoundingContext(E, N)) -> PFloat_Value(E, N);
-__builtin function PFloatUnpack(implicit E : Integer, implicit N : Integer, x : PFloat_Value(E, N)) -> UFloat(E, N);
+// The IEEE 754 operations on the packed binary16, binary32, and binary64
+// formats of N bits, which a configuration cuts. Each rounds with the
+// rounding mode rm, detects tininess after rounding, keeps subnormal
+// results, and returns its result and its flags. A NaN result may be any
+// NaN.
+__builtin function X86::Float_Add(implicit N : Integer, x : Bits(N), y : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+__builtin function X86::Float_Sub(implicit N : Integer, x : Bits(N), y : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+__builtin function X86::Float_Mul(implicit N : Integer, x : Bits(N), y : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+__builtin function X86::Float_Div(implicit N : Integer, x : Bits(N), y : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+__builtin function X86::Float_Sqrt(implicit N : Integer, x : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+
+// The conversion of a value of M bits to the format of N bits.
+__builtin function X86::Float_Convert(implicit M : Integer, x : Bits(M), N : Integer, rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+
+// The conversion of an integer of M bits to the format of N bits.
+__builtin function X86::Float_From_Int(implicit M : Integer, x : Bits(M), is_signed : Boolean, N : Integer, rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+
+// The conversion of a value of N bits to an integer of M bits, which signals
+// an invalid operation for a NaN and for a value out of the range of the
+// integer, and whose result is then any value.
+__builtin function X86::Float_To_Int(implicit N : Integer, x : Bits(N), is_signed : Boolean, M : Integer, rm : Rounding_Mode) -> (Bits(M), Float_Flags_Type);
+
+// Whether a format with an exponent of E bits in N bits is binary16,
+// binary32, or binary64, the formats of the model builtins.
+function Float::Is_Binary(E : Integer, N : Integer) -> Boolean
+begin
+    return (N == 16 and E == 5) or (N == 32 and E == 8) or (N == 64 and E == 11);
+end
+
+// The value packed in bits, with no flags.
+function Float::Unpack(implicit N : Integer, E : Integer, bits : Bits(N)) -> UFloat(E, N)
+begin
+    let F := N - E - 1;
+    let biased := bits[F +: E];
+    let fraction := bits[0 +: F];
+    let is_special := Is_All_Ones(biased);
+    let bias := 2 ** (E - 1) - 1;
+    let exp :=
+        if is_special or Is_Zero(bits[0 +: N - 1]) then
+            0
+        elsif Is_Zero(biased) then
+            -bias - Count_Leading_Zero_Bits(fraction)
+        else
+            Unsigned(biased) - bias;
+    return UFloat(E, N){
+        bits=>bits,
+        sign=>bits[N - 1] == 0b1,
+        exp=>exp,
+        isnan=>is_special and not Is_Zero(fraction),
+        isinf=>is_special and Is_Zero(fraction),
+        invalid=>False,
+        overflow=>False,
+        underflow=>False,
+        inexact=>False,
+        inexact_significand=>False,
+        nan_mantissa=>if is_special and not Is_Zero(fraction) then 0b1 ++ fraction else Zero(N - E)
+    };
+end
+
+// The value packed in bits, with the flags of an operation.
+function Float::With_Flags(implicit N : Integer, E : Integer, bits : Bits(N), flags : Float_Flags_Type) -> UFloat(E, N)
+begin
+    var r := Float::Unpack(E, bits);
+    r.invalid := flags.invalid == 0b1;
+    r.overflow := flags.overflow == 0b1;
+    r.underflow := flags.underflow == 0b1;
+    r.inexact := flags.inexact == 0b1;
+    r.inexact_significand := flags.inexact_significand == 0b1;
+    return r;
+end
+
+// The result of an operation of the model builtins on operands that are not
+// NaNs, in a binary format. A NaN result is the default NaN of x86, the QNaN
+// indefinite. An underflow of x86 is a tiny result that is inexact or, when
+// MXCSR unmasks underflow exceptions, any tiny result. A tiny result, which
+// is subnormal or underflows, is flushed to zero with the sign of the result,
+// as an underflow that is inexact, when the context flushes subnormals.
+function Float::Finish(implicit N : Integer, E : Integer, bits : Bits(N), flags : Float_Flags_Type, ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    assert Float::Is_Binary(E, N);
+    let F := N - E - 1;
+    let subnormal := Is_Zero(bits[F +: E]) and not Is_Zero(bits[0 +: F]);
+    var r := bits;
+    var f := flags;
+    if Is_All_Ones(bits[F +: E]) and not Is_Zero(bits[0 +: F]) then
+        r := 0b1 ++ All_Ones(E) ++ 0b1 ++ Zero(F - 1);
+    elsif subnormal or flags.underflow == 0b1 then
+        if MXCSR.UM == 0b0 then
+            f.underflow := 0b1;
+        endif;
+        if ctx.flush_subnormals then
+            r := bits[N - 1] ++ Zero(N - 1);
+            f.underflow := 0b1;
+            f.inexact := 0b1;
+        endif;
+    endif;
+    return Float::With_Flags(E, r, f);
+end
+
+// A NaN of the format with an exponent of E bits in N bits from a NaN of M
+// bits, quiet, with its sign and with the upper bits of its fraction.
+function Float::Quiet_NaN(implicit M : Integer, x : Bits(M), Ex : Integer, E : Integer, N : Integer) -> Bits(N)
+begin
+    let Fx := M - Ex - 1;
+    let F := N - E - 1;
+    let fraction :=
+        if F >= Fx then
+            x[0 +: Fx] ++ Zero(F - Fx)
+        else
+            x[Fx - F +: F];
+    return x[M - 1] ++ All_Ones(E) ++ 0b1 ++ fraction[0 +: F - 1];
+end
+
+// The result for operands of which one is a NaN, which is the first NaN
+// operand, quiet.
+function Float::Propagate_NaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N)
+begin
+    let first := if UFloatIsNaN(x) then x.bits else y.bits;
+    return Float::Unpack(E, Float::Quiet_NaN(first, E, E, N));
+end
+
+// The packed value of x, which replaces FP::Pack.
+function Float::Pack(implicit size : {16, 32, 64}, implicit e_size : {5, 8, 11}, x : UFloat(e_size, size)) -> Bits(size)
+begin
+    return x.bits;
+end
+
+// The conversion of x to an integer of M bits, which replaces FP::To_Int. The
+// result of an invalid operation is the integer indefinite, the most negative
+// signed integer or the largest unsigned integer.
+function Float::To_Int(
+        implicit N : {16, 32, 64},
+        x : Bits(N), is_signed : Boolean, M : Integer,
+        denormals_are_zeros : Boolean, rm : Rounding_Mode,
+        suppress_precise_exceptions : Boolean := False
+    ) -> (Bits(M), FP_Exception_Flags_Type)
+begin
+    let E := if N == 16 then 5 elsif N == 32 then 8 else 11;
+    let ux := FP::Unpack(x, E, denormals_are_zeros);
+    let (value, flags) := X86::Float_To_Int(ux.bits, is_signed, M, rm);
+    let indefinite := if is_signed then 0b1 ++ Zero(M - 1) else All_Ones(M);
+
+    var exceptions : FP_Exception_Flags_Type := Zero(6);
+    exceptions.IE := flags.invalid;
+    exceptions.PE := if suppress_precise_exceptions then 0b0 else flags.inexact;
+
+    return (if flags.invalid == 0b1 then indefinite else value, exceptions);
+end
+
+function IEEE754Context(E : Integer, N : Integer) -> RoundingContext(E, N)
+begin
+    return RoundingContext(E, N){ rm=>Rounding_Mode_RNE, flush_subnormals=>False };
+end
+
+function PFloat(implicit E : Integer, implicit N : Integer, x : Bits(N), ctx : RoundingContext(E, N)) -> PFloat_Value(E, N)
+begin
+    return PFloat_Value(E, N){ bits=>x };
+end
+
+function PFloatUnpack(implicit E : Integer, implicit N : Integer, x : PFloat_Value(E, N)) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, x.bits);
+end
 
 // Special values of a format.
-__builtin function ContextZero(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function ContextOne(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function ContextInfinity(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function ContextNan(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function ContextMaxNorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function ContextMaxVal(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function ContextMinSubnorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
+function ContextZero(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ Zero(N - 1));
+end
+
+function ContextOne(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ 0b0 ++ All_Ones(E - 1) ++ Zero(N - E - 1));
+end
+
+function ContextInfinity(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ All_Ones(E) ++ Zero(N - E - 1));
+end
+
+function ContextNan(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ All_Ones(E) ++ 0b1 ++ Zero(N - E - 2));
+end
+
+function ContextMaxNorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ All_Ones(E - 1) ++ 0b0 ++ All_Ones(N - E - 1));
+end
+
+function ContextMaxVal(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return ContextMaxNorm(ctx, sign);
+end
+
+function ContextMinSubnorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ Zero(N - 2) ++ 0b1);
+end
+
 __builtin function UncheckedContextMaxNorm(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean) -> UFloat(E, N);
-__builtin function IEEE754ContextNan(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean, quiet : Boolean, payload : Bits(N - E - 2)) -> UFloat(E, N);
+
+function IEEE754ContextNan(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), sign : Boolean, quiet : Boolean, payload : Bits(N - E - 2)) -> UFloat(E, N)
+begin
+    return Float::Unpack(E, Bit(sign) ++ All_Ones(E) ++ Bit(quiet) ++ payload);
+end
+
 __builtin function UFloatFinite(implicit E : Integer, implicit N : Integer, sign : Boolean, exp : Integer, mantissa : Bits(N - E), ctx : RoundingContext(E, N)) -> UFloat(E, N);
 
 // Conversions from integers.
-__builtin function SignedToUFloat(implicit E : Integer, implicit N : Integer, implicit M : Integer, ctx : RoundingContext(E, N), x : Bits(M)) -> UFloat(E, N);
-__builtin function UnsignedToUFloat(implicit E : Integer, implicit N : Integer, implicit M : Integer, ctx : RoundingContext(E, N), x : Bits(M)) -> UFloat(E, N);
+function SignedToUFloat(implicit E : Integer, implicit N : Integer, implicit M : Integer, ctx : RoundingContext(E, N), x : Bits(M)) -> UFloat(E, N)
+begin
+    let (r, flags) := X86::Float_From_Int(x, True, N, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
 
-// Arithmetic. The operands may have a different format from the result,
-// which has the format of the context.
-__builtin function UFloatRound(implicit E1 : Integer, implicit N1 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), ctx : RoundingContext(E, N)) -> UFloat(E, N);
-__builtin function UFloatAdd(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
-__builtin function UFloatSub(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
-__builtin function UFloatMul(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
-__builtin function UFloatDiv(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+function UnsignedToUFloat(implicit E : Integer, implicit N : Integer, implicit M : Integer, ctx : RoundingContext(E, N), x : Bits(M)) -> UFloat(E, N)
+begin
+    let (r, flags) := X86::Float_From_Int(x, False, N, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
+
+// Arithmetic. The result has the format of the context. The operands of the
+// rounding may have another format, and those of the other operations have
+// the format of the context.
+function UFloatRound(implicit E1 : Integer, implicit N1 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    if UFloatIsNaN(x) then
+        return Float::Unpack(E, Float::Quiet_NaN(x.bits, E1, E, N));
+    elsif E1 == E and N1 == N then
+        var r := Float::Finish(E, x.bits[0 +: N], Zero(6), ctx);
+        r.invalid := r.invalid or x.invalid;
+        r.overflow := r.overflow or x.overflow;
+        r.underflow := r.underflow or x.underflow;
+        r.inexact := r.inexact or x.inexact;
+        r.inexact_significand := r.inexact_significand or x.inexact_significand;
+        return r;
+    else
+        assert Float::Is_Binary(E1, N1);
+        let (r, flags) := X86::Float_Convert(x.bits, N, ctx.rm);
+        return Float::Finish(E, r, flags, ctx);
+    endif;
+end
+
+function UFloatAdd(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    assert E1 == E and N1 == N and E2 == E and N2 == N;
+    let ux := Float::Unpack(E, x.bits[0 +: N]);
+    let uy := Float::Unpack(E, y.bits[0 +: N]);
+    if UFloatIsNaN(ux) or UFloatIsNaN(uy) then
+        return Float::Propagate_NaN(ux, uy);
+    endif;
+    let (r, flags) := X86::Float_Add(ux.bits, uy.bits, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
+
+function UFloatSub(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    assert E1 == E and N1 == N and E2 == E and N2 == N;
+    let ux := Float::Unpack(E, x.bits[0 +: N]);
+    let uy := Float::Unpack(E, y.bits[0 +: N]);
+    if UFloatIsNaN(ux) or UFloatIsNaN(uy) then
+        return Float::Propagate_NaN(ux, uy);
+    endif;
+    let (r, flags) := X86::Float_Sub(ux.bits, uy.bits, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
+
+function UFloatMul(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    assert E1 == E and N1 == N and E2 == E and N2 == N;
+    let ux := Float::Unpack(E, x.bits[0 +: N]);
+    let uy := Float::Unpack(E, y.bits[0 +: N]);
+    if UFloatIsNaN(ux) or UFloatIsNaN(uy) then
+        return Float::Propagate_NaN(ux, uy);
+    endif;
+    let (r, flags) := X86::Float_Mul(ux.bits, uy.bits, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
+
+function UFloatDiv(implicit E1 : Integer, implicit N1 : Integer, implicit E2 : Integer, implicit N2 : Integer, implicit E : Integer, implicit N : Integer, x : UFloat(E1, N1), y : UFloat(E2, N2), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    assert E1 == E and N1 == N and E2 == E and N2 == N;
+    let ux := Float::Unpack(E, x.bits[0 +: N]);
+    let uy := Float::Unpack(E, y.bits[0 +: N]);
+    if UFloatIsNaN(ux) or UFloatIsNaN(uy) then
+        return Float::Propagate_NaN(ux, uy);
+    endif;
+    let (r, flags) := X86::Float_Div(ux.bits, uy.bits, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
+
 __builtin function UFloatFma(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N), z : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N);
-__builtin function UFloatSqrt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+
+function UFloatSqrt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    if UFloatIsNaN(x) then
+        return Float::Propagate_NaN(x, x);
+    endif;
+    let (r, flags) := X86::Float_Sqrt(x.bits, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
+
 __builtin function UFloatScaleB(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), scale : Integer, ctx : RoundingContext(E, N)) -> UFloat(E, N);
 __builtin function UFloatRoundAt(implicit E : Integer, implicit N : Integer, ctx : RoundingContext(E, N), x : UFloat(E, N), position : Integer) -> UFloat(E, N);
 __builtin function UFloatRoundAt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), position : Integer, ctx : RoundingContext(E, N)) -> UFloat(E, N);
-__builtin function UFloatNeg(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> UFloat(E, N);
-__builtin function UFloatMax(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N);
-__builtin function UFloatMin(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N);
+
+function UFloatNeg(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> UFloat(E, N)
+begin
+    var r := x;
+    r.bits[N - 1] := not x.bits[N - 1];
+    r.sign := not x.sign;
+    return r;
+end
+
+// The larger and the smaller of two values that are not NaNs, which is the
+// second value when they are equal.
+function UFloatMax(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N)
+begin
+    return if UFloatGreaterThan(x, y) then x else y;
+end
+
+function UFloatMin(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> UFloat(E, N)
+begin
+    return if UFloatLessThan(x, y) then x else y;
+end
+
 __builtin function UFloatRSqrt14(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), flush_subnormals : Boolean) -> UFloat(E, N);
 __builtin function UFloatGetExponent(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), rm : Rounding_Mode, flush_subnormals : Boolean) -> UFloat(E, N);
 __builtin function UFloatGetMantissa(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), rm : Rounding_Mode, flush_subnormals : Boolean) -> UFloat(E, N);
@@ -107,24 +418,135 @@ __builtin function UFloatToInt(implicit E : Integer, implicit N : Integer, x : U
 __builtin function UFloatNormalizedExponent(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Integer;
 
 // Classification and comparison.
-__builtin function UFloatClass(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> UFloat_Class;
-__builtin function UFloatIsNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsQNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsSNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsZero(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsSubnormal(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsInfinite(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsFinite(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsPositive(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatIsInexact(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean;
-__builtin function UFloatCompare(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> FPCompare_Result;
-__builtin function UFloatEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
-__builtin function UFloatNotEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
-__builtin function UFloatLessThan(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
-__builtin function UFloatLessEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
-__builtin function UFloatGreaterThan(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
-__builtin function UFloatGreaterEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
-__builtin function UFloatOrdered(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean;
+function UFloatClass(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> UFloat_Class
+begin
+    let negative := not UFloatIsPositive(x);
+    if UFloatIsSNaN(x) then
+        return UFLOAT_CLASS_SIGNALING_NAN;
+    elsif UFloatIsQNaN(x) then
+        return UFLOAT_CLASS_QUIET_NAN;
+    elsif UFloatIsInfinite(x) then
+        return if negative then UFLOAT_CLASS_NEGATIVE_INFINITY else UFLOAT_CLASS_POSITIVE_INFINITY;
+    elsif UFloatIsZero(x) then
+        return if negative then UFLOAT_CLASS_NEGATIVE_ZERO else UFLOAT_CLASS_POSITIVE_ZERO;
+    elsif UFloatIsSubnormal(x) then
+        return if negative then UFLOAT_CLASS_NEGATIVE_SUBNORMAL else UFLOAT_CLASS_POSITIVE_SUBNORMAL;
+    else
+        return if negative then UFLOAT_CLASS_NEGATIVE_NORMAL else UFLOAT_CLASS_POSITIVE_NORMAL;
+    endif;
+end
+
+function UFloatIsNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return Is_All_Ones(x.bits[N - E - 1 +: E]) and not Is_Zero(x.bits[0 +: N - E - 1]);
+end
+
+function UFloatIsQNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return Is_All_Ones(x.bits[N - E - 2 +: E + 1]);
+end
+
+function UFloatIsSNaN(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return UFloatIsNaN(x) and x.bits[N - E - 2] == 0b0;
+end
+
+function UFloatIsZero(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return Is_Zero(x.bits[0 +: N - 1]);
+end
+
+function UFloatIsSubnormal(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return Is_Zero(x.bits[N - E - 1 +: E]) and not Is_Zero(x.bits[0 +: N - E - 1]);
+end
+
+function UFloatIsInfinite(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return Is_All_Ones(x.bits[N - E - 1 +: E]) and Is_Zero(x.bits[0 +: N - E - 1]);
+end
+
+function UFloatIsFinite(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return not Is_All_Ones(x.bits[N - E - 1 +: E]);
+end
+
+function UFloatIsPositive(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return x.bits[N - 1] == 0b0;
+end
+
+function UFloatIsInexact(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Boolean
+begin
+    return x.inexact;
+end
+
+// A key of a value that is not a NaN whose unsigned order is the numeric
+// order of the values, with one key for both zeros.
+function Float::Order_Key(implicit E : Integer, implicit N : Integer, x : UFloat(E, N)) -> Bits(N)
+begin
+    if UFloatIsZero(x) then
+        return 0b1 ++ Zero(N - 1);
+    elsif UFloatIsPositive(x) then
+        return 0b1 ++ x.bits[0 +: N - 1];
+    else
+        return not x.bits;
+    endif;
+end
+
+// The result for NaN operands is NAN_LEFT when the first operand is a NaN
+// and NAN_RIGHT otherwise, and that for two zeros of different signs orders
+// them by their signs.
+function UFloatCompare(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> FPCompare_Result
+begin
+    if UFloatIsNaN(x) then
+        return FPCompare_NAN_LEFT;
+    elsif UFloatIsNaN(y) then
+        return FPCompare_NAN_RIGHT;
+    elsif UFloatIsZero(x) and UFloatIsZero(y) and x.bits[N - 1] != y.bits[N - 1] then
+        return if UFloatIsPositive(x) then FPCompare_ZERO_GREATER else FPCompare_ZERO_LESS;
+    endif;
+    let kx := Unsigned(Float::Order_Key(x));
+    let ky := Unsigned(Float::Order_Key(y));
+    return if kx > ky then FPCompare_GREATER elsif kx < ky then FPCompare_LESS else FPCompare_EQUAL;
+end
+
+// The comparisons are False when an operand is a NaN, except NotEqual,
+// which is True.
+function UFloatEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return UFloatOrdered(x, y) and Float::Order_Key(x) == Float::Order_Key(y);
+end
+
+function UFloatNotEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return not UFloatEqual(x, y);
+end
+
+function UFloatLessThan(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return UFloatOrdered(x, y) and Unsigned(Float::Order_Key(x)) < Unsigned(Float::Order_Key(y));
+end
+
+function UFloatLessEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return UFloatOrdered(x, y) and Unsigned(Float::Order_Key(x)) <= Unsigned(Float::Order_Key(y));
+end
+
+function UFloatGreaterThan(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return UFloatLessThan(y, x);
+end
+
+function UFloatGreaterEqual(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return UFloatLessEqual(y, x);
+end
+
+function UFloatOrdered(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N)) -> Boolean
+begin
+    return not UFloatIsNaN(x) and not UFloatIsNaN(y);
+end
 
 // The x87 operations on 80-bit values. Most return their result, whether the
 // result was rounded up, and the exception flags, and the trigonometric
