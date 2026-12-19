@@ -151,7 +151,7 @@ set(ISAKIT_ISA_TOOLS_DIR "${ISAKIT_SOURCE_DIR}/external/isa-tools" CACHE PATH
 set(ISAKIT_III_SERIALIZE
     "${ISAKIT_SOURCE_DIR}/build/iii-serialize/_build/default/serialize/iii_serialize.exe"
     CACHE FILEPATH
-    "iii-serialize, which spec/x86_64/serialize/build.sh builds")
+    "iii-serialize, which setup-intel.sh builds")
 
 set(x86_64_dir sysroot/x86_64)
 file(GLOB config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/x86_64
@@ -209,8 +209,8 @@ elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
   isakit_add_resource(${x86_64_tree})
 else()
   message(STATUS "The x86-64 specification is not in the default sysroot: "
-                 "set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS, or "
-                 "check out the SDM and build iii-serialize")
+                 "set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS or run "
+                 "setup-intel.sh")
 endif()
 
 add_custom_target(isakit-resources ALL DEPENDS ${resources})

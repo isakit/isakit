@@ -79,8 +79,9 @@ if os.path.exists(os.path.join(arm_asl, "all_instructions.asl")):
 
 # Tests of the Intel ISA reader and importer against iii-serialize and iii run
 # when isa-tools is in external/isa-tools and spec/x86_64/serialize/build.sh
-# has built the serializer and the interpreter at its default location. The
-# tests of the x86-64 specification also need the Intel SDM in external/SDM.
+# has built the serializer and the interpreter at its default location, as
+# setup-intel.sh does. The tests of the x86-64 specification also need the
+# Intel SDM in external/SDM, which setup-intel.sh checks out.
 isa_tools = os.path.join(config.isakit_src_root, "external", "isa-tools")
 iii_serialize = os.path.join(
     config.isakit_src_root,

@@ -24,11 +24,10 @@
 #                   external/sail-riscv.msgpack by default
 #   ISAKIT_RISCV64_ENCODINGS  encoding tree of the RISC-V specification to
 #                   bundle, external/sail-riscv-encodings.json by default
-#   ISAKIT_X86_64_AST  serialized x86-64 specification to bundle, required
-#                   by the isakit step, which the x86-spec workflow or a
-#                   build of the isakit-resources target with the SDM writes
+#   ISAKIT_X86_64_AST  serialized x86-64 specification to bundle,
+#                   external/x86_64.msgpack by default
 #   ISAKIT_X86_64_ENCODINGS  encoding tree of the x86-64 specification to
-#                   bundle, required by the isakit step
+#                   bundle, external/x86_64-encodings.json by default
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
 #   RELEASE         version in the archive names, the version of the CMake
@@ -52,6 +51,8 @@ JOBS=${JOBS:-$(nproc)}
 LINK_FLAGS=${LINK_FLAGS--static-libstdc++ -static-libgcc}
 ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
 ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
+ISAKIT_X86_64_AST=${ISAKIT_X86_64_AST:-$SOURCE_DIR/external/x86_64.msgpack}
+ISAKIT_X86_64_ENCODINGS=${ISAKIT_X86_64_ENCODINGS:-$SOURCE_DIR/external/x86_64-encodings.json}
 
 VERSION=$(sed -n 's/^project(isakit VERSION \([0-9.]*\).*/\1/p' \
     "$SOURCE_DIR/CMakeLists.txt")
@@ -78,11 +79,10 @@ build_isakit() {
             exit 1
         fi
     done
-    for file in "${ISAKIT_X86_64_AST:-}" "${ISAKIT_X86_64_ENCODINGS:-}"; do
-        if [ -z "$file" ] || [ ! -f "$file" ]; then
-            echo "error: set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS" \
-                "to the serialized x86-64 specification and its encoding" \
-                "tree" >&2
+    for file in "$ISAKIT_X86_64_AST" "$ISAKIT_X86_64_ENCODINGS"; do
+        if [ ! -f "$file" ]; then
+            echo "error: $file does not exist, run setup-intel.sh or set" \
+                "ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS" >&2
             exit 1
         fi
     done

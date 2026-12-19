@@ -238,6 +238,7 @@ run the setup scripts before configuring ISAKit.
 ```
 ./setup-aslref.sh
 ./setup-sail.sh
+./setup-intel.sh
 ```
 
 ### Build LLVM/MLIR
