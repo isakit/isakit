@@ -5,14 +5,15 @@
 # as in 0.1.0-dev.0123456789ab. Every run creates a draft GitHub release with
 # both tarballs, whose notes are written by hand. The release of a manual run
 # is a prerelease whose tag, as in v0.1.0-dev.0123456789ab, is created at the
-# commit when the draft is published. The release tarball does not contain
-# the sysroot, so the sysroot can be withdrawn by deleting its asset alone.
-# The tarball runs on systems with the glibc of the runner or newer.
+# commit when the draft is published and does not start another run. The
+# release tarball does not contain the sysroot, so the sysroot can be
+# withdrawn by deleting its asset alone. The tarball runs on systems with the
+# glibc of the runner or newer.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-dev.*']
   workflow_dispatch:
 
 # Builds use clang, as in the development setup.
