@@ -1,0 +1,48 @@
+; A name with * or ? selects or excludes the encodings and groups it matches,
+; and with exclude-unimplemented the selections leave out the encodings
+; whose features the configuration does not implement.
+; RUN: isakit --encodings=%S/Inputs/encodings/basic-encodings.json \
+; RUN:   --config=%S/Inputs/selection/glob.yaml --list \
+; RUN:   | FileCheck %s --check-prefix=GLOB
+; RUN: isakit --encodings=%S/Inputs/encodings/basic-encodings.json \
+; RUN:   --config=%S/Inputs/selection/unimplemented.yaml --list \
+; RUN:   | FileCheck %s --check-prefix=UNIMPLEMENTED
+; RUN: isakit --encodings=%S/Inputs/encodings/basic-encodings.json \
+; RUN:   --config=%S/Inputs/selection/implemented.yaml --list \
+; RUN:   | FileCheck %s --check-prefix=IMPLEMENTED
+; RUN: isakit --encodings=%S/Inputs/selection/features.json \
+; RUN:   --config=%S/Inputs/selection/features.yaml --list \
+; RUN:   | FileCheck %s --check-prefix=FEATURES
+; RUN: not isakit --encodings=%S/Inputs/encodings/basic-encodings.json \
+; RUN:   --config=%S/Inputs/selection/bad.yaml --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=BAD
+; RUN: not isakit --encodings=%S/Inputs/encodings/basic-encodings.json \
+; RUN:   --config=%S/Inputs/selection/selected.yaml --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SELECTED
+
+; GLOB: MODE_0
+; GLOB-NEXT: MODE_1
+; GLOB-NEXT: ADD_32
+; GLOB-NOT: ADD_64
+
+; ADD_64 needs FEAT_WIDE.
+; UNIMPLEMENTED: ADD_32
+; UNIMPLEMENTED-NOT: ADD_64
+; IMPLEMENTED: ADD_32
+; IMPLEMENTED-NEXT: ADD_64
+
+; An expression of features combines its terms with !, &&, ||, and
+; parentheses. A comparison of a field holds, a name that the configuration
+; pins takes the pinned value, and an unknown name takes the default, false.
+; An expression that negates a comparison, or has a literal for a term,
+; holds.
+; FEATURES: NESTED
+; FEATURES-NEXT: COMPARED
+; FEATURES-NEXT: PINNED
+; FEATURES-NEXT: PLAIN
+; FEATURES-NEXT: NEGATED
+; FEATURES-NEXT: LITERAL
+; FEATURES-NOT: {{ABSENT|UNKNOWN}}
+
+; SELECTED: error: {{.*}}selected.yaml: exclude-unimplemented and the selected features exclude each other
+; BAD: error: {{.*}}bad.yaml: exclude-unimplemented is true or false

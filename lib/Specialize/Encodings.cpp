@@ -12,6 +12,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/MemoryBuffer.h"
 
@@ -272,10 +273,105 @@ patternOf(llvm::StringRef selector, unsigned window) {
 }
 
 /// Returns whether a name names an encoding, its encoding class, or a group
-/// that holds it.
+/// that holds it. A name with `*` or `?` is a glob pattern, which matches any
+/// of these names that fits it.
 static bool isNamed(const TreeEncoding &e, llvm::StringRef name) {
-  return e.name == name || e.rootName == name ||
-         llvm::is_contained(e.path, name);
+  if (name.find_first_of("*?") == llvm::StringRef::npos)
+    return e.name == name || e.rootName == name ||
+           llvm::is_contained(e.path, name);
+  llvm::Expected<llvm::GlobPattern> glob = llvm::GlobPattern::create(name);
+  if (!glob) {
+    llvm::consumeError(glob.takeError());
+    return false;
+  }
+  return glob->match(e.name) || glob->match(e.rootName) ||
+         llvm::any_of(e.path,
+                      [&](const std::string &p) { return glob->match(p); });
+}
+
+/// Returns the value of the expression of the features of an encoding, made of
+/// feature names, `!`, `&&`, `||`, and parentheses, under the values that
+/// `value` gives the names. A comparison of a field with a literal, such as
+/// `CR4.OSXSAVE == 0b1`, and a field alone are terms that hold. An expression
+/// that does not parse holds, and so does one that negates a term that holds
+/// without a value.
+static bool featuresHold(llvm::StringRef text,
+                         llvm::function_ref<bool(llvm::StringRef)> value) {
+  size_t pos = 0;
+  bool ok = true;
+  // Whether a term since the start of the innermost negation holds without a
+  // value.
+  bool unknown = false;
+  auto skip = [&] {
+    while (pos < text.size() && text[pos] == ' ')
+      ++pos;
+  };
+  auto take = [&](llvm::StringRef token) {
+    skip();
+    if (!text.substr(pos).starts_with(token))
+      return false;
+    pos += token.size();
+    return true;
+  };
+  std::function<bool()> disjunction;
+  std::function<bool()> factor = [&]() -> bool {
+    if (take("!")) {
+      bool outer = unknown;
+      unknown = false;
+      bool v = !factor();
+      if (unknown)
+        ok = false;
+      unknown = unknown || outer;
+      return v;
+    }
+    if (take("(")) {
+      bool v = disjunction();
+      ok = ok && take(")");
+      return v;
+    }
+    skip();
+    auto word = [&] {
+      size_t end = pos;
+      while (end < text.size() &&
+             (llvm::isAlnum(text[end]) || text[end] == '_' || text[end] == '.'))
+        ++end;
+      llvm::StringRef w = text.slice(pos, end);
+      pos = end;
+      return w;
+    };
+    llvm::StringRef name = word();
+    if (name.empty() || llvm::isDigit(name.front())) {
+      ok = false;
+      return true;
+    }
+    if (take("==") || take("!=")) {
+      skip();
+      if (word().empty())
+        ok = false;
+      unknown = true;
+      return true;
+    }
+    if (name.contains('.')) {
+      unknown = true;
+      return true;
+    }
+    return value(name);
+  };
+  auto conjunction = [&] {
+    bool v = factor();
+    while (take("&&"))
+      v = factor() && v;
+    return v;
+  };
+  disjunction = [&] {
+    bool v = conjunction();
+    while (take("||"))
+      v = conjunction() || v;
+    return v;
+  };
+  bool v = disjunction();
+  skip();
+  return !ok || pos != text.size() || v;
 }
 
 llvm::Expected<std::vector<const TreeEncoding *>>
@@ -373,6 +469,9 @@ llvm::Error isakit::spec::expandRoots(Config &config,
   }
   // The conditions of the roots of each encoding.
   llvm::StringMap<std::vector<Condition>> selected;
+  // The features that the configuration implements before the selections add
+  // the features of the encodings they select.
+  const llvm::StringMap<bool> implemented = config.features;
   for (const Selection &selection : config.selections) {
     llvm::Expected<std::optional<std::string>> written =
         patternOf(selection.selector, tree.window);
@@ -388,6 +487,17 @@ llvm::Error isakit::spec::expandRoots(Config &config,
         continue;
       if (llvm::any_of(excludedNames, [&](const std::string &x) {
             return isNamed(encoding, x);
+          }))
+        continue;
+      if (config.excludeUnimplemented &&
+          !featuresHold(encoding.features, [&](llvm::StringRef name) {
+            auto feature = implemented.find(name);
+            if (feature != implemented.end())
+              return feature->second;
+            for (const auto &[path, text] : config.pinned)
+              if (path == name)
+                return text != "false" && text != "FALSE";
+            return config.defaultFeature;
           }))
         continue;
       std::optional<Condition> condition =

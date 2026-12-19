@@ -615,6 +615,10 @@ static bool addProgram(isakit::spec::Config &config,
     isakit::spec::Config alone;
     alone.classes = config.classes;
     alone.excluded = config.excluded;
+    alone.excludeUnimplemented = config.excludeUnimplemented;
+    alone.features = config.features;
+    alone.defaultFeature = config.defaultFeature;
+    alone.pinned = config.pinned;
     alone.selections.push_back({pattern, wordRootName(inst.word)});
     if (Error e = isakit::spec::expandRoots(alone, *tree)) {
       consumeError(std::move(e));

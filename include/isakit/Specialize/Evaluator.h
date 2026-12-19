@@ -30,7 +30,8 @@ struct EvaluatorOptions {
   /// The seed of a random choice of unspecified values, or none to make the
   /// choice of the reference interpreter.
   std::optional<uint64_t> seed;
-  /// The number of operations executed before a resource error.
+  /// The number of operations executed before a resource error, which the
+  /// specializer counts for each root.
   uint64_t maxSteps = 4'000'000'000;
   /// The number of active calls before a resource error.
   unsigned maxDepth = 100'000;
@@ -39,6 +40,9 @@ struct EvaluatorOptions {
   unsigned maxBits = 1u << 20;
   /// The length of an array before a resource error.
   uint64_t maxLength = 1u << 24;
+  /// Whether the specializer leaves out a root it fails on, after reporting
+  /// the failure, instead of failing.
+  bool keepGoing = false;
   /// The number of bits the elements of an array may allocate before a
   /// resource error.
   uint64_t maxArrayBits = uint64_t(1) << 33;

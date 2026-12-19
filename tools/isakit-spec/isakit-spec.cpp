@@ -21,6 +21,7 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
 #include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/SymbolTable.h"
 #include "mlir/Parser/Parser.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
@@ -70,6 +71,11 @@ static cl::opt<unsigned>
 
 static cl::opt<uint64_t> seed("seed", cl::desc("Seed of the random inputs"),
                               cl::init(1));
+
+static cl::opt<bool>
+    keepGoing("keep-going",
+              cl::desc("Leave out the roots that fail to specialize after "
+                       "reporting them, and specialize the others"));
 
 int main(int argc, char **argv) {
   InitLLVM init(argc, argv);
@@ -123,6 +129,7 @@ int main(int argc, char **argv) {
     return 1;
 
   isakit::spec::EvaluatorOptions options;
+  options.keepGoing = keepGoing;
   mlir::OwningOpRef<mlir::ModuleOp> result =
       isakit::spec::specialize(*module, *config, options, errs());
   if (!result)
@@ -139,6 +146,13 @@ int main(int argc, char **argv) {
   result->print(output.os());
   output.keep();
 
+  // The roots that the specializer left out have nothing to check.
+  if (keepGoing) {
+    mlir::SymbolTable specialized(*result);
+    llvm::erase_if(config->roots, [&](const isakit::spec::Root &r) {
+      return !specialized.lookup(r.name);
+    });
+  }
   if (check && failed(isakit::spec::checkSpecialization(
                    *module, *result, *config, check, seed, errs())))
     return 2;

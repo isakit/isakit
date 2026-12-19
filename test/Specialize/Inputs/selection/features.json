@@ -1,0 +1,102 @@
+{
+ "format": 1,
+ "isa": "Features",
+ "release": null,
+ "root": {
+  "name": "root",
+  "condition": {
+   "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exclude": []
+  },
+  "children": [
+   {
+    "iclass": "all",
+    "condition": {
+     "pattern": "0000000000000000000000000000xxxx",
+     "exclude": []
+    },
+    "encodings": [
+     {
+      "name": "NESTED",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000001",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_A && (FEAT_B || !FEAT_C)"
+     },
+     {
+      "name": "ABSENT",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000010",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_D && (CR4.X == 0b1)"
+     },
+     {
+      "name": "COMPARED",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000011",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_A && (CR4.X == 0b1)"
+     },
+     {
+      "name": "PINNED",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000100",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_P"
+     },
+     {
+      "name": "UNKNOWN",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000101",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_UNKNOWN"
+     },
+     {
+      "name": "PLAIN",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000110",
+       "exclude": []
+      },
+      "class": "general"
+     },
+     {
+      "name": "NEGATED",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000000111",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_D || !(CR4.X == 0b1 && FEAT_A)"
+     },
+     {
+      "name": "LITERAL",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000000000001000",
+       "exclude": []
+      },
+      "class": "general",
+      "features": "FEAT_D || 0b1"
+     }
+    ]
+   }
+  ]
+ }
+}

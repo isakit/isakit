@@ -1,0 +1,10 @@
+exclude-unimplemented: true
+features:
+  FEAT_A: true
+  FEAT_B: false
+  FEAT_C: false
+  FEAT_D: false
+pinned:
+  FEAT_P: 'true'
+encodings:
+  - all

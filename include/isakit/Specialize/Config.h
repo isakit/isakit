@@ -58,6 +58,10 @@ struct Config {
   /// unless `features` says otherwise.
   bool selectedFeatures = false;
   llvm::StringMap<bool> features;
+  /// Whether the selections leave out the encodings of a tree whose features
+  /// the configuration does not implement, by `features`, by the boolean
+  /// globals of the features that it pins, or by default.
+  bool excludeUnimplemented = false;
   /// The values of implementation choices by their string or function name,
   /// as written in the configuration.
   llvm::StringMap<std::string> impdef;

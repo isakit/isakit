@@ -1,0 +1,5 @@
+encodings:
+  - 'MODE_*'
+  - add
+exclude:
+  - 'ADD_6?'

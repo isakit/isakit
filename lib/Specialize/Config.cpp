@@ -279,6 +279,14 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
         return error(value, "the window is a multiple of 8 bits up to 1024");
       config.window = window;
       config.windowDeclared = true;
+    } else if (*key == "exclude-unimplemented") {
+      llvm::Expected<std::string> text = scalar(value);
+      if (!text)
+        return text.takeError();
+      std::optional<bool> b = parseBool(*text);
+      if (!b)
+        return error(value, "exclude-unimplemented is true or false");
+      config.excludeUnimplemented = *b;
     } else if (*key == "features") {
       if (llvm::Error e = readFeatures(value, config))
         return e;
@@ -379,6 +387,9 @@ llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
                      [&](const auto &p) { return p.first == to; }))
       return error("the replacement " + to + " is itself replaced");
   }
+  if (config.excludeUnimplemented && config.selectedFeatures)
+    return error("exclude-unimplemented and the selected features exclude "
+                 "each other");
   llvm::StringSet<> names;
   for (const Root &root : config.roots) {
     if (!names.insert(root.name).second)

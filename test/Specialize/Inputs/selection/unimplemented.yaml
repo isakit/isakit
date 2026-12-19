@@ -1,0 +1,5 @@
+exclude-unimplemented: true
+features:
+  FEAT_WIDE: false
+encodings:
+  - add

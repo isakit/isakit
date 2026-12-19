@@ -1,0 +1,33 @@
+; With --keep-going, a root that fails to specialize is reported and left
+; out, and the other roots are specialized and checked.
+; REQUIRES: aslref
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %aslref --no-exec --serialize-bin %t/spec.msgpack %S/spec-errors.asl 2>/dev/null
+; RUN: isakit-import %t/spec.msgpack -o %t/spec.mlir
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/keep-going.yaml 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=STOP
+; RUN: isakit-spec %t/spec.mlir --config %S/Inputs/keep-going.yaml \
+; RUN:   --keep-going --check 50 -o %t/out.mlir 2> %t/err.txt
+; RUN: FileCheck %s < %t/out.mlir
+; RUN: FileCheck %s --check-prefix=ERRORS < %t/err.txt
+; RUN: isakit-spec %t/spec.mlir --config %S/Inputs/keep-going-unknown.yaml \
+; RUN:   --keep-going --check 50 -o %t/unknown.mlir 2> %t/unknown.txt
+; RUN: FileCheck %s < %t/unknown.mlir
+; RUN: FileCheck %s --check-prefix=UNKNOWN < %t/unknown.txt
+
+; STOP: specialization error: loop with a dynamic condition
+; STOP-NOT: left out
+
+; CHECK-NOT: func.func @count(
+; CHECK: func.func @count_limited(
+
+; ERRORS: specialization error: loop with a dynamic condition
+; ERRORS: specialization error: the root count is left out
+; ERRORS-NEXT: specialization error: 1 of 2 roots are left out
+; ERRORS-NOT: check
+
+; A root that fails before its function exists leaves the function of the
+; root before it.
+; UNKNOWN: specialization error: unknown root function instr_missing
+; UNKNOWN: specialization error: the root missing is left out
+; UNKNOWN-NEXT: specialization error: 1 of 2 roots are left out

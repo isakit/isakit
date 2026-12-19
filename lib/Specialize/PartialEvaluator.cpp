@@ -4725,6 +4725,10 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
 //===----------------------------------------------------------------------===//
 
 bool Specializer::specializeRoot(const Root &root) {
+  // The state of a previous root is not carried into this one, and each root
+  // has a budget of operations of its own.
+  function = nullptr;
+  steps = 0;
   auto source = lookupFunction(module, root.function);
   if (!source || source.isExternal())
     return fail(module.getLoc(), "unknown root function " + root.function);
@@ -5310,9 +5314,24 @@ OwningOpRef<ModuleOp> Specializer::run() {
     residual->setAttr("isa.frontend", frontend);
   ISA::setStage(residual, ISA::Stage::Static);
   OwningOpRef<ModuleOp> owned(residual);
-  for (const Root &root : config.roots)
-    if (!specializeRoot(root))
+  unsigned leftOut = 0;
+  for (const Root &root : config.roots) {
+    if (specializeRoot(root))
+      continue;
+    if (!options.keepGoing)
       return nullptr;
+    err << "specialization error: the root " << root.name << " is left out\n";
+    if (function)
+      function.erase();
+    function = nullptr;
+    failed = false;
+    active = nullptr;
+    splitRequest.reset();
+    ++leftOut;
+  }
+  if (leftOut)
+    err << "specialization error: " << leftOut << " of " << config.roots.size()
+        << " roots are left out\n";
   return owned;
 }
 
