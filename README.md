@@ -142,7 +142,8 @@ isakit --target=aarch64 \
 make -C a64-sim -j$(nproc)
 ```
 
-Building the simulator requires clang 18 or newer for `_BitInt` support. The
+Building the simulator requires clang 18 or newer for `_BitInt` support (on
+AArch64 hosts, with `-Xclang -fexperimental-max-bitint-width=8388608`). The
 result is a single executable, `a64-sim/isakit-user`.
 
 Now you can compile a hello world program as a static AArch64 executable:
