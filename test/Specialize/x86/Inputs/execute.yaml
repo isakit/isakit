@@ -1,0 +1,10 @@
+# The encodings of opcode 01 in every form, a byte register form, the shifts
+# by CL, and BSF, on the processor of the user configuration.
+include: ../../../../spec/x86_64/user.yaml
+encodings:
+  - legacy_map0_01
+  - ADD_GPR8_GPR8_00__REX
+  - SAR_GPRv_CL
+  - SHL_GPRv_CL_D3r4__REX
+  - RCL_MEMv_CL
+  - BSF_GPRv_GPRv_0__REX

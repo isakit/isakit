@@ -1,0 +1,79 @@
+// The entry point of a model that runs one instruction from its bytes, and the
+// fetch that reads them, which a configuration substitutes for Mem_Fetch so
+// that the fetches through segmentation and paging lie outside the
+// instruction.
+
+// The 15 bytes at RIP, the first in the least significant byte.
+var X86::Window : Bits(120);
+
+// Runs one step of the processor on the instruction whose bytes the window
+// holds.
+function X86::Execute?(window : Bits(120))
+begin
+    X86::Window := window;
+    Step?();
+end
+
+// Reads the bytes of the instruction from the window, with the signature of
+// Mem_Fetch, and raises #GP for a byte past the 15 of the longest instruction
+// as Mem_Fetch does.
+function X86::Fetch_Window?(rip : Bits(64), size : Integer) -> Bits(size)
+begin
+    assert size in {8, 16, 32, 64};
+    let offset := Unsigned(rip - RIP);
+    if offset + size / 8 > 15 then
+        Report_General_Protection_Exception!(Zero(32));
+    endif;
+    return X86::Window[offset * 8 +: size];
+end
+
+// Functions with the signatures of the tracing hooks of the simulator, which
+// a configuration substitutes for the hooks of a model that does not trace.
+function X86::No_Trace_Next_Cycle()
+begin
+end
+
+function X86::No_Trace_Physical_Mem(implicit N : Integer, is_fetch : Boolean, kind : String, address : Bits(64), memory_type : Memory_Type, value : Bits(N))
+begin
+end
+
+function X86::No_Fuzz_Next_Mem_Write(name : String)
+begin
+end
+
+// The translation of a model whose memory the runtime holds at linear
+// addresses, with the signature of Translate_Linear_To_Physical, which
+// takes the linear address as the physical address of write-back memory.
+function X86::Identity_Translation(linear : Address_Translation, access_type : Memory_Access_Type) -> Address_Translation
+begin
+    var physical := linear;
+    physical.translation1.physical_address := linear.linear_address;
+    physical.translation1.memory_type := Memory_Type_Write_Back;
+    return physical;
+end
+
+// The memory of a model at linear addresses, which a configuration cuts.
+__builtin function X86::Read_Memory(address : Bits(64), size : Integer) -> Bits(size);
+__builtin function X86::Write_Memory(address : Bits(64), size : Integer, value : Bits(size));
+
+// Accesses to physical memory with the signatures of Physical_Mem_Read and
+// Physical_Mem_Write, through the memory of the model at the address of the
+// first translation.
+function X86::Physical_Read(physical : Address_Translation, size : Integer) -> Bits(size)
+begin
+    return X86::Read_Memory(physical.translation1.physical_address, size);
+end
+
+function X86::Physical_Write(physical : Address_Translation, size : Integer, value : Bits(size))
+begin
+    X86::Write_Memory(physical.translation1.physical_address, size, value);
+end
+
+// A feature of the processor that the SDM does not model, with the signature
+// of Unimplemented_Feature. A feature with which the step continues, such as
+// the lock of a locked access, has no effect on a model of one processor, and
+// the others end the model with an error.
+function X86::Unimplemented_Feature(name : String, continue_with_step : Boolean, fuzz_result : Boolean)
+begin
+    assert continue_with_step;
+end

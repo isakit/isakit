@@ -1,0 +1,253 @@
+# An x86-64 processor running a program at CPL 3 in 64-bit mode, as Linux
+# runs it. The processor implements the features of the x86-64 baseline: the
+# x87 FPU, CMOV, MMX, FXSAVE, SSE, and SSE2. The code segment is a 64-bit
+# segment, and SS, DS, and ES are flat data segments. No asynchronous event
+# is pending, debug breakpoints and traps are disabled, and split locks are
+# allowed.
+#
+# A root executes the instruction whose 15 bytes the instruction window holds,
+# with X86::Execute of the supplement, and the configuration substitutes
+# X86::Fetch_Window for Mem_Fetch so that the fetches lie outside the
+# instruction. Memory is held at linear addresses: the translation of a
+# linear address is the address itself, and the reads and writes of physical
+# memory are cut at X86::Read_Memory and X86::Write_Memory with the address,
+# the size, and the value. The delivery of an exception is cut at
+# Handle_Exception with its vector, and SYSCALL is cut at Instr_SYSCALL after
+# its checks, so that the runtime makes the system call and the step
+# continues after the instruction. The tracing hooks of the simulator do
+# nothing, and the features that the SDM does not model end the model with an
+# error unless the step continues past them, as for the lock of a locked
+# access.
+#
+# The accessors of the general-purpose registers, and the shifts and
+# rotations through the carry flag, are substituted by those of the
+# supplement that compute the same values without a case for each register
+# or a loop over the count.
+#
+# The state that the configuration pins is the state of user mode, and an
+# instruction that changes it ends with the outcome Unpinned: a step with the
+# trap flag set, which arms the single-step trap, a load of SS, DS, or ES,
+# and STI with IOPL 3, which blocks interrupts for an instruction.
+window: 120
+replace:
+  Mem_Fetch: X86::Fetch_Window
+  __Trace_Next_Cycle: X86::No_Trace_Next_Cycle
+  __Trace_Physical_Mem: X86::No_Trace_Physical_Mem
+  __Fuzz_Next_Mem_Write: X86::No_Fuzz_Next_Mem_Write
+  Translate_Linear_To_Physical: X86::Identity_Translation
+  Physical_Mem_Read: X86::Physical_Read
+  Physical_Mem_Write: X86::Physical_Write
+  Unimplemented_Feature: X86::Unimplemented_Feature
+  Read_GPR: X86::Read_GPR
+  Write_GPR: X86::Write_GPR
+  Read_GPR8: X86::Read_GPR8
+  Write_GPR8: X86::Write_GPR8
+  Instr_SHL: X86::Instr_SHL
+  Instr_SHR: X86::Instr_SHR
+  Instr_SAR: X86::Instr_SAR
+  Instr_RCL: X86::Instr_RCL
+  Instr_RCR: X86::Instr_RCR
+cuts:
+  - Handle_Exception
+  - Instr_SYSCALL
+  - X86::Read_Memory
+  - X86::Write_Memory
+pinned:
+  # 64-bit mode at CPL 3 with paging, alignment checking, SYSCALL, and SSE
+  # enabled by the operating system, as Linux sets CR0, CR4, and IA32_EFER.
+  CPL: '3'
+  CR0: '0000000000000000000000000000000010000000000001010000000000110011'
+  CR4: '0000000000000000000000000000000000000000000000000000011000100000'
+  IA32_EFER: '0000000000000000000000000000000000000000000000000000110100000001'
+  # The 64-bit code segment and the flat data segments of Linux with DPL 3.
+  CS.selector: '0000000000110011'
+  CS.descriptor: '0000000010101111111110110000000000000000000000001111111111111111'
+  CS.descriptor_high: '0000000000000000000000000000000000000000000000000000000000000000'
+  CS.descriptor_valid: true
+  CS.is_stack: false
+  CS.is_code: true
+  CS.is_64bit_mode_data_segment: false
+  SS.selector: '0000000000101011'
+  SS.descriptor: '0000000011001111111100110000000000000000000000001111111111111111'
+  SS.descriptor_high: '0000000000000000000000000000000000000000000000000000000000000000'
+  SS.descriptor_valid: true
+  SS.is_stack: true
+  SS.is_code: false
+  SS.is_64bit_mode_data_segment: true
+  DS.selector: '0000000000000000'
+  DS.descriptor: '0000000011001111111100110000000000000000000000001111111111111111'
+  DS.descriptor_high: '0000000000000000000000000000000000000000000000000000000000000000'
+  DS.descriptor_valid: true
+  DS.is_stack: false
+  DS.is_code: false
+  DS.is_64bit_mode_data_segment: true
+  ES.selector: '0000000000000000'
+  ES.descriptor: '0000000011001111111100110000000000000000000000001111111111111111'
+  ES.descriptor_high: '0000000000000000000000000000000000000000000000000000000000000000'
+  ES.descriptor_valid: true
+  ES.is_stack: false
+  ES.is_code: false
+  ES.is_64bit_mode_data_segment: true
+  # No pending event, and the thread runs.
+  Current_Event: No_Event
+  Thread_Status: THREAD_ACTIVE
+  Event_Blocked.NMI_BLOCKED: false
+  Event_Blocked.SMI_BLOCKED: false
+  Event_Blocked.INTR_BLOCKED: false
+  Event_Blocked.INIT_BLOCKED: false
+  Event_Blocked.STI_BLOCKING: false
+  Event_Blocked.MOVSS_BLOCKING: false
+  Event_Blocked.VIRT_NMI_BLOCKED: false
+  # Breakpoints and debug traps are disabled.
+  DR0: '0000000000000000000000000000000000000000000000000000000000000000'
+  DR1: '0000000000000000000000000000000000000000000000000000000000000000'
+  DR2: '0000000000000000000000000000000000000000000000000000000000000000'
+  DR3: '0000000000000000000000000000000000000000000000000000000000000000'
+  DR7: '0000000000000000000000000000000000000000000000000000000000000000'
+  IA32_DEBUGCTL: '0000000000000000000000000000000000000000000000000000000000000000'
+  AET_EVENT_CTRL: '0000000000000000000000000000000000000000000000000000000000000000'
+  Debug_Breakpoint_Trap_Detected: false
+  Debug_Bus_Lock_Trap_Detected: false
+  Debug_Single_Step_Trap_Detected: false
+  Debug_Task_Switch_Trap_Detected: false
+  Debug_Breakpoints_Matched: '0000'
+  # Cache lines of 64 bytes, and locks that split them are allowed.
+  Config::Cache_Line_Size: '64'
+  MEMORY_CONTROL: '0000000000000000000000000000000000000000000000000000000000000000'
+  # The features of the x86-64 baseline, with FXSAVE and FXRSTOR under
+  # CPUID_FXSAVE as the decoder tests them.
+  CPUID_ADX: false
+  CPUID_AESNI: false
+  CPUID_AES_WIDE: false
+  CPUID_AMX_COMPLEX: false
+  CPUID_AMX_TILE: false
+  CPUID_APX_F: false
+  CPUID_AVX: false
+  CPUID_AVX512_FP16: false
+  CPUID_BMI1: false
+  CPUID_BMI2: false
+  CPUID_BUS_LOCK_DETECT: false
+  CPUID_CET_IBT: false
+  CPUID_CET_SS: false
+  CPUID_CLDEMOTE: false
+  CPUID_CPL0_RESTRICT: false
+  CPUID_DE: false
+  CPUID_ENQCMD: false
+  CPUID_FCS_FDS_DEPRECATION: false
+  CPUID_FDP_EXCPTN_ONLY: false
+  CPUID_FRED: false
+  CPUID_FSGSBASE: false
+  CPUID_FXSR: true
+  CPUID_GFNI: false
+  CPUID_HLE: false
+  CPUID_HRESET: false
+  CPUID_INVD_DISABLE_POST_BIOS_DONE: false
+  CPUID_INVPCID: false
+  CPUID_KEY_LOCKER: false
+  CPUID_LA57: false
+  CPUID_LAHF_SAHF_64: false
+  CPUID_LAM: false
+  CPUID_LASS: false
+  CPUID_LKGS: false
+  CPUID_LZCNT: false
+  CPUID_MCE: false
+  CPUID_MMX: true
+  CPUID_MONITOR: false
+  CPUID_MSRLIST: false
+  CPUID_MSR_IMM: false
+  CPUID_NOBACKUP: false
+  CPUID_NO_DECRYPT_RESTRICT: false
+  CPUID_NO_ENCRYPT_RESTRICT: false
+  CPUID_PAE: false
+  CPUID_PCID: false
+  CPUID_PCONFIG: false
+  CPUID_PGE: false
+  CPUID_PKS: false
+  CPUID_PKU: false
+  CPUID_PSE: false
+  CPUID_PTTT: false
+  CPUID_PTWRITE: false
+  CPUID_RAND_IWKEY: false
+  CPUID_RDPID: false
+  CPUID_RDTSCP: false
+  CPUID_RTM: false
+  CPUID_SHA: false
+  CPUID_SHA512: false
+  CPUID_SM3: false
+  CPUID_SM4: false
+  CPUID_SMAP: false
+  CPUID_SMEP: false
+  CPUID_SMX: false
+  CPUID_SSE: true
+  CPUID_TRIGGER_DR_MATCH: false
+  CPUID_TSC: false
+  CPUID_TSXLDTRK: false
+  CPUID_UC_LOCK_DISABLE: false
+  CPUID_UINTR: false
+  CPUID_UIRET_UIF: false
+  CPUID_UMIP: false
+  CPUID_USER_MSR: false
+  CPUID_VAES: false
+  CPUID_VME: false
+  CPUID_VMX: false
+  CPUID_WAITPKG: false
+  CPUID_XGETBV1: false
+  CPUID_XSAVE: false
+  CPUID_AMX_BF16: false
+  CPUID_AMX_BF16_MIRRORED: false
+  CPUID_AMX_COMPLEX_MIRRORED: false
+  CPUID_AMX_FP16: false
+  CPUID_AMX_FP16_MIRRORED: false
+  CPUID_AMX_INT8: false
+  CPUID_AMX_INT8_MIRRORED: false
+  CPUID_AVX10_1: false
+  CPUID_AVX10_2: false
+  CPUID_AVX10_BYTESHIFT: false
+  CPUID_AVX2: false
+  CPUID_AVX512BW: false
+  CPUID_AVX512CD: false
+  CPUID_AVX512DQ: false
+  CPUID_AVX512F: false
+  CPUID_AVX512IFMA: false
+  CPUID_AVX512VBMI: false
+  CPUID_AVX512VL: false
+  CPUID_AVX512_BITALG: false
+  CPUID_AVX512_VBMI2: false
+  CPUID_AVX512_VNNI: false
+  CPUID_AVX512_VPOPCNTDQ: false
+  CPUID_AVX_FP16: false
+  CPUID_AVX_IFMA: false
+  CPUID_AVX_NE_CONVERT: false
+  CPUID_AVX_SUPP: false
+  CPUID_AVX_VNNI: false
+  CPUID_AVX_VNNI_INT16: false
+  CPUID_AVX_VNNI_INT8: false
+  CPUID_BF16: false
+  CPUID_CLFLUSH: false
+  CPUID_CLFLUSHOPT: false
+  CPUID_CLWB: false
+  CPUID_CMOV: true
+  CPUID_CMPCCXADD: false
+  CPUID_CMPXCHG16B: false
+  CPUID_F16C: false
+  CPUID_FMA: false
+  CPUID_FPU: true
+  CPUID_FXSAVE: true
+  CPUID_ICACHE_PREFETCH: false
+  CPUID_INTELPT: false
+  CPUID_KLENABLED: false
+  CPUID_MOVDIR64B: false
+  CPUID_MOVDIRI: false
+  CPUID_MOVEBE: false
+  CPUID_MPX: false
+  CPUID_PCLMULQDQ: false
+  CPUID_POPCNT: false
+  CPUID_SEP: false
+  CPUID_SERIALIZE: false
+  CPUID_SSE2: true
+  CPUID_SSE3: false
+  CPUID_SSE4: false
+  CPUID_SSE42: false
+  CPUID_SSSE3: false
+  CPUID_VPCLMULQDQ: false
+  CPUID_VPINSR_VPEXTR_YMM_ZMM: false

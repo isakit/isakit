@@ -1,0 +1,42 @@
+// Accessors of the general-purpose registers with the signatures and results
+// of those of the SDM, which select a register with a case for each register
+// name. These index the register file by the register number, and a
+// configuration substitutes them for the accessors of the SDM so that a model
+// selects a register in one access.
+
+function X86::Read_GPR(rrrrr : Bits(5), N : Integer) -> Bits(N)
+begin
+    // Outside 64-bit mode, only the registers 0 to 7 are accessible.
+    let index := if In_64Bit_Mode() then rrrrr else (0b00 ++ rrrrr[2:0]);
+    return GPR[Unsigned(index)][0 +: N];
+end
+
+function X86::Write_GPR(implicit size : {0..}, rrrrr : Bits(5), value : Bits(size))
+begin
+    // Outside 64-bit mode, only the registers 0 to 7 are accessible.
+    let index := if In_64Bit_Mode() then rrrrr else (0b00 ++ rrrrr[2:0]);
+    GPR[Unsigned(index)] := Merge_GPR(value, GPR[Unsigned(index)]);
+end
+
+// Without a REX prefix, the register numbers 4 to 7 of a byte register name
+// AH, CH, DH, and BH, the second bytes of the registers 0 to 3.
+function X86::Read_GPR8(rrrrr : Bits(5), have_rex : Boolean) -> Bits(8)
+begin
+    // Outside 64-bit mode, only the registers 0 to 7 are accessible.
+    let index := if In_64Bit_Mode() then rrrrr else (0b00 ++ rrrrr[2:0]);
+    if not have_rex and index[4:2] == 0b001 then
+        return GPR[Unsigned(index[1:0])][8 +: 8];
+    endif;
+    return GPR[Unsigned(index)][0 +: 8];
+end
+
+function X86::Write_GPR8(rrrrr : Bits(5), have_rex : Boolean, value : Bits(8))
+begin
+    // Outside 64-bit mode, only the registers 0 to 7 are accessible.
+    let index := if In_64Bit_Mode() then rrrrr else (0b00 ++ rrrrr[2:0]);
+    if not have_rex and index[4:2] == 0b001 then
+        GPR[Unsigned(index[1:0])][8 +: 8] := value;
+    else
+        GPR[Unsigned(index)][0 +: 8] := value;
+    endif;
+end

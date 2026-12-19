@@ -1,0 +1,86 @@
+// Compares the shifts and rotations through the carry flag in shifts.isa with
+// those of the SDM for each operand size, every count byte, both values of
+// the carry flag, and operands with the sign bit clear and set, and prints the
+// number of results and specified flags that differ.
+var Test::Mismatches : Integer;
+var Test::Runs : Integer;
+
+// Counts a difference of results or of flags that both operations specify.
+// The flags are CF, PF, AF, ZF, SF, and OF, and AF and OF count only when
+// they are specified.
+function Test::Check(same : Boolean, a : RFLAGS_Type, b : RFLAGS_Type, af_specified : Boolean, of_specified : Boolean)
+begin
+    Test::Runs := Test::Runs + 1;
+    if not same or a.CF != b.CF or a.PF != b.PF or a.ZF != b.ZF or a.SF != b.SF
+       or (af_specified and a.AF != b.AF) or (of_specified and a.OF != b.OF) then
+        Test::Mismatches := Test::Mismatches + 1;
+    endif;
+end
+
+function Test::Compare(implicit N : Integer, x : Bits(N))
+begin
+    for cf := 0 to 1 do
+        var s : Bits(8) := 0x00;
+        for k := 0 to 255 do
+            let base : RFLAGS_Type := if cf == 0 then 0x0000000000000ED6 else 0x0000000000000003;
+            let count := Unsigned(s[0 +: (if N == 64 then 6 else 5)]);
+
+            RFLAGS := base;
+            let shl_a := Instr_SHL(N, x, s);
+            let shl_fa := RFLAGS;
+            RFLAGS := base;
+            let shl_b := X86::Instr_SHL(N, x, s);
+            Test::Check(shl_a == shl_b, shl_fa, RFLAGS, count == 0, count <= 1);
+
+            RFLAGS := base;
+            let shr_a := Instr_SHR(N, x, s);
+            let shr_fa := RFLAGS;
+            RFLAGS := base;
+            let shr_b := X86::Instr_SHR(N, x, s);
+            Test::Check(shr_a == shr_b, shr_fa, RFLAGS, count == 0, count <= 1);
+
+            RFLAGS := base;
+            let sar_a := Instr_SAR(N, x, s);
+            let sar_fa := RFLAGS;
+            RFLAGS := base;
+            let sar_b := X86::Instr_SAR(N, x, s);
+            Test::Check(sar_a == sar_b, sar_fa, RFLAGS, count == 0, count <= 1);
+
+            RFLAGS := base;
+            let rcl_a := Instr_RCL(N, x, s);
+            let rcl_fa := RFLAGS;
+            RFLAGS := base;
+            let rcl_b := X86::Instr_RCL(N, x, s);
+            Test::Check(rcl_a == rcl_b, rcl_fa, RFLAGS, True, count <= 1);
+
+            RFLAGS := base;
+            let rcr_a := Instr_RCR(N, x, s);
+            let rcr_fa := RFLAGS;
+            RFLAGS := base;
+            let rcr_b := X86::Instr_RCR(N, x, s);
+            Test::Check(rcr_a == rcr_b, rcr_fa, RFLAGS, True, count <= 1);
+
+            s := s + 1;
+        endfor;
+    endfor;
+end
+
+function main() -> Integer
+begin
+    Test::Mismatches := 0;
+    Test::Runs := 0;
+    Test::Compare(0x81);
+    Test::Compare(0x5A);
+    Test::Compare(0x8001);
+    Test::Compare(0x7FF0);
+    Test::Compare(0xDEADBEEF);
+    Test::Compare(0x12345678);
+    Test::Compare(0x8000000000000001);
+    Test::Compare(0x0123456789ABCDEF);
+    Std::Print::String("runs ");
+    Std::Print::Integer::Dec(Test::Runs);
+    Std::Print::String(" mismatches ");
+    Std::Print::Integer::Dec(Test::Mismatches);
+    Std::Print::String("\n");
+    return Test::Mismatches;
+end

@@ -1,0 +1,38 @@
+; The encodings of the tree of x86-64 specialize from their instruction
+; windows through X86::Execute and Step of the SDM with the user
+; configuration, agree with interpreter mode, and give a C model that passes
+; its checks against the static IR.
+; REQUIRES: iii-serialize, intel-sdm, c-compiler
+; RUN: rm -rf %t && mkdir -p %t/c
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
+; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
+; RUN: not isakit-import %t/x86.msgpack -o %t/x86.mlir 2> /dev/null
+; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/execute.yaml \
+; RUN:   --encodings %t/tree.json --check 30 -o %t/x86.static.mlir
+; RUN: FileCheck %s < %t/x86.static.mlir
+; RUN: isakit %t/x86.static.mlir --emit=c -o %t/c/model.c --c-checks=300
+; RUN: %cc -O1 %t/c/model.c %t/c/model-checks.c -o %t/c/checks
+; RUN: %t/c/checks | FileCheck %s --check-prefix=RESULT
+
+; The register form reads and writes the register file as one array, and
+; retires or, with the trap flag set, leaves the debug trap pinned off.
+; CHECK-LABEL: func.func @ADD_GPRv_GPRv_01(
+; CHECK-SAME: !hw.array<32xi64> {isa.input = "global:GPR"}
+; CHECK-SAME: !isa.enum<"Outcome", ["Retired", "Unpinned"]>
+
+; A memory form reads and writes memory through the cuts, and the register
+; form that its exclusion of ModRM.mod 11 leaves out is not part of it.
+; CHECK-LABEL: func.func @ADD_MEMv_GPRv(
+; CHECK-NOT: Error_DAF
+; CHECK: isa.cut @"X86::Read_Memory"
+; CHECK: isa.cut @"X86::Write_Memory"
+
+; A shift by CL is one shift of the operand.
+; CHECK-LABEL: func.func @SAR_GPRv_CL(
+; CHECK: comb.shrs
+; CHECK-LABEL: func.func @SHL_GPRv_CL_D3r4__REX(
+; CHECK: comb.shl
+
+; RESULT: 300 of 300 checks passed

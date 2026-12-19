@@ -1,0 +1,15 @@
+; The shifts and rotations through the carry flag in supplement/shifts.isa,
+; which a configuration substitutes for those of the SDM, compute the results
+; and the specified flags of those of the SDM for each operand size, every
+; count byte, and both values of the carry flag, under iii and in interpreter
+; mode.
+; REQUIRES: iii-serialize, iii, intel-sdm
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
+; RUN: env III=%iii ISA_PATH=%isa_tools %isakit_src/spec/x86_64/check.sh %t/spec %S/Inputs/shifts-driver.isa --exec 'let r := main();' | FileCheck %s
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/shifts.msgpack %S/Inputs/shifts-driver.isa
+; RUN: not isakit-import %t/shifts.msgpack -o %t/shifts.mlir 2> /dev/null
+; RUN: isakit-run %t/shifts.mlir | FileCheck %s
+
+; CHECK: runs 20480 mismatches 0

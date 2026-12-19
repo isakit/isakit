@@ -1,0 +1,113 @@
+// Compares the accessors of the general-purpose registers in indexed.isa with
+// those of the SDM for every register number, with and without a REX prefix,
+// for each operand size, in 64-bit mode and in compatibility mode, and prints
+// the number of reads and writes that differ.
+var Test::Seed : Bits(64);
+var Test::Saved : array [32] of Bits(64);
+var Test::Written : array [32] of Bits(64);
+var Test::Mismatches : Integer;
+
+function Test::Next() -> Bits(64)
+begin
+    Test::Seed := Test::Seed * 0x5851F42D4C957F2D + 0x14057B7EF767814F;
+    return Test::Seed;
+end
+
+function Test::Fill()
+begin
+    for i := 0 to 31 do
+        GPR[i] := Test::Next();
+        Test::Saved[i] := GPR[i];
+    endfor;
+end
+
+function Test::Restore()
+begin
+    for i := 0 to 31 do
+        GPR[i] := Test::Saved[i];
+    endfor;
+end
+
+// Records the registers that a write of the SDM leaves and restores them.
+function Test::Keep()
+begin
+    for i := 0 to 31 do
+        Test::Written[i] := GPR[i];
+    endfor;
+    Test::Restore();
+end
+
+// Counts the registers that differ from those that the write of the SDM left.
+function Test::Compare()
+begin
+    for i := 0 to 31 do
+        if GPR[i] != Test::Written[i] then
+            Test::Mismatches := Test::Mismatches + 1;
+        endif;
+    endfor;
+    Test::Restore();
+end
+
+function Test::Check(same : Boolean)
+begin
+    if not same then
+        Test::Mismatches := Test::Mismatches + 1;
+    endif;
+end
+
+function main() -> Integer
+begin
+    CR0 := 0x0000000080000001;
+    IA32_EFER := 0x0000000000000500;
+    Test::Seed := 0x0123456789ABCDEF;
+    Test::Mismatches := 0;
+    for mode := 0 to 1 do
+        // A code segment with L set for 64-bit mode, and with L clear and D
+        // set for compatibility mode.
+        CS.descriptor := if mode == 0 then 0x00209A0000000000 else 0x00409A0000000000;
+        Std::Print::String("in-64-bit-mode ");
+        Std::Print::Integer::Dec(if In_64Bit_Mode() then 1 else 0);
+        Std::Print::String("\n");
+        Test::Fill();
+        var r : Bits(5) := 0b00000;
+        for n := 0 to 31 do
+            Test::Check(Read_GPR(r, 8) == X86::Read_GPR(r, 8));
+            Test::Check(Read_GPR(r, 16) == X86::Read_GPR(r, 16));
+            Test::Check(Read_GPR(r, 32) == X86::Read_GPR(r, 32));
+            Test::Check(Read_GPR(r, 64) == X86::Read_GPR(r, 64));
+            Test::Check(Read_GPR8(r, False) == X86::Read_GPR8(r, False));
+            Test::Check(Read_GPR8(r, True) == X86::Read_GPR8(r, True));
+
+            let v := Test::Next();
+            Write_GPR(r, v[7:0]);
+            Test::Keep();
+            X86::Write_GPR(r, v[7:0]);
+            Test::Compare();
+            Write_GPR(r, v[15:0]);
+            Test::Keep();
+            X86::Write_GPR(r, v[15:0]);
+            Test::Compare();
+            Write_GPR(r, v[31:0]);
+            Test::Keep();
+            X86::Write_GPR(r, v[31:0]);
+            Test::Compare();
+            Write_GPR(r, v);
+            Test::Keep();
+            X86::Write_GPR(r, v);
+            Test::Compare();
+            Write_GPR8(r, False, v[7:0]);
+            Test::Keep();
+            X86::Write_GPR8(r, False, v[7:0]);
+            Test::Compare();
+            Write_GPR8(r, True, v[7:0]);
+            Test::Keep();
+            X86::Write_GPR8(r, True, v[7:0]);
+            Test::Compare();
+            r := r + 1;
+        endfor;
+    endfor;
+    Std::Print::String("mismatches ");
+    Std::Print::Integer::Dec(Test::Mismatches);
+    Std::Print::String("\n");
+    return Test::Mismatches;
+end

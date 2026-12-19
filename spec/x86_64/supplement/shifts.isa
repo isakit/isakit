@@ -1,0 +1,133 @@
+// Shifts and rotations through the carry flag with the signatures and results
+// of those of the SDM, which shift by one bit in a loop of `count`
+// iterations. These shift by `count` bits at once, and take the carry flag
+// from the last bit shifted out, so that a model with a count that depends on
+// a register has one shift instead of a path for each count. A configuration
+// substitutes them for the operations of the SDM. The flags are written under
+// the conditions and in the order of the SDM.
+
+function X86::Instr_SHL(operand_size : Integer, src1 : Bits(operand_size), src2 : Bits(8)) -> Bits(operand_size)
+begin
+    let count_size := if operand_size == 64 then 6 else 5;
+    let count := Unsigned(src2[0 +: count_size]);
+
+    var result := src1;
+    if count != 0 then
+        let CF := Shift_Left_Logical(src1, count - 1)[operand_size - 1];
+        result := Shift_Left_Logical(src1, count);
+
+        if count == 1 then
+            RFLAGS.OF := result[operand_size - 1] xor CF;
+        else
+            RFLAGS.OF := UNSPECIFIED : Bit;
+        endif;
+        RFLAGS.SF := result[operand_size - 1];
+        RFLAGS.ZF := Bit(Is_Zero(result));
+        RFLAGS.AF := UNSPECIFIED : Bit;
+        RFLAGS.PF := Bit(Is_Parity_Even(result[0 +: 8]));
+        RFLAGS.CF := CF;
+    endif;
+    return result;
+end
+
+function X86::Instr_SHR(operand_size : Integer, src1 : Bits(operand_size), src2 : Bits(8)) -> Bits(operand_size)
+begin
+    let count_size := if operand_size == 64 then 6 else 5;
+    let count := Unsigned(src2[0 +: count_size]);
+
+    var result := src1;
+    if count != 0 then
+        let CF := Shift_Right_Logical(src1, count - 1)[0];
+        result := Shift_Right_Logical(src1, count);
+
+        if count == 1 then
+            RFLAGS.OF := src1[operand_size - 1];
+        else
+            RFLAGS.OF := UNSPECIFIED : Bit;
+        endif;
+        RFLAGS.SF := result[operand_size - 1];
+        RFLAGS.ZF := Bit(Is_Zero(result));
+        RFLAGS.AF := UNSPECIFIED : Bit;
+        RFLAGS.PF := Bit(Is_Parity_Even(result[0 +: 8]));
+        RFLAGS.CF := CF;
+    endif;
+    return result;
+end
+
+function X86::Instr_SAR(operand_size : Integer, src1 : Bits(operand_size), src2 : Bits(8)) -> Bits(operand_size)
+begin
+    let count_size := if operand_size == 64 then 6 else 5;
+    let count := Unsigned(src2[0 +: count_size]);
+
+    var result := src1;
+    if count != 0 then
+        let CF := Shift_Right_Arithmetic(src1, count - 1)[0];
+        result := Shift_Right_Arithmetic(src1, count);
+
+        if count == 1 then
+            RFLAGS.OF := 0b0;
+        else
+            RFLAGS.OF := UNSPECIFIED : Bit;
+        endif;
+        RFLAGS.SF := result[operand_size - 1];
+        RFLAGS.ZF := Bit(Is_Zero(result));
+        RFLAGS.AF := UNSPECIFIED : Bit;
+        RFLAGS.PF := Bit(Is_Parity_Even(result[0 +: 8]));
+        RFLAGS.CF := CF;
+    endif;
+    return result;
+end
+
+// The rotation through the carry flag rotates the carry flag and the operand
+// together, by a count below the width of the pair.
+function X86::Instr_RCL(operand_size : Integer, src1 : Bits(operand_size), src2 : Bits(8)) -> Bits(operand_size)
+begin
+    let count := if operand_size == 64 then Unsigned(src2[5:0]) else Unsigned(src2[4:0]);
+    var rotate_count : Integer;
+    case operand_size of
+        when 8  => rotate_count := count % 9;
+        when 16 => rotate_count := count % 17;
+        when 32 => rotate_count := count;
+        when 64 => rotate_count := count;
+    endcase;
+
+    let rotate := Rotate_Left(RFLAGS.CF ++ src1, rotate_count);
+
+    let result := rotate[0 +: operand_size];
+    let cf := rotate[operand_size];
+
+    if count == 1 then
+        RFLAGS.OF := result[operand_size-1] xor cf;
+    elsif count != 0 then
+        RFLAGS.OF := UNSPECIFIED : Bit;
+    endif;
+
+    RFLAGS.CF := cf;
+    return result;
+end
+
+function X86::Instr_RCR(operand_size : Integer, src1 : Bits(operand_size), src2 : Bits(8)) -> Bits(operand_size)
+begin
+    let count := if operand_size == 64 then Unsigned(src2[5:0]) else Unsigned(src2[4:0]);
+    var rotate_count : Integer;
+    case operand_size of
+        when 8  => rotate_count := count % 9;
+        when 16 => rotate_count := count % 17;
+        when 32 => rotate_count := count;
+        when 64 => rotate_count := count;
+    endcase;
+
+    let rotate := Rotate_Right(RFLAGS.CF ++ src1, rotate_count);
+
+    let result := rotate[0 +: operand_size];
+    let cf := rotate[operand_size];
+
+    if count == 1 then
+        RFLAGS.OF := src1[operand_size-1] xor RFLAGS.CF;
+    elsif count != 0 then
+        RFLAGS.OF := UNSPECIFIED : Bit;
+    endif;
+
+    RFLAGS.CF := cf;
+    return result;
+end
