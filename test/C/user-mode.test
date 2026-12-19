@@ -24,6 +24,14 @@
 ; RUN: %aarch64_cc -nostdlib -static %S/Inputs/fpcr.S -o %t.dir/fpcr
 ; RUN: %t.dir/fp/isakit-user %t.dir/fpcr | od -A n -t x8 -v > %t.dir/fpcr.out
 ; RUN: diff %S/Inputs/fpcr.expected %t.dir/fpcr.out
+; The extensions of spec/aarch64/linux-user.yaml beyond Armv8.0 run v8x.S as
+; qemu-aarch64 -cpu max does.
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/v8x.yaml --c-project=%t.dir/v8x --c-checks=100
+; RUN: make -s -C %t.dir/v8x CC="%cc" all check | FileCheck %s --check-prefix=CHECKS
+; RUN: %aarch64_cc -nostdlib -static %S/Inputs/v8x.S -o %t.dir/v8x.elf
+; RUN: %t.dir/v8x/isakit-user %t.dir/v8x.elf | od -A n -t x8 -v > %t.dir/v8x.out
+; RUN: diff %S/Inputs/v8x.expected %t.dir/v8x.out
 
 ; MAKE: MODEL = model.c model-1.c
 ; MAKE-SAME: model-16.c

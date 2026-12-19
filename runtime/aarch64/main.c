@@ -32,9 +32,13 @@
 // The load address of a position-independent executable.
 #define GUEST_PIE_BASE UINT64_C(0x10000000)
 
-// The hardware capabilities of the linux-user configuration: FP, ASIMD,
-// CRC32, and ATOMICS.
-#define GUEST_HWCAP UINT64_C(0x183)
+// The hardware capabilities of the linux-user configuration, in the bits of
+// the uapi header asm/hwcap.h of Linux. AT_HWCAP has FP, ASIMD, AES, PMULL,
+// SHA1, SHA2, CRC32, ATOMICS, ASIMDRDM, JSCVT, LRCPC, DCPOP, SHA3, SM3, SM4,
+// ASIMDDP, SHA512, ILRCPC, FLAGM, and SB, and AT_HWCAP2 has DCPODP, FLAGM2,
+// FRINT, I8MM, and RNG.
+#define GUEST_HWCAP UINT64_C(0x2c3fb1fb)
+#define GUEST_HWCAP2 UINT64_C(0x12181)
 
 // A direct-mapped cache of the roots of instructions, so that an instruction
 // is decoded once.
@@ -186,7 +190,7 @@ static uint64_t build_stack(const struct image *image, int argc, char **argv,
       {AT_GID, (uint64_t)getgid()},
       {AT_EGID, (uint64_t)getegid()},
       {AT_HWCAP, GUEST_HWCAP},
-      {AT_HWCAP2, 0},
+      {AT_HWCAP2, GUEST_HWCAP2},
       {AT_CLKTCK, 100},
       {AT_SECURE, 0},
       {AT_RANDOM, random_address},

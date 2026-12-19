@@ -12,6 +12,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 #include <time.h>
 
 struct guest_exception last_exception;
@@ -220,10 +221,14 @@ enum {
   SYSREG_CNTPCT_EL0 = SYSREG(3, 3, 14, 0, 1),
   SYSREG_CNTVCT_EL0 = SYSREG(3, 3, 14, 0, 2),
   SYSREG_MIDR_EL1 = SYSREG(3, 0, 0, 0, 0),
+  SYSREG_RNDR = SYSREG(3, 3, 2, 4, 0),
+  SYSREG_RNDRRS = SYSREG(3, 3, 2, 4, 1),
   SYSINSTR_DC_ZVA = SYSREG(1, 3, 7, 4, 1),
   SYSINSTR_DC_CVAU = SYSREG(1, 3, 7, 11, 1),
   SYSINSTR_DC_CVAC = SYSREG(1, 3, 7, 10, 1),
   SYSINSTR_DC_CIVAC = SYSREG(1, 3, 7, 14, 1),
+  SYSINSTR_DC_CVAP = SYSREG(1, 3, 7, 12, 1),
+  SYSINSTR_DC_CVADP = SYSREG(1, 3, 7, 13, 1),
   SYSINSTR_IC_IVAU = SYSREG(1, 3, 7, 5, 1),
 };
 
@@ -292,6 +297,18 @@ ISAKIT_CUT_AArch64_SysRegRead {
   case SYSREG_MIDR_EL1:
     value = UINT64_C(0x410fd034);
     break;
+#ifdef HAVE_NZCV
+  // A random number from the host, with NZCV clear to report success.
+  case SYSREG_RNDR:
+  case SYSREG_RNDRRS:
+    if (getrandom(&value, sizeof(value), 0) != sizeof(value))
+      fatal("getrandom failed");
+    s->PSTATE.N = 0;
+    s->PSTATE.Z = 0;
+    s->PSTATE.C = 0;
+    s->PSTATE.V = 0;
+    break;
+#endif
   default:
     undefined_system = 1;
     return;
@@ -350,6 +367,8 @@ ISAKIT_CUT_AArch64_SysInstr {
   case SYSINSTR_DC_CVAU:
   case SYSINSTR_DC_CVAC:
   case SYSINSTR_DC_CIVAC:
+  case SYSINSTR_DC_CVAP:
+  case SYSINSTR_DC_CVADP:
   case SYSINSTR_IC_IVAU:
     break;
   default:
