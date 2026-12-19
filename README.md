@@ -201,12 +201,12 @@ implementations directly.
 The Intel x86-64 specification can be downloaded from
 [Intel/SDM](https://github.com/Intel/SDM) and is processed using the Intel
 `iii` tool. The Intel specification is the most incomplete of the three. It
-only models user-level components, and it is still missing pieces within those,
+is missing important bodies of functions used by specified instructions,
 such as the semantics of internal floating point operations used to implement
 SSE instructions. The released version of the specification does not type-check
-with the reference Intel `iii` tool.
+with the reference Intel `iii` tool due to unreleased funcionality.
 
-We provide all the necessary supplements to the SDM in order to make their
+We provide all the necessary supplements to the SDM in order to make the
 released specification work (see `spec/x86_64/supplement`), although we do not
 provide an ISA implementation of the floating point core. Hopefully Intel will
 release more in the future, allowing us to delete that code.
@@ -341,14 +341,14 @@ Not at the moment. ISAKit models one core running sequentially.
 
 # Future Work
 
-* Expand partial evaluation support to support the features necessary to
-efficiently handle extensions like SVE/SVE2, RVV, AVX, FEAT_MOPS, and more.
+* Expand partial evaluation to efficiently handle extensions like SVE/SVE2,
+RVV, AVX, FEAT_MOPS, etc...
 
 * Full system support, for AArch64 and RISC-V, so that proofs about kernels
 or system mode can be written.
 
-* Write a short paper about the design and implementation approach. If you use
-the project and write a paper about it, please check back here for citation
+* Write a short paper about the design and implementation approach. If you write
+a paper about a project that uses ISAKit, please check back here for citation
 instructions in the future.
 
 * New ideas guided by feedback from users of ISAKit!
