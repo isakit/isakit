@@ -339,6 +339,20 @@ Currently ISAKit is built to only handle usermode. We plan to expand support to 
 
 Not at the moment. ISAKit models one core running sequentially.
 
+# Future Work
+
+* Expand partial evaluation support to support the features necessary to
+efficiently handle extensions like SVE/SVE2, RVV, AVX, FEAT_MOPS, and more.
+
+* Full system support, for AArch64 and RISC-V, so that proofs about kernels
+or system mode can be written.
+
+* Write a short paper about the design and implementation approach. If you use
+the project and write a paper about it, please check back here for citation
+instructions in the future.
+
+* New ideas guided by feedback from users of ISAKit!
+
 # AI Assistance
 
 This project has been written with significant AI assistance and review. In
