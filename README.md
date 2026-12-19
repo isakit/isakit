@@ -83,8 +83,7 @@ Be careful, if you mark too much as symbolic you will get a very large amount
 of semantics, which may become impractical.
 
 ```
-isakit --spec=aarch64-2026-06.msgpack --encodings=aarch64-2026-06-encodings.json \
-    --config=add.yaml --namespace=A64 -o A64.lean
+isakit --target=aarch64 --config=add.yaml --namespace=A64 -o A64.lean
 ```
 
 This generates a Lean model.
@@ -108,8 +107,7 @@ def step {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) : Result E :
 You can run a command to directly generate a Lean project for this:
 
 ```
-isakit --spec=aarch64-2026-06.msgpack --encodings=aarch64-2026-06-encodings.json \
-    --config=add.yaml --namespace=A64 --lean-project=a64
+isakit --target=aarch64 --config=add.yaml --namespace=A64 --lean-project=a64
 cd a64 && lake build
 ```
 
