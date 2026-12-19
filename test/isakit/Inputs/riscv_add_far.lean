@@ -12,6 +12,5 @@ theorem add_far_spec (base : BitVec 64) (s : State) (m : Memory)
     r.state.PC = base + 4#64 := by
   subst h_pc
   simp only [run, stepi, stepAdvance, isakit_exec, w3e850513]
-  simp
 
 end Far
