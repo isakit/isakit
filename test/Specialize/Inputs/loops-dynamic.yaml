@@ -1,0 +1,4 @@
+functions:
+  - name: dynamic
+    function: instr_dynamic
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

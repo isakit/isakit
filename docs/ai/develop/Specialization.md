@@ -36,7 +36,9 @@ function as it goes. Static operations are evaluated by the interpreter. A path
 holds the frames of the unfolded calls, the current values of the globals it has
 touched, and the residual block it appends to. At a dynamic branch the path is
 copied, each copy runs to the immediate postdominator, and the copies that meet
-there are merged with block arguments.
+there are merged with block arguments. A branch in a loop has no postdominator
+when a path from it returns or ends with an error, and its copies meet at the end
+of the iteration instead.
 
 **Values.** A static value is a runtime value. A dynamic integer has a residual
 value and an exact interval, narrowed by facts and branch conditions, and its

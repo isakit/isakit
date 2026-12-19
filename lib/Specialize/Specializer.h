@@ -604,7 +604,9 @@ private:
     std::unique_ptr<CFGLoopInfo> info;
   };
   DenseMap<Region *, Loops> loops;
+  CFGLoop *loopOf(Block *block);
   bool inLoopOf(Block *block, Block *of);
+  Block *iterationEnd(Block *block);
 
   // Reals.
   std::optional<RealParts> realParts(Path &p, const PValue &v, Location loc);

@@ -5,8 +5,9 @@
 // it goes. Static operations are evaluated by the interpreter. A path holds
 // the frames of the unfolded calls, the current values of the globals it
 // touched, and the residual block it appends to. At a dynamic branch the path
-// is copied, each copy runs to the immediate postdominator of the branch, and
-// the copies that reach the same point are merged with block arguments.
+// is copied, each copy runs to the immediate postdominator of the branch or to
+// the end of the iteration of its loop, and the copies that reach the same
+// point are merged with block arguments.
 //
 //===----------------------------------------------------------------------===//
 
@@ -177,7 +178,10 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
       // or at the point this path stops at in the same frame.
       Block *postDomBlock = postDominator(frame.func, op.getBlock());
       Operation *postDom = postDomBlock ? &postDomBlock->front() : nullptr;
-      if (!postDom && p.frames.size() == depth)
+      Block *header = postDom ? nullptr : iterationEnd(op.getBlock());
+      if (header)
+        postDom = &header->front();
+      else if (!postDom && p.frames.size() == depth)
         postDom = stop;
       Block *trueBlock = new Block(), *falseBlock = new Block();
       function.getBody().push_back(trueBlock);
@@ -199,6 +203,12 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
       SmallVector<Path> arrived = runPath(pt, postDom, p.frames.size());
       for (Path &q : runPath(pf, postDom, p.frames.size()))
         arrived.push_back(std::move(q));
+      // The branch stays active during the later iterations of the loop, so
+      // that they nest within it.
+      if (header && !failed)
+        arrived = continueMerged(std::move(arrived),
+                                 p.frames.size() == depth ? stop : nullptr,
+                                 p.frames.size());
       activeBranches.pop_back();
       if (failed)
         return {};
@@ -226,19 +236,51 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
   return {};
 }
 
-/// Returns whether a block lies in the innermost loop of another block of
-/// the same function.
-bool Specializer::inLoopOf(Block *block, Block *of) {
-  Region *region = of->getParent();
+/// Returns the innermost loop of a block, or null.
+CFGLoop *Specializer::loopOf(Block *block) {
+  Region *region = block->getParent();
   if (region->hasOneBlock())
-    return false;
+    return nullptr;
   Loops &l = loops[region];
   if (!l.info) {
     l.dominance = std::make_unique<DominanceInfo>(region->getParentOp());
     l.info = std::make_unique<CFGLoopInfo>(l.dominance->getDomTree(region));
   }
-  CFGLoop *loop = l.info->getLoopFor(of);
+  return l.info->getLoopFor(block);
+}
+
+/// Returns whether a block lies in the innermost loop of another block of
+/// the same function.
+bool Specializer::inLoopOf(Block *block, Block *of) {
+  CFGLoop *loop = loopOf(of);
   return loop && loop->contains(block);
+}
+
+/// Returns the header of the innermost loop in which every path from a block
+/// reaches the header, ends the frame, or leaves all loops, or null. The
+/// copies of a branch that has no postdominator, because a path from it
+/// returns or ends with an error, meet at this header in the same iteration.
+Block *Specializer::iterationEnd(Block *block) {
+  for (CFGLoop *loop = loopOf(block); loop; loop = loop->getParentLoop()) {
+    CFGLoop *parent = loop->getParentLoop();
+    SmallVector<Block *> work{block};
+    DenseSet<Block *> seen;
+    bool entersParent = false;
+    while (!work.empty() && !entersParent)
+      for (Block *next : work.pop_back_val()->getSuccessors()) {
+        if (next == loop->getHeader())
+          continue;
+        if (loop->contains(next)) {
+          if (seen.insert(next).second)
+            work.push_back(next);
+        } else if (parent && parent->contains(next)) {
+          entersParent = true;
+        }
+      }
+    if (!entersParent)
+      return loop->getHeader();
+  }
+  return nullptr;
 }
 
 /// Returns whether a block of the dynamic IR can reach itself.
@@ -1680,25 +1722,42 @@ SmallVector<Path> Specializer::continueMerged(SmallVector<Path> arrived,
     if (!together || d < depth || (d == depth && at == stop))
       break;
     Operation *next = at->getNextNode();
+    bool inLoop = false;
     if (!next || at->hasTrait<OpTrait::IsTerminator>()) {
       if (d == depth && stop)
         break;
       // Copies at a branch on an argument of its own block, which merging
-      // keeps apart, run to the postdominator of the block, where they may
-      // merge. Other copies run to the end of the frame, where fewer values
-      // are live.
+      // keeps apart, run to the postdominator of the block or to the end of
+      // the iteration of its loop, where they may merge. Other copies run to
+      // the end of the frame, where fewer values are live.
       next = nullptr;
       if (auto br = dyn_cast<cf::CondBranchOp>(at))
         if (auto arg = dyn_cast<BlockArgument>(br.getCondition()))
-          if (arg.getOwner() == br->getBlock())
+          if (arg.getOwner() == br->getBlock()) {
             if (Block *after = postDominator(
                     pending.front().frames.back()->func, at->getBlock()))
               next = &after->front();
+            else if (Block *header = iterationEnd(at->getBlock());
+                     header && &header->front() != at) {
+              next = &header->front();
+              inLoop = true;
+            }
+          }
     }
+    // The branch stays active during the later iterations of the loop, so
+    // that they nest within it.
+    if (inLoop)
+      activeBranches.push_back({d, at});
     SmallVector<Path> moved;
     for (Path &q : pending)
       for (Path &r : runPath(std::move(q), next, d))
         moved.push_back(std::move(r));
+    if (inLoop) {
+      if (!failed)
+        moved =
+            continueMerged(std::move(moved), d == depth ? stop : nullptr, d);
+      activeBranches.pop_back();
+    }
     if (failed)
       return {};
     if (moved.empty())
