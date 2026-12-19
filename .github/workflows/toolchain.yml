@@ -1,6 +1,7 @@
 # Builds LLVM, MLIR, and CIRCT from the circt submodule with dist/toolchain.sh
-# and caches the installation by the CIRCT revision and the script. Callers
-# restore the cache under the key this workflow outputs.
+# and the clang of the install-clang action, and caches the installation by
+# the CIRCT revision, the script, and the action. Callers restore the cache
+# under the key this workflow outputs.
 name: Toolchain
 
 on:
@@ -9,11 +10,6 @@ on:
       key:
         description: Cache key of the toolchain
         value: ${{ jobs.toolchain.outputs.key }}
-
-# Builds use clang, as in the development setup.
-env:
-  CC: clang
-  CXX: clang++
 
 jobs:
   toolchain:
@@ -28,7 +24,7 @@ jobs:
         id: revision
         run: |
           circt=$(git rev-parse HEAD:circt)
-          echo "key=toolchain-ubuntu-22.04-$circt-${{ hashFiles('dist/toolchain.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=toolchain-ubuntu-22.04-$circt-${{ hashFiles('dist/toolchain.sh', '.github/actions/install-clang/action.yml') }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@v4
         id: cache
@@ -36,6 +32,9 @@ jobs:
           path: toolchain
           key: ${{ steps.revision.outputs.key }}
           lookup-only: true
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/install-clang
 
       - name: Install build tools
         if: steps.cache.outputs.cache-hit != 'true'

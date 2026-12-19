@@ -1,0 +1,21 @@
+# Installs clang from apt.llvm.org and selects it as CC and CXX for the later
+# steps of the job. The toolchain cache key includes the hash of this file, so
+# a change of the version rebuilds the toolchain.
+name: Install clang
+description: Install clang from apt.llvm.org and select it as CC and CXX
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=23
+        codename=$(lsb_release -cs)
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key |
+          sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+        echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$version main" |
+          sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+        sudo apt-get update
+        sudo apt-get install -y "clang-$version"
+        echo "CC=clang-$version" >> "$GITHUB_ENV"
+        echo "CXX=clang++-$version" >> "$GITHUB_ENV"
