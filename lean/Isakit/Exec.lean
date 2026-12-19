@@ -5,8 +5,9 @@ import Isakit.Memory
 /-!
 The lemmas and simprocs of `isakit_exec` that do not depend on a model. They
 reduce the offset of the PC from the base of a program to a literal, read
-arrays of the state through earlier updates, and write the PC after a branch
-on a symbolic condition as one `if` on the condition.
+arrays of the state through earlier updates, write the PC after a branch on a
+symbolic condition as one `if` on the condition, decide comparisons of labels,
+and reduce the natural numbers of literal bitvectors.
 -/
 
 namespace Isakit
@@ -43,5 +44,10 @@ dsimproc [isakit_exec] reduceUpdate (update _ _ _ _) := fun e => do
 
 attribute [isakit_exec] ite_eq_left_iff ite_eq_right_iff imp_false ite_not
   reduceIte reduceCtorEq
+
+/-! Comparisons of labels with `==` become equations that `reduceCtorEq`
+decides, and the natural number of a literal bitvector, which a `match` on a
+count of accesses takes, becomes a literal. -/
+attribute [isakit_exec] beq_iff_eq bne_iff_ne BitVec.reduceToNat
 
 end Isakit

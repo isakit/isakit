@@ -1059,6 +1059,9 @@ void ModuleImporter::importFunction(PendingBody &p) {
 sail::ImportResult ModuleImporter::run() {
   module = ModuleOp::create(UnknownLoc::get(ctx));
   ISA::setStage(module, ISA::Stage::Dynamic);
+  // The backends treat the roots of a Sail specification, which write the PC
+  // themselves, apart from those of the Arm pseudocode.
+  module->setAttr("isa.frontend", StringAttr::get(ctx, "sail"));
   builder.setInsertionPointToEnd(module.getBody());
   indexDefs();
   mlir::Location loc = UnknownLoc::get(ctx);
@@ -2917,12 +2920,19 @@ std::optional<Value> BodyImporter::builtin(StringRef name, ArrayRef<Value> args,
     if (name == "tdiv_int" || name == "quot_round_zero" ||
         name == "quot_positive_round_zero")
       return tdiv(args[0], args[1]);
+    // The remainder of a division rounding toward zero has the sign of the
+    // dividend and the magnitude of the remainder of the magnitudes, which
+    // folds to a slice for a dividend that is not negative and a power of
+    // two.
     if (name == "rem_round_zero" || name == "_tmod_int" ||
-        name == "_tmod_int_positive" || name == "rem_positive_round_zero")
-      return ap::IntSubOp::create(
-                 b, loc, args[0],
-                 ap::IntMulOp::create(b, loc, args[1], tdiv(args[0], args[1])))
-          .getResult();
+        name == "_tmod_int_positive" || name == "rem_positive_round_zero") {
+      check(icmp(Predicate::ne, args[1], intConst(0)), "division by zero");
+      Value m =
+          ap::IntModOp::create(b, loc, ap::IntAbsOp::create(b, loc, args[0]),
+                               ap::IntAbsOp::create(b, loc, args[1]));
+      return select(icmp(Predicate::lt, args[0], intConst(0)),
+                    ap::IntNegOp::create(b, loc, m), m);
+    }
     if (name == "ediv_int" || name == "emod_int") {
       check(icmp(Predicate::ne, args[1], intConst(0)), "division by zero");
       Value divisor = ap::IntAbsOp::create(b, loc, args[1]);

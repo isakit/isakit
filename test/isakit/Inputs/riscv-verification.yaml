@@ -1,0 +1,5 @@
+# A selection of RV64 instructions in user mode, of each kind that programs
+# use, for the tests of the SMT and Lean models.
+include: ../../../spec/riscv/user.yaml
+encodings: [ADDI, ADD, SUB, SLLI, SLL, MUL, DIVU, LUI, AUIPC, LW, LD, SD, BEQ,
+            JAL, JALR, C_ADDI, C_LD, C_J, ECALL]

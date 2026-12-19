@@ -1,0 +1,70 @@
+; The general registers of the states before and after an instruction, by
+; number, with x0 reading as zero.
+(define-fun s0.reg ((i (_ BitVec 5))) (_ BitVec 64)
+  (ite (= i #b00000) #x0000000000000000
+  (ite (= i #b00001) s0.x1
+  (ite (= i #b00010) s0.x2
+  (ite (= i #b00011) s0.x3
+  (ite (= i #b00100) s0.x4
+  (ite (= i #b00101) s0.x5
+  (ite (= i #b00110) s0.x6
+  (ite (= i #b00111) s0.x7
+  (ite (= i #b01000) s0.x8
+  (ite (= i #b01001) s0.x9
+  (ite (= i #b01010) s0.x10
+  (ite (= i #b01011) s0.x11
+  (ite (= i #b01100) s0.x12
+  (ite (= i #b01101) s0.x13
+  (ite (= i #b01110) s0.x14
+  (ite (= i #b01111) s0.x15
+  (ite (= i #b10000) s0.x16
+  (ite (= i #b10001) s0.x17
+  (ite (= i #b10010) s0.x18
+  (ite (= i #b10011) s0.x19
+  (ite (= i #b10100) s0.x20
+  (ite (= i #b10101) s0.x21
+  (ite (= i #b10110) s0.x22
+  (ite (= i #b10111) s0.x23
+  (ite (= i #b11000) s0.x24
+  (ite (= i #b11001) s0.x25
+  (ite (= i #b11010) s0.x26
+  (ite (= i #b11011) s0.x27
+  (ite (= i #b11100) s0.x28
+  (ite (= i #b11101) s0.x29
+  (ite (= i #b11110) s0.x30
+  (ite (= i #b11111) s0.x31
+  #x0000000000000000)))))))))))))))))))))))))))))))))
+(define-fun s1.reg ((i (_ BitVec 5))) (_ BitVec 64)
+  (ite (= i #b00000) #x0000000000000000
+  (ite (= i #b00001) s1.x1
+  (ite (= i #b00010) s1.x2
+  (ite (= i #b00011) s1.x3
+  (ite (= i #b00100) s1.x4
+  (ite (= i #b00101) s1.x5
+  (ite (= i #b00110) s1.x6
+  (ite (= i #b00111) s1.x7
+  (ite (= i #b01000) s1.x8
+  (ite (= i #b01001) s1.x9
+  (ite (= i #b01010) s1.x10
+  (ite (= i #b01011) s1.x11
+  (ite (= i #b01100) s1.x12
+  (ite (= i #b01101) s1.x13
+  (ite (= i #b01110) s1.x14
+  (ite (= i #b01111) s1.x15
+  (ite (= i #b10000) s1.x16
+  (ite (= i #b10001) s1.x17
+  (ite (= i #b10010) s1.x18
+  (ite (= i #b10011) s1.x19
+  (ite (= i #b10100) s1.x20
+  (ite (= i #b10101) s1.x21
+  (ite (= i #b10110) s1.x22
+  (ite (= i #b10111) s1.x23
+  (ite (= i #b11000) s1.x24
+  (ite (= i #b11001) s1.x25
+  (ite (= i #b11010) s1.x26
+  (ite (= i #b11011) s1.x27
+  (ite (= i #b11100) s1.x28
+  (ite (= i #b11101) s1.x29
+  (ite (= i #b11110) s1.x30
+  (ite (= i #b11111) s1.x31
+  #x0000000000000000)))))))))))))))))))))))))))))))))

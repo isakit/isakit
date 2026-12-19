@@ -1,0 +1,95 @@
+; The SMT and Lean models of RV64 instructions of the sail-riscv model support
+; proofs about single instructions, and --program runs the functions of a
+; RISC-V ELF file, with compressed and full instructions, in a Lean model over
+; a flat memory that supports proofs about the functions.
+; REQUIRES: sail, sail-riscv, z3, lean, riscv-cc
+; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
+; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
+; RUN:   -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-xlen 64 \
+; RUN:   --all-modules \
+; RUN:   riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=smt --root=ADDI \
+; RUN:   -o %t.addi.smt2
+; RUN: FileCheck %s --check-prefix=SMT < %t.addi.smt2
+; RUN: cat %t.addi.smt2 %S/Inputs/riscv_regs.smt2 %S/Inputs/riscv_addi.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=smt --root=BEQ \
+; RUN:   -o %t.beq.smt2
+; RUN: cat %t.beq.smt2 %S/Inputs/riscv_regs.smt2 %S/Inputs/riscv_beq.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=smt --root=LD \
+; RUN:   -o %t.ld.smt2
+; RUN: FileCheck %s --check-prefix=LD < %t.ld.smt2
+; RUN: cat %t.ld.smt2 %S/Inputs/riscv_regs.smt2 %S/Inputs/riscv_ld.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=lean --namespace=RV \
+; RUN:   --lean-tests=20 -o %t.lean
+; RUN: FileCheck %s --check-prefix=LEAN < %t.lean
+; RUN: cat %t.lean %S/Inputs/riscv_addi.lean > %t.full.lean
+; RUN: cd %isakit_lean && %lean %t.full.lean
+; RUN: %riscv_cc -c -march=rv64gc %S/Inputs/riscv-program.S -o %t.o
+; RUN: isakit --encodings=%t.json --config=%isakit_src/spec/riscv/user.yaml \
+; RUN:   --program=%t.o --symbol=sum_pair --symbol=add_far --list \
+; RUN:   | FileCheck %s --check-prefix=LIST
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
+; RUN:   --symbol=sum_pair --namespace=Prog --lean-tests=10 -o %t.prog.lean
+; RUN: FileCheck %s --check-prefix=PROG < %t.prog.lean
+; RUN: cat %t.prog.lean %S/Inputs/riscv_sum_pair.lean > %t.prog.full.lean
+; RUN: cd %isakit_lean && %lean %t.prog.full.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
+; RUN:   --symbol=nonzero --namespace=NonZero -o %t.nonzero.lean
+; RUN: cat %t.nonzero.lean %S/Inputs/riscv_nonzero.lean > %t.nonzero.full.lean
+; RUN: cd %isakit_lean && %lean %t.nonzero.full.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
+; RUN:   --symbol=add_far --namespace=Far -o %t.far.lean
+; RUN: cat %t.far.lean %S/Inputs/riscv_add_far.lean > %t.far.full.lean
+; RUN: cd %isakit_lean && %lean %t.far.full.lean
+
+; The relation of ADDI has a constant for each general register, and z3
+; proves that ADDI adds its immediate and writes no other register, that BEQ
+; branches by its offset, and that LD writes no register but rd.
+; SMT: (set-logic QF_BV)
+; SMT-DAG: (declare-const s0.x10 (_ BitVec 64))
+; SMT-DAG: (declare-const s1.PC (_ BitVec 64))
+; SMT-DAG: (assert (= (bvand enc0 #x0000707f) #x00000013))
+; LD: (set-logic QF_UFBV)
+; LD-DAG: (declare-const e0 Env)
+; LD-DAG: (declare-fun cut.mem_read.Ok (Env
+; Z3: unsat
+
+; The Lean model has the registers as fields, reads memory through mem_read,
+; and has a stepAdvance that is step, since the roots write the PC.
+; LEAN-LABEL: structure State where
+; LEAN: x10 : BitVec 64
+; LEAN-LABEL: class Env (E : Type) where
+; LEAN: mem_read : E →
+; LEAN-LABEL: def ADDI {E : Type} [Env E] (s : State) (e : E) (enc : BitVec 32) : Result E :=
+; LEAN-LABEL: def stepAdvance
+; LEAN-NEXT: step s e instr
+; LEAN: #guard
+
+; A compressed instruction is the low half of its word, and the instructions
+; of a program advance by their lengths.
+; LIST: w00006110  00000000000000000110000100010000  c.ld  c.ld <rd>, <>(<rs1>)
+; LIST: w00008082  00000000000000001000000010000010  c.jr  c.jr <rs1>
+; LIST: w3e850513  00111110100001010000010100010011  addi  addi <rd>, <rs1>, <imm>
+
+; PROG-LABEL: instance memoryEnv : Env Isakit.Memory where
+; PROG-NEXT: mem_read m a0 a1 a2 a3 a4 a5 a6 a7 := (m, { tag := .Ok, Ok := m.read a3.Physaddr 64, Err := default })
+; PROG-DAG: exception_vaddr m a0 a1 a2 a3 := (m, a1.Virtaddr + (a3.Physaddr - a2.Physaddr))
+; PROG-DAG: isakit_trap m a0 a1 := m
+; PROG-DAG: mem_write_value m a0 a1 a2 a3 a4 a5 a6 a7 a8 := (m.write a0.Physaddr 64 a2, { tag := .Ok, Ok := true, Err := default })
+; PROG-LABEL: def program : List (BitVec 64 × BitVec 32) := [
+; PROG-NEXT: (0x0#64, 0x00006110#32),  -- C_LD
+; PROG-NEXT: (0x2#64, 0x00006514#32),  -- C_LD
+; PROG-NEXT: (0x4#64, 0x00009636#32),  -- C_ADD
+; PROG-NEXT: (0x6#64, 0x0000e190#32),  -- C_SD
+; PROG-NEXT: (0x8#64, 0x00008082#32)   -- C_JR
+; PROG-NEXT: ]

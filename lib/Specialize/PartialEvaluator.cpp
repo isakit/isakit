@@ -3777,6 +3777,32 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
     }
     if (isPoint(r))
       return result(PValue::of(RuntimeValue::integer(r.lo)));
+    // A dividend that is not negative and a positive divisor need no
+    // correction of the rounding, and unsigned operations give the floor and
+    // the remainder. They are two-state, since the divisor is never zero, so
+    // that the canonicalizer turns a power of two into slices. They take the
+    // unsigned widths of the operands, and the result the width of its
+    // interval.
+    if (num::compare(a.lo, num::integer(0)) >= 0 &&
+        num::compare(b.lo, num::integer(1)) >= 0) {
+      unsigned width =
+          std::max({a.hi.getActiveBits(), b.hi.getActiveBits(), 1u});
+      Value x = intAt(p, operands[0], width, loc);
+      Value y = intAt(p, operands[1], width, loc);
+      if (!x || !y)
+        return false;
+      OpBuilder bld = at(p);
+      Value v = isMod ? comb::ModUOp::create(bld, loc, x, y, true).getResult()
+                      : comb::DivUOp::create(bld, loc, x, y, true).getResult();
+      unsigned w = widthOf(r);
+      if (w < width) {
+        v = comb::ExtractOp::create(bld, loc, bld.getIntegerType(w), v, 0);
+      } else if (w > width) {
+        Value zeros = hw::ConstantOp::create(bld, loc, APInt(w - width, 0));
+        v = comb::ConcatOp::create(bld, loc, zeros, v);
+      }
+      return result(intValue(v, r));
+    }
     unsigned width =
         std::max({widthOf(a), widthOf({bmin, b.hi}), widthOf(r)}) + 1;
     Value x = intAt(p, operands[0], width, loc);
@@ -5171,6 +5197,8 @@ OwningOpRef<ModuleOp> Specializer::run() {
     pinned.push_back({*where, *value});
   }
   residual = ModuleOp::create(module.getLoc());
+  if (Attribute frontend = module->getAttr("isa.frontend"))
+    residual->setAttr("isa.frontend", frontend);
   ISA::setStage(residual, ISA::Stage::Static);
   OwningOpRef<ModuleOp> owned(residual);
   for (const Root &root : config.roots)

@@ -1246,7 +1246,8 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
 /// instruction that retires without branching, and returns whether the model
 /// has it. A model whose state has no PC or whose roots never retire has no
 /// `stepAdvance`, and neither has one whose roots write the PC without a way
-/// to tell a branch apart.
+/// to tell a branch apart. A model of a Sail specification whose roots that
+/// retire all write the PC has `stepAdvance` equal to `step`.
 bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   auto hasField = [&](StringRef name) {
     return llvm::any_of(iface->fields,
@@ -1254,6 +1255,37 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   };
   if (!hasField("PC") || !llvm::is_contained(iface->outcomes, "Retired"))
     return false;
+  // The roots of a Sail specification that retire write the PC, as the roots
+  // of spec/riscv/isakit.sail do through tick_pc.
+  auto writesPC = [&](func::FuncOp func) {
+    for (unsigned i = 0; i < func.getNumResults(); ++i) {
+      auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
+      if (output && output.getValue().starts_with("global:") &&
+          iface->placeOf(output.getValue()).field == "PC")
+        return true;
+    }
+    return false;
+  };
+  auto retires = [](func::FuncOp func) {
+    auto outcome = func.getNumResults()
+                       ? llvm::dyn_cast<ISA::EnumType>(
+                             func.getFunctionType().getResult(0))
+                       : ISA::EnumType();
+    return outcome &&
+           llvm::is_contained(outcome.getLabels(),
+                              StringAttr::get(outcome.getContext(), "Retired"));
+  };
+  auto frontend = module->getAttrOfType<StringAttr>("isa.frontend");
+  if (frontend && frontend.getValue() == "sail" &&
+      llvm::all_of(iface->roots, [&](func::FuncOp func) {
+        return !retires(func) || writesPC(func);
+      })) {
+    os << "/-- Runs `step`, whose roots advance the PC themselves. -/\n";
+    os << "def stepAdvance {E : Type} [Env E] (s : State) (e : E) "
+          "(instr : BitVec 32) : Result E :=\n";
+    os << "  step s e instr\n\n";
+    return true;
+  }
   // Every branch writes Branchtypetaken through Hint_Branch, so a label that
   // no branch writes shows that the instruction did not branch. Without the
   // field, a root that writes the PC is a branch that the model cannot tell
@@ -1316,57 +1348,163 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   return true;
 }
 
-/// Writes an instance of Env for Isakit.Memory when every method of the model
-/// reads or writes `Mem`, or the model has no methods, with a lemma of
-/// isakit_exec for each method. The
-/// instance answers every access from the flat memory and ignores its access
-/// descriptor.
+/// Writes an instance of Env for Isakit.Memory when the model has no methods
+/// or every method is a memory access of one of two conventions, with a lemma
+/// of isakit_exec for each method. The Arm pseudocode reads and writes `Mem`,
+/// whose access descriptor the instance ignores. In the RISC-V user
+/// configuration, the instance answers the physical accesses `mem_read`,
+/// `mem_write_ea`, and `mem_write_value` at their address with `Ok`, gives the
+/// virtual address of an exception for `exception_vaddr`, and keeps the
+/// memory for the cuts `isakit_trap`, `isakit_unretired`, and
+/// `isakit_model_error`, which end instructions.
 void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
-  // The width in bits of the value of an access, which must be whole bytes.
-  auto widthOf = [](const Method &m) -> std::optional<unsigned> {
-    Type type = m.setter ? m.operands.front() : m.results.front();
-    auto integer = llvm::dyn_cast<IntegerType>(type);
+  // The binders, the arguments, and the answer of a method.
+  struct Answer {
+    std::string binders;
+    std::string args;
+    std::string value;
+  };
+  auto byteWidth = [](Type type) -> std::optional<unsigned> {
+    auto integer = llvm::dyn_cast_or_null<IntegerType>(type);
     if (!integer || integer.getWidth() % 8)
       return std::nullopt;
     return integer.getWidth();
   };
-  for (const Method &m : methods) {
-    if (m.kind != Method::Kind::Cut || m.callee != "Mem")
-      return;
-    unsigned address = m.setter ? 1 : 0;
-    if (m.operands.size() != address + 2 ||
-        !m.operands[address].isInteger(64) ||
-        m.results.size() != (m.setter ? 0 : 1) || !widthOf(m))
-      return;
-  }
-  // The binders and the answer of each method.
-  std::vector<std::pair<std::string, std::string>> answers;
-  for (const Method &m : methods) {
-    std::string w = std::to_string(*widthOf(m));
-    std::string d = typeName(m.operands.back());
-    if (m.setter)
-      answers.push_back({"(m : Isakit.Memory) (v : BitVec " + w +
-                             ") (a : BitVec 64) (d : " + d + ")",
-                         "m.write a " + w + " v"});
+  // The type of a field of a structure, or null.
+  auto fieldType = [](Type type, StringRef name) -> Type {
+    if (auto structType = llvm::dyn_cast<hw::StructType>(type))
+      for (auto field : structType.getElements())
+        if (field.name.getValue() == name)
+          return field.type;
+    return {};
+  };
+  // Whether a type is a structure with a 64-bit field of a name, as
+  // `physaddr` and `virtaddr` are.
+  auto isAddress = [&](Type type, StringRef name) {
+    Type field = fieldType(type, name);
+    return field && field.isInteger(64);
+  };
+  // The type of the value of a `result` structure, or null.
+  auto okType = [&](Type type) -> Type {
+    auto structType = llvm::dyn_cast<hw::StructType>(type);
+    auto tag = llvm::dyn_cast_or_null<ISA::EnumType>(fieldType(type, "tag"));
+    if (!structType || structType.getElements().size() != 3 || !tag ||
+        !llvm::is_contained(tag.getLabels(),
+                            StringAttr::get(type.getContext(), "Ok")) ||
+        !fieldType(type, "Err"))
+      return {};
+    return fieldType(type, "Ok");
+  };
+  auto ok = [&](const std::string &value) {
+    return "{ tag := .Ok, Ok := " + value + ", Err := default }";
+  };
+  auto answerOf = [&](const Method &m) -> std::optional<Answer> {
+    if (m.kind != Method::Kind::Cut)
+      return std::nullopt;
+    const SmallVector<Type> &ops = m.operands;
+    bool arm = m.callee == "Mem";
+    // The operands of `Mem` are the value of a write, the address, and the
+    // access descriptor, and the others are numbered.
+    SmallVector<std::string> names;
+    if (arm && ops.size() == (m.setter ? 3u : 2u))
+      names = m.setter ? SmallVector<std::string>{"v", "a", "d"}
+                       : SmallVector<std::string>{"a", "d"};
     else
-      answers.push_back({"(m : Isakit.Memory) (a : BitVec 64) (d : " + d + ")",
-                         "(m, m.read a " + w + ")"});
+      for (unsigned i = 0; i < ops.size(); ++i)
+        names.push_back("a" + std::to_string(i));
+    Answer a;
+    a.binders = "(m : Isakit.Memory)";
+    a.args = "m";
+    for (auto [name, type] : llvm::zip(names, ops)) {
+      a.binders += " (" + name + " : " + typeName(type) + ")";
+      a.args += " " + name;
+    }
+    if (arm) {
+      unsigned address = m.setter ? 1 : 0;
+      std::optional<unsigned> w = byteWidth(
+          m.setter ? (ops.empty() ? Type() : ops.front())
+                   : (m.results.empty() ? Type() : m.results.front()));
+      if (ops.size() != address + 2 || !ops[address].isInteger(64) ||
+          m.results.size() != (m.setter ? 0 : 1) || !w)
+        return std::nullopt;
+      std::string width = std::to_string(*w);
+      a.value = m.setter ? "m.write a " + width + " v"
+                         : "(m, m.read a " + width + ")";
+      return a;
+    }
+    if (m.callee == "mem_read" && ops.size() == 8 &&
+        isAddress(ops[3], "Physaddr") && m.results.size() == 1) {
+      std::optional<unsigned> w = byteWidth(okType(m.results.front()));
+      if (!w)
+        return std::nullopt;
+      a.value = "(m, " + ok("m.read a3.Physaddr " + std::to_string(*w)) + ")";
+      return a;
+    }
+    if (m.callee == "mem_write_ea" && ops.size() == 8 &&
+        isAddress(ops[0], "Physaddr") && m.results.size() == 1 &&
+        okType(m.results.front())) {
+      a.value = "(m, " + ok("default") + ")";
+      return a;
+    }
+    if (m.callee == "mem_write_value" && ops.size() == 9 &&
+        isAddress(ops[0], "Physaddr") && byteWidth(ops[2]) &&
+        m.results.size() == 1 && okType(m.results.front()) &&
+        okType(m.results.front()).isInteger(1)) {
+      a.value = "(m.write a0.Physaddr " + std::to_string(*byteWidth(ops[2])) +
+                " a2, " + ok("true") + ")";
+      return a;
+    }
+    if (m.callee == "exception_vaddr" && ops.size() == 4 &&
+        isAddress(ops[1], "Virtaddr") && isAddress(ops[2], "Physaddr") &&
+        isAddress(ops[3], "Physaddr") && m.results.size() == 1 &&
+        m.results.front().isInteger(64)) {
+      a.value = "(m, a1.Virtaddr + (a3.Physaddr - a2.Physaddr))";
+      return a;
+    }
+    if ((m.callee == "isakit_trap" || m.callee == "isakit_unretired" ||
+         m.callee == "isakit_model_error") &&
+        m.results.empty()) {
+      a.value = "m";
+      return a;
+    }
+    return std::nullopt;
+  };
+  std::vector<Answer> answers;
+  bool arm = false;
+  for (const Method &m : methods) {
+    std::optional<Answer> answer = answerOf(m);
+    if (!answer)
+      return;
+    arm |= m.callee == "Mem";
+    answers.push_back(std::move(*answer));
   }
-  os << "/-- The environment of a flat memory, which answers every access "
-        "to `Mem`\nand ignores its access descriptor. -/\n";
+  if (arm &&
+      llvm::any_of(methods, [](const Method &m) { return m.callee != "Mem"; }))
+    return;
+  if (methods.empty())
+    os << "/-- The environment of a flat memory, which the model does not "
+          "access. -/\n";
+  else if (arm)
+    os << "/-- The environment of a flat memory, which answers every access "
+          "to `Mem`\nand ignores its access descriptor. -/\n";
+  else
+    os << "/-- The environment of a flat memory, which answers every "
+          "physical access at its\naddress, reports the virtual address of "
+          "an exception, and keeps the memory\nat the end of an instruction "
+          "that traps. -/\n";
   if (methods.empty()) {
     os << "instance memoryEnv : Env Isakit.Memory := {}\n\n";
     return;
   }
   os << "instance memoryEnv : Env Isakit.Memory where\n";
   for (auto [m, answer] : llvm::zip(methods, answers))
-    os << "  " << m.name << (m.setter ? " m v a d" : " m a d")
-       << " := " << answer.second << "\n";
+    os << "  " << m.name << " " << answer.args << " := " << answer.value
+       << "\n";
   os << "\n";
   for (auto [m, answer] : llvm::zip(methods, answers))
-    os << "@[isakit_exec] theorem memoryEnv_" << m.name << " " << answer.first
-       << " :\n    Env." << m.name << (m.setter ? " m v a d" : " m a d")
-       << " = " << answer.second << " := rfl\n\n";
+    os << "@[isakit_exec] theorem memoryEnv_" << m.name << " " << answer.binders
+       << " :\n    Env." << m.name << " " << answer.args << " = "
+       << answer.value << " := rfl\n\n";
 }
 
 /// Returns a hexadecimal bitvector literal.

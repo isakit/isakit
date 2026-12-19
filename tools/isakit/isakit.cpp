@@ -141,9 +141,9 @@ static cl::opt<std::string> encodingsOf(
 
 static cl::opt<std::string>
     programFilename("program",
-                    cl::desc("AArch64 ELF file whose functions --symbol the "
-                             "Lean model runs, with one root for each "
-                             "instruction"),
+                    cl::desc("AArch64 or RISC-V ELF file whose functions "
+                             "--symbol the Lean model runs, with one root for "
+                             "each instruction"),
                     cl::value_desc("file"), cl::cat(category));
 
 static cl::list<std::string> programSymbols(
@@ -431,16 +431,18 @@ namespace {
 struct Function {
   std::string name;
   uint64_t address;
+  uint64_t size;
   /// The index of the section of the function.
   uint64_t section;
   std::vector<isakit::lean::Instruction> instructions;
 };
 } // namespace
 
-/// Reads the instructions of a function of an AArch64 ELF file, each at its
-/// offset from the start of the function. A relocation in the function of an
-/// object file is an error, since its instruction is incomplete before
-/// linking.
+/// Reads the instructions of a function of an AArch64 or RISC-V ELF file,
+/// each at its offset from the start of the function. A RISC-V instruction is
+/// 16 bits when its two lowest bits are not both set, and is then the low half
+/// of its word. A relocation in the function of an object file is an error,
+/// since its instruction is incomplete before linking.
 static Expected<Function> readFunction(StringRef path, StringRef name) {
   using namespace llvm::object;
   auto error = [&](const Twine &message) {
@@ -452,8 +454,11 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
     return binary.takeError();
   const ObjectFile &file = *binary->getBinary();
   auto *elf = dyn_cast<ELFObjectFileBase>(&file);
-  if (!elf || file.getArch() != Triple::aarch64)
-    return error("not a little-endian AArch64 ELF file");
+  if (!elf ||
+      (file.getArch() != Triple::aarch64 && file.getArch() != Triple::riscv64))
+    return error("not a little-endian AArch64 or RISC-V ELF file");
+  bool riscv = file.getArch() == Triple::riscv64;
+  unsigned align = riscv ? 2 : 4;
   for (const ELFSymbolRef &symbol : elf->symbols()) {
     Expected<StringRef> symbolName = symbol.getName();
     if (!symbolName)
@@ -475,7 +480,7 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
       return contents.takeError();
     if (size == 0)
       return error("the symbol " + name + " has no size");
-    if (size % 4 || start % 4 || start + size > contents->size())
+    if (size % align || start % align || start + size > contents->size())
       return error("the function " + name +
                    " does not span whole instructions of its section");
     // A linked file has its relocations applied.
@@ -495,11 +500,26 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
               utohexstr(offset - start, true) + ", pass a linked file");
       }
     }
-    Function function{name.str(), *address, (*section)->getIndex(), {}};
-    for (uint64_t offset = 0; offset < size; offset += 4)
-      function.instructions.push_back(
-          {offset, support::endian::read32le(contents->data() + start + offset),
-           "", ""});
+    Function function{name.str(), *address, size, (*section)->getIndex(), {}};
+    const char *data = contents->data() + start;
+    for (uint64_t offset = 0; offset < size;) {
+      uint32_t word;
+      uint16_t half = support::endian::read16le(data + offset);
+      if (riscv && (half & 0x1f) == 0x1f)
+        return error("the function " + name +
+                     " has an instruction longer than 32 bits at offset 0x" +
+                     utohexstr(offset, true));
+      if (riscv && (half & 3) != 3) {
+        word = half;
+      } else {
+        if (offset + 4 > size)
+          return error("the function " + name +
+                       " does not span whole instructions of its section");
+        word = support::endian::read32le(data + offset);
+      }
+      function.instructions.push_back({offset, word, "", ""});
+      offset += riscv && (word & 3) != 3 ? 2 : 4;
+    }
     return function;
   }
   return error("no symbol " + name);
@@ -552,7 +572,7 @@ static bool addProgram(isakit::spec::Config &config,
   });
   for (size_t i = 1; i < functions.size(); ++i) {
     const Function &prev = functions[i - 1];
-    if (prev.address + 4 * prev.instructions.size() > functions[i].address)
+    if (prev.address + prev.size > functions[i].address)
       return fail("the functions " + prev.name + " and " + functions[i].name +
                   " overlap");
   }
