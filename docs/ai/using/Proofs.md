@@ -1,0 +1,171 @@
+# Proof patterns
+
+This document describes how to structure proofs about machine code against
+generated Lean models. It assumes the model structure described in
+[Lean.md](Lean.md). The patterns come from the proofs of AWS-LC routines in the
+`isakit/aws-lc-proofs` repository, which is the best reference for complete
+proofs. Small program proofs for each architecture are in
+`test/isakit/Inputs/*sum_pair.lean`.
+
+## Project layout
+
+A proof about one function is split into layers, so that each layer is proved
+with the tools that suit it.
+
+| File | Contents |
+|---|---|
+| `Model.lean` | the generated model, regenerated with the driver and never edited |
+| `Insts.lean` | one lemma per instruction stating its effect on the state |
+| `Exec.lean` | the run of the program, rewritten with the instruction lemmas into a pure function `impl` of the inputs |
+| `Algebra.lean` | `impl` equals the mathematical specification |
+| `Correct.lean` | the main theorem, which combines the two |
+| `Test.lean` | the model run on concrete inputs, checking the specification before proving |
+
+The model is generated from an object file with program mode.
+
+```
+isakit --target=aarch64 --config=configs/base.yaml \
+    --program=obj.o --symbol=gcm_gmult_v8 \
+    --namespace=AwsLc.GcmGmultV8.Model --lean-tests=10 -o Model.lean
+```
+
+A configuration for a proof is usually smaller than `linux-user.yaml`. It
+enables `features: {selected: true}` so that only the features of the program's
+instructions are implemented, pins the state the proof does not vary (`PSTATE`,
+`FPCR`, `CPACR_EL1`), and cuts memory and exception entry so that the model
+gets the `memoryEnv` instance. Fixing more state gives smaller roots.
+
+## Instruction lemmas
+
+Each root is stated once as an equation that gives its result in terms of
+readable views of the state. Proofs about the program then rewrite with these
+lemmas and never unfold the roots again.
+
+```lean
+def V (s : State) (i : BitVec 5) : BitVec 128 := (s.Z i).extractLsb' 0 128
+
+def setV (s : State) (i : BitVec 5) (v : BitVec 128) : State :=
+  { s with Z := Isakit.update s.Z i (0#1920 ++ v) }
+
+theorem ext_v20_v20 (s : State) (m : Memory) :
+    w6e144294 s m 0x6e144294#32 =
+      ⟨.Retired, setV s 20#5 (swap (V s 20#5)), m⟩ := by
+  inst_tac w6e144294
+```
+
+The proof unfolds the root, reduces the equation of results to equations of the
+fields that differ, and closes those with `bv_decide`. A tactic macro keeps the
+proofs uniform.
+
+```lean
+macro "inst_tac" root:ident : tactic => `(tactic| (
+  unfold $root
+  simp only [setV, V, memoryEnv_Mem_64, memoryEnv_Mem_set_64, read_128,
+    Result.mk.injEq, State.mk.injEq, update_eq_update, update2_eq_update2,
+    BitVec.reduceEq, and_true, true_and]
+  all_goals bv_decide (config := { timeout := 300 })))
+```
+
+`update_eq_update` (two updates at the same index are equal when the values
+are) and `update2_eq_update2` (the same for two distinct indices) turn equations
+of register files into equations of values. These lemmas are mechanical enough
+to generate from the disassembly, as `tools/insts.py` in `aws-lc-proofs` does.
+
+When the specification defines an operation itself, such as a carry-less
+product, prove once that it equals the model's form (`Isakit.clmul` with
+`Isakit.clmul_eq_foldl`) and add that equation to the simp set.
+
+## Running the program
+
+A straight-line function runs with one `simp only` call over `run`, `stepi`,
+`stepAdvance`, `isakit_exec`, and the instruction lemmas. `isakit_exec`
+fetches each instruction, selects its root, reduces PC arithmetic, and reads
+register files through earlier updates (the simproc `Isakit.reduceUpdate`).
+
+The result is stated against a definition `impl` that mirrors the program with
+one `let` per instruction, which keeps the execution proof separate from the
+algebra.
+
+```lean
+theorem run_eq (base : BitVec 64) (s : State) (m : Memory) (h_pc : s.PC = base)
+    (h_lr : (s.R 30#5).extractLsb' 55 9 = 0#9) :
+    let r := run base program.length s m
+    r.outcome = .Retired ∧ r.state.PC = s.R 30#5 ∧ r.state.R = s.R ∧
+    r.env.read (s.R 0#5) 128 = impl (m.read (s.R 0#5) 128) ... ∧
+    (∀ a, 16#64 ≤ a - s.R 0#5 → r.env a = m a) ∧
+    ∀ i, i ∉ [0#5, 1#5, 2#5, 3#5, 17#5] → r.state.Z i = s.Z i := by
+  subst h_pc
+  exec_simp
+  ...
+```
+
+A complete theorem states the outcome, the return PC, the results, a memory
+frame (every address outside the written range is unchanged), and a register
+frame (registers outside a list are unchanged). Run for `program.length` steps:
+`run_mono` and `run_exit` make the result the same for any larger count once
+the function has returned.
+
+Hypotheses that the specification needs show up as goals the simp call cannot
+close. A return through `RET` needs the return address to pass the checks the
+specification makes on branch targets, which for these proofs is that its top
+nine bits are clear (`h_lr` above). Code with internal branches needs a bound
+on `base`, such as `base < 0x7fffffffff0000#64`, so that the branch targets
+inside the program pass the same check.
+
+## Memory
+
+Use the `Isakit.Memory` lemmas rather than unfolding `read` and `write`.
+
+* `Memory.read_append` splits a read into two, which turns a 128-bit load into
+  two 64-bit halves as the model performs it.
+* `Memory.read_write_same` and `Memory.read_write_of_disjoint` read through a
+  write.
+* `Memory.write_apply_of_le` gives the frame: a write leaves the bytes it does
+  not cover unchanged.
+
+The side conditions are address arithmetic, which `bv_omega` closes.
+
+## Branches and loops
+
+For code with branches, prove a lemma per straight-line segment in the form
+
+```lean
+∃ s' m', run base n s m = ⟨.Retired, s', m'⟩ ∧ s'.PC = ... ∧ ...
+```
+
+where the PC after the segment is an `if` on the branch condition. Compose
+segments with a corollary of `run_add`.
+
+```lean
+theorem run_seq {base : BitVec 64} {n k : Nat} {s s' : State} {m m' : Memory}
+    (h : run base n s m = ⟨.Retired, s', m'⟩) :
+    run base (n + k) s m = run base k s' m' := by
+  rw [run_add, h]
+```
+
+A loop is proved by induction on the number of iterations remaining, with an
+invariant over the state at the loop head: the PC, the counter register as a
+function of the iteration count, and the accumulated value as the
+specification applied to the blocks processed so far. Each case uses the
+segment lemma for one iteration and decides the loop branch with `bv_omega`.
+
+## Performance
+
+* Keep every rewriting step as `simp only` with an explicit lemma list. Plain
+  `simp` over a large model is slow and unpredictable.
+* Long runs may need `simp (config := { maxSteps := ... })`, and large
+  comparisons may need a longer `bv_decide` timeout.
+* Mark constants `@[irreducible]` when they should stay symbolic during
+  execution, and unfold them only where `bv_decide` needs their value.
+* Prove instruction lemmas once and reuse them, rather than unfolding roots in
+  every execution proof.
+* Use `set_option linter.unusedSimpArgs false` in files whose shared simp sets
+  include lemmas that some calls do not use.
+
+## Checking the result
+
+Proofs do not use `sorry`. `bv_decide` and `native_decide` rely on
+`Lean.ofReduceBool`, so check main theorems with `#print axioms` to make sure no
+other axioms appear. Before proving, run the model on test vectors in a
+`Test.lean` file with `#guard` to confirm that the specification and the
+memory layout assumptions are right.

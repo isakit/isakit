@@ -31,7 +31,8 @@ Lean proof.
 |---|---|
 | Run the driver, find specifications, list and select encodings | [using/CLI.md](using/CLI.md) |
 | Write or change a configuration | [using/Configuration.md](using/Configuration.md) |
-| Write proofs against a generated Lean model, including models of ELF functions | [using/Lean.md](using/Lean.md) |
+| Understand a generated Lean model, including models of ELF functions | [using/Lean.md](using/Lean.md) |
+| Structure and write proofs about machine code | [using/Proofs.md](using/Proofs.md) |
 | Build and run a C simulator, or use the SMT-LIB output | [using/Simulation.md](using/Simulation.md) |
 
 ## Developing ISAKit
