@@ -1,0 +1,11 @@
+# The instructions of x86-64 programs under Linux on the processor of the user
+# configuration: the legacy encodings that the features of the processor
+# implement. The forms with a REX2 prefix, which needs APX, and the VEX and
+# EVEX encodings, which need AVX and AVX-512, are left out, so that the
+# instructions of those features are undecoded.
+include: user.yaml
+exclude-unimplemented: true
+encodings:
+  - legacy
+exclude:
+  - '*REX2'

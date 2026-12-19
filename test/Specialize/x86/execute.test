@@ -15,6 +15,9 @@
 ; RUN: isakit %t/x86.static.mlir --emit=c -o %t/c/model.c --c-checks=300
 ; RUN: %cc -O1 %t/c/model.c %t/c/model-checks.c -o %t/c/checks
 ; RUN: %t/c/checks | FileCheck %s --check-prefix=RESULT
+; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/linux-user.yaml --list \
+; RUN:   | FileCheck %s --check-prefix=LIST
 
 ; The register form reads and writes the register file as one array, and
 ; retires or, with the trap flag set, leaves the debug trap pinned off.
@@ -35,4 +38,31 @@
 ; CHECK-LABEL: func.func @SHL_GPRv_CL_D3r4__REX(
 ; CHECK: comb.shl
 
+; A repeated string instruction runs one iteration a step, and a prefetch
+; and a fence have no effect.
+; CHECK-LABEL: func.func @REP_MOVSB_0(
+; CHECK: isa.cut @"X86::Read_Memory"
+; CHECK: isa.cut @"X86::Write_Memory"
+; CHECK-NOT: isa.cut @"X86::Read_Memory"
+; CHECK-LABEL: func.func @PREFETCHT0_MEMmprefetch(
+; CHECK-NOT: isa.cut
+; CHECK-LABEL: func.func @MFENCE(
+; CHECK-NOT: isa.cut
+; CHECK-LABEL: func.func @FADD_ST0_X87(
+; CHECK: isa.cut @Emulate_FADD
+; CHECK-LABEL: func.func @CPUID(
+; CHECK: isa.cut @Get_CPUID_Value
+; CHECK-LABEL: func.func @INT3(
+; CHECK: isa.cut @Handle_Vectored_Event
+
 ; RESULT: 300 of 300 checks passed
+
+; The Linux selection has the legacy encodings that the baseline implements,
+; such as CMOV, which a pinned feature implements, without REX2 forms, the
+; instructions of SSE3, or those of XSAVE, whose features compare a field of
+; CR4 as well.
+; LIST-NOT: {{REX2|ADDSUBPD|XSAVE}}
+; LIST: ADD_GPRv_GPRv_01
+; LIST-NOT: {{REX2|ADDSUBPD|XSAVE}}
+; LIST: CMOVZ_GPRv_GPRv
+; LIST-NOT: {{REX2|ADDSUBPD|XSAVE}}

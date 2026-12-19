@@ -1,0 +1,34 @@
+// Functions with the signatures of functions that the SDM declares without
+// bodies, which a configuration substitutes for them, each a choice that the
+// architecture allows.
+
+// The iterations of a repeated string instruction in one step. One iteration
+// a step is an interruption after every iteration, which the architecture
+// allows, and the instruction runs again while the count is not zero (SDM
+// Vol. 2, REP/REPE/REPZ/REPNE/REPNZ).
+function X86::One_Repeat_String_Stride(operand_size : Integer, count : Integer) -> Integer
+begin
+    return 1;
+end
+
+// A pending unmasked exception of the x87 FPU, which the exception summary
+// records, raises #MF before a waiting x87 instruction, as it does with
+// CR0.NE set (SDM Vol. 1, x87 FPU Exception Synchronization).
+function X86::Check_Pending_FP87_Exceptions?()
+begin
+    if FP87_Status.ES == 0b1 then
+        throw Exception_Info{ vector=>MF_Exception, linear_address=>Zero(64), error_code=>Zero(32) };
+    endif;
+end
+
+// A prefetch, which is a hint without an architectural effect (SDM Vol. 2,
+// PREFETCHh).
+function X86::No_Prefetch(linear_address : Bits(64), level : {0..3}, is_code : Boolean, is_vector : Boolean, exclusive : Boolean)
+begin
+end
+
+// A fence, which orders the accesses of one processor that a model already
+// makes in program order.
+function X86::No_Fence()
+begin
+end
