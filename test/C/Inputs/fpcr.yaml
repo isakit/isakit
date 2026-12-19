@@ -1,0 +1,42 @@
+# The instructions of fpcr.S at EL0, with the floating-point configuration of
+# spec/aarch64/linux-user.yaml: the modes of FPCR are inputs and its other
+# bits are zero.
+include: ../../../spec/aarch64/el0.yaml
+features:
+  FEAT_FP: true
+  FEAT_AdvSIMD: true
+pinned:
+  _FPCR: '0000000000000000000000000000000000000xxxxx0000000000000000000000'
+  _CPACR_EL1: '0000000000000000000000000000000000000000001100000000000000000000'
+cuts:
+  - Hint_Branch
+  - AArch64_SysRegRead
+  - AArch64_SysRegWrite
+  - AArch64_SysInstr
+encodings:
+  - ADD_64_addsub_imm
+  - ADR_only_pcreladdr
+  - B_only_condbranch
+  - FADD_D_floatdp2
+  - FCVT_HD_floatdp1
+  - FCVT_SD_floatdp1
+  - FDIV_D_floatdp2
+  - FMADD_D_floatdp3
+  - FMUL_D_floatdp2
+  - FRINTI_D_floatdp1
+  - FSQRT_D_floatdp1
+  - LDR_64_ldst_pos
+  - LDR_D_ldst_pos
+  - MOVZ_64_movewide
+  - MRS_RS_systemmove
+  - MSR_SR_systemmove
+  - ORR_64_log_imm
+  - SCVTF_D64_float2int
+  - STR_64_ldst_immpost
+  - STR_D_ldst_immpost
+  - STR_H_ldst_immpost
+  - STR_S_ldst_immpost
+  - SUBS_64S_addsub_imm
+  - SUB_64_addsub_shift
+  - SVC_EX_exception
+  - UBFM_64M_bitfield

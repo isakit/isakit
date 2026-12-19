@@ -190,6 +190,7 @@ private:
   Machine reference, specialized;
   DenseMap<StringAttr, RuntimeValue> initial;
   std::vector<std::pair<StatePath, RuntimeValue>> pinned;
+  std::vector<std::pair<StatePath, BitPattern>> partialPinned;
   unsigned differences = 0;
 
   bool checkRoot(const Root &root, unsigned trial);
@@ -432,6 +433,18 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
     Cell *cell = reference.getGlobal(where.global);
     cell->value = withLeaf(cell->value, where.path, value);
   }
+  // The pinned bits of a partially pinned input replace the drawn ones.
+  for (auto &[where, pattern] : partialPinned) {
+    Cell *cell = reference.getGlobal(where.global);
+    RuntimeValue leaf = leafOf(cell->value, where.path);
+    APInt bits =
+        leaf.getKind() == RuntimeValue::Kind::Bits &&
+                leaf.getBits().getBitWidth() == pattern.mask.getBitWidth()
+            ? leaf.getBits()
+            : APInt(pattern.mask.getBitWidth(), 0);
+    bits = (bits & ~pattern.mask) | pattern.value;
+    cell->value = withLeaf(cell->value, where.path, RuntimeValue::bits(bits));
+  }
   if (!root.encoding.empty())
     for (unsigned bit = 0; bit < 32; ++bit)
       if (root.encoding[31 - bit] == '1')
@@ -538,6 +551,11 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   for (auto &[where, value] : pinned)
     if (!equal(leafOf(reference.getGlobal(where.global)->value, where.path),
                value))
+      expectedOutcome = "Unpinned";
+  for (auto &[where, pattern] : partialPinned)
+    if (!matchesPattern(
+            leafOf(reference.getGlobal(where.global)->value, where.path),
+            pattern))
       expectedOutcome = "Unpinned";
 
   bool ok = true;
@@ -668,6 +686,11 @@ LogicalResult Checker::run(unsigned trials) {
     if (!where)
       return failure();
     RuntimeValue like = leafOf(initial[where->global], where->path);
+    if (std::optional<BitPattern> pattern =
+            parsePattern(text, where->type, &like)) {
+      partialPinned.push_back({*where, *pattern});
+      continue;
+    }
     std::optional<RuntimeValue> value = parseValue(text, where->type, &like);
     if (!value)
       return failure();

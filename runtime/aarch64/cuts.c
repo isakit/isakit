@@ -227,6 +227,11 @@ enum {
   SYSINSTR_IC_IVAU = SYSREG(1, 3, 7, 5, 1),
 };
 
+// The bits of FPCR that spec/aarch64/linux-user.yaml leaves dynamic: AHP,
+// DN, FZ, and RMode. The other bits read as zero and ignore writes, as on an
+// implementation without trapping of floating-point exceptions.
+#define FPCR_WRITABLE UINT64_C(0x07c00000)
+
 #if defined(ISAKIT_STATE_PSTATE_N) && defined(ISAKIT_STATE_PSTATE_Z) &&        \
     defined(ISAKIT_STATE_PSTATE_C) && defined(ISAKIT_STATE_PSTATE_V)
 #define HAVE_NZCV 1
@@ -254,7 +259,9 @@ ISAKIT_CUT_AArch64_SysRegRead {
     value = tpidrro_el0;
     break;
   case SYSREG_FPCR:
-    value = 0;
+#ifdef ISAKIT_STATE_FPCR
+    value = s->FPCR;
+#endif
     break;
 #ifdef ISAKIT_STATE_FPSR
   case SYSREG_FPSR:
@@ -303,9 +310,13 @@ ISAKIT_CUT_AArch64_SysRegWrite {
     tpidr_el0 = value;
     break;
   case SYSREG_FPCR:
+#ifdef ISAKIT_STATE_FPCR
+    s->FPCR = value & FPCR_WRITABLE;
+#else
     if (value != 0)
       fatal("FPCR set to 0x%llx, but the model pins it to zero",
             (unsigned long long)value);
+#endif
     break;
 #ifdef ISAKIT_STATE_FPSR
   case SYSREG_FPSR:

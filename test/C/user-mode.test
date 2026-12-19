@@ -15,6 +15,15 @@
 ; RUN: %aarch64_cc -nostdlib -static %S/Inputs/hello.S -o %t.dir/hello
 ; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/hello; echo status $?' \
 ; RUN:   | FileCheck %s --check-prefix=OUT
+; The modes of FPCR are inputs of the model, and fpcr.S, which runs
+; floating-point instructions under each of their settings, agrees with
+; qemu-aarch64.
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/fpcr.yaml --c-project=%t.dir/fp --c-checks=100
+; RUN: make -s -C %t.dir/fp CC="%cc" all check | FileCheck %s --check-prefix=CHECKS
+; RUN: %aarch64_cc -nostdlib -static %S/Inputs/fpcr.S -o %t.dir/fpcr
+; RUN: %t.dir/fp/isakit-user %t.dir/fpcr | od -A n -t x8 -v > %t.dir/fpcr.out
+; RUN: diff %S/Inputs/fpcr.expected %t.dir/fpcr.out
 
 ; MAKE: MODEL = model.c model-1.c
 ; MAKE-SAME: model-16.c

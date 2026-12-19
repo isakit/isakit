@@ -1,0 +1,15 @@
+pinned:
+  A[1]: '0000xx01'
+functions:
+  - name: mode
+    function: instr_mode
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: write_free
+    function: instr_write_free
+    encoding: '0000 0000 0000 0000 0000 0000 0000 00xx'
+  - name: write_trap
+    function: instr_write_trap
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: write_any
+    function: instr_write_any
+    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

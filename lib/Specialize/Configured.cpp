@@ -56,6 +56,36 @@ std::optional<RuntimeValue> isakit::spec::parseValue(StringRef text, Type type,
   return std::nullopt;
 }
 
+std::optional<BitPattern> isakit::spec::parsePattern(StringRef text, Type type,
+                                                     const RuntimeValue *like) {
+  text = text.trim();
+  if (!llvm::isa<ap::BitsType>(type) || !text.contains('x') ||
+      llvm::any_of(text,
+                   [](char c) { return c != '0' && c != '1' && c != 'x'; }))
+    return std::nullopt;
+  if (like && like->getKind() == RuntimeValue::Kind::Bits &&
+      like->getBits().getBitWidth() != text.size())
+    return std::nullopt;
+  unsigned width = text.size();
+  BitPattern pattern{APInt(width, 0), APInt(width, 0)};
+  for (unsigned i = 0; i < width; ++i) {
+    char c = text[width - 1 - i];
+    if (c == 'x')
+      continue;
+    pattern.mask.setBit(i);
+    if (c == '1')
+      pattern.value.setBit(i);
+  }
+  return pattern;
+}
+
+bool isakit::spec::matchesPattern(const RuntimeValue &value,
+                                  const BitPattern &pattern) {
+  return value.getKind() == RuntimeValue::Kind::Bits &&
+         value.getBits().getBitWidth() == pattern.mask.getBitWidth() &&
+         (value.getBits() & pattern.mask) == pattern.value;
+}
+
 ConfiguredCall isakit::spec::decideCall(const Config &config,
                                         func::FuncOp callee,
                                         ArrayRef<const RuntimeValue *> args) {

@@ -436,6 +436,9 @@ struct InputInfo {
   Type type;
   RuntimeValue initial;
   std::optional<Interval> range;
+  /// The bits of a bitvector that the configuration pins, which reads of the
+  /// input see as constants.
+  std::optional<BitPattern> pattern;
   Value argument;
   DenseMap<unsigned, unsigned> children;
   /// The input this input is an element of.
@@ -445,6 +448,12 @@ struct InputInfo {
 struct Pinned {
   StatePath where;
   RuntimeValue value;
+};
+
+/// A bitvector leaf that the configuration pins in some of its bits.
+struct PartialPin {
+  StatePath where;
+  BitPattern pattern;
 };
 
 enum class Step { Continue, Terminated, Failed, Split };
@@ -477,6 +486,8 @@ private:
   /// The path whose operation is being evaluated, for error messages.
   const Path *active = nullptr;
   std::vector<Pinned> pinned;
+  std::vector<PartialPin> partialPins;
+  std::optional<BitPattern> patternOf(const InputInfo &info);
   DenseMap<Operation *, std::unique_ptr<PostDominanceInfo>> postDominance;
   DenseMap<Operation *, std::unique_ptr<Liveness>> liveness;
 

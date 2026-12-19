@@ -69,6 +69,20 @@ std::string formatPath(mlir::ModuleOp module, const StatePath &path);
 /// the empty structure, as its one argument.
 bool takesUnit(mlir::func::FuncOp root);
 
+/// The fixed bits of a bitvector pinned with free bits, written as `x` in its
+/// value, and the mask of the fixed bits.
+struct BitPattern {
+  llvm::APInt value;
+  llvm::APInt mask;
+};
+
+/// Parses a pinned value of a bitvector type with at least one free bit.
+std::optional<BitPattern> parsePattern(llvm::StringRef text, mlir::Type type,
+                                       const RuntimeValue *like = nullptr);
+
+/// Returns whether a value matches the fixed bits of a pattern.
+bool matchesPattern(const RuntimeValue &value, const BitPattern &pattern);
+
 /// Returns whether a pinned value fits the leaf at a path of an initial
 /// value: a bitvector must have the width of a bitvector leaf.
 bool fitsLeaf(const RuntimeValue &base, llvm::ArrayRef<unsigned> path,

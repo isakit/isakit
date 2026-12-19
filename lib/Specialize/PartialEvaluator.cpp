@@ -2213,6 +2213,14 @@ std::optional<PValue> Specializer::mergeValuesOf(
 // State
 //===----------------------------------------------------------------------===//
 
+std::optional<BitPattern> Specializer::patternOf(const InputInfo &info) {
+  for (const PartialPin &pin : partialPins)
+    if (pin.where.global == info.global && pin.where.path == info.path &&
+        info.initial.getKind() == RuntimeValue::Kind::Bits)
+      return pin.pattern;
+  return std::nullopt;
+}
+
 unsigned Specializer::rootInput(StringAttr global) {
   auto it = rootInputs.find(global);
   if (it != rootInputs.end())
@@ -2227,6 +2235,7 @@ unsigned Specializer::rootInput(StringAttr global) {
       if (path.empty() && info.initial.getKind() == RuntimeValue::Kind::Int)
         info.range = Interval{range.first, range.second};
   }
+  info.pattern = patternOf(info);
   inputs.push_back(std::move(info));
   rootInputs[global] = inputs.size() - 1;
   return inputs.size() - 1;
@@ -2254,6 +2263,7 @@ unsigned Specializer::childInput(unsigned id, unsigned index) {
       for (auto &[path, range] : cell->ranges)
         if (ArrayRef(path) == ArrayRef(child.path))
           child.range = Interval{range.first, range.second};
+  child.pattern = patternOf(child);
   inputs.push_back(std::move(child));
   inputs[id].children[index] = inputs.size() - 1;
   return inputs.size() - 1;
@@ -2724,8 +2734,31 @@ PValue Specializer::scalar(Path &p, const PValue &v, Type type, Location loc) {
   if (!arg)
     return PValue::of(RuntimeValue());
   switch (initial.getKind()) {
-  case RuntimeValue::Kind::Bits:
-    return bitsOf(p, arg);
+  case RuntimeValue::Kind::Bits: {
+    const std::optional<BitPattern> &pattern = inputs[v.input].pattern;
+    if (!pattern)
+      return bitsOf(p, arg);
+    // Runs of pinned bits are constants and the others slices of the input.
+    SmallVector<Segment> segments;
+    unsigned width = pattern->mask.getBitWidth();
+    for (unsigned low = 0; low < width;) {
+      bool pinnedBit = pattern->mask[low];
+      unsigned high = low;
+      while (high < width && pattern->mask[high] == pinnedBit)
+        ++high;
+      Segment s;
+      s.width = high - low;
+      if (pinnedBit) {
+        s.constant = pattern->value.extractBits(s.width, low);
+      } else {
+        s.residual = arg;
+        s.low = low;
+      }
+      segments.push_back(s);
+      low = high;
+    }
+    return bitsValue(std::move(segments));
+  }
   case RuntimeValue::Kind::Int:
     return intValue(arg, *inputs[v.input].range);
   default:
@@ -4804,6 +4837,58 @@ bool Specializer::finalize(Location loc) {
       exits[i].path.insert = ok;
       exits.push_back(std::move(unpinned));
     }
+    for (const PartialPin &pin : partialPins) {
+      if (exits[i].outcome == "Unpinned")
+        break;
+      PValue v = leafValue(exits[i].path, pin.where);
+      if (v.kind == PValue::Kind::Unread)
+        continue;
+      if (v.isStatic()) {
+        if (!matchesPattern(v.value, pin.pattern))
+          exits[i].outcome = "Unpinned";
+        continue;
+      }
+      // Pinned bits that are constants decide statically, and the others
+      // compare at run time.
+      if (v.kind == PValue::Kind::Dynamic && !v.dyn->segments.empty()) {
+        bool decided = true, differs = false;
+        unsigned at = 0;
+        for (const Segment &segment : v.dyn->segments) {
+          for (unsigned bit = 0; bit < segment.width; ++bit, ++at) {
+            if (at >= pin.pattern.mask.getBitWidth() || !pin.pattern.mask[at])
+              continue;
+            if (!segment.constant)
+              decided = false;
+            else if ((*segment.constant)[bit] != pin.pattern.value[at])
+              differs = true;
+          }
+        }
+        if (differs)
+          exits[i].outcome = "Unpinned";
+        if (differs || decided)
+          continue;
+      }
+      unsigned width = pin.pattern.mask.getBitWidth();
+      Type target = builder.getIntegerType(width);
+      Value actual = materialize(exits[i].path, v, pin.where.type, target, loc);
+      if (!actual)
+        return false;
+      OpBuilder b = at(exits[i].path);
+      Value mask = hw::ConstantOp::create(b, loc, pin.pattern.mask);
+      Value wanted = hw::ConstantOp::create(b, loc, pin.pattern.value);
+      Value masked = comb::AndOp::create(b, loc, actual, mask);
+      Value same =
+          comb::ICmpOp::create(b, loc, comb::ICmpPredicate::eq, masked, wanted);
+      Block *ok = new Block(), *bad = new Block();
+      function.getBody().push_back(ok);
+      function.getBody().push_back(bad);
+      cf::CondBranchOp::create(b, loc, same, ok, bad);
+      Exit unpinned = exits[i];
+      unpinned.path.insert = bad;
+      unpinned.outcome = "Unpinned";
+      exits[i].path.insert = ok;
+      exits.push_back(std::move(unpinned));
+    }
   }
 
   // Every leaf of a global that some path wrote is an output.
@@ -5050,6 +5135,32 @@ OwningOpRef<ModuleOp> Specializer::run() {
                        index < like.getElements().size()
                    ? like.getElements()[index]
                    : RuntimeValue();
+    }
+    // A value with free bits pins the other bits of an input, so that reads
+    // of the input see them as constants. The input is a bitvector of a
+    // mutable global outside any array, since an array read whole does not
+    // see the pinned bits of its elements.
+    if (std::optional<BitPattern> pattern =
+            parsePattern(text, where->type, &like)) {
+      auto op = module.lookupSymbol<var::GlobalOp>(where->global);
+      bool inArray = false;
+      Type type = op.getType();
+      for (unsigned index : where->path) {
+        if (auto array = llvm::dyn_cast<ISA::ArrayType>(type)) {
+          inArray = true;
+          type = array.getElementType();
+        } else {
+          type = llvm::cast<hw::StructType>(type).getElements()[index].type;
+        }
+      }
+      if (op.getKind() != var::GlobalKind::var || inArray ||
+          like.getKind() != RuntimeValue::Kind::Bits) {
+        err << "specialization error: invalid value " << text << " for " << path
+            << "\n";
+        return nullptr;
+      }
+      partialPins.push_back({*where, *pattern});
+      continue;
     }
     std::optional<RuntimeValue> value = parseValue(text, where->type, &like);
     if (!value) {

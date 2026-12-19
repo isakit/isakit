@@ -124,12 +124,16 @@ static struct image load_elf(const char *path) {
     if (ph[i].p_type != PT_LOAD)
       continue;
     uint64_t address = base + ph[i].p_vaddr;
-    if (ph[i].p_offset > size || ph[i].p_filesz > size - ph[i].p_offset ||
+    // A segment with no file contents, such as one of only .bss, may have
+    // an offset beyond the end of the file, as Linux accepts.
+    if ((ph[i].p_filesz &&
+         (ph[i].p_offset > size || ph[i].p_filesz > size - ph[i].p_offset)) ||
         ph[i].p_filesz > ph[i].p_memsz || !guest_valid(address, ph[i].p_memsz))
       fatal("%s has a malformed segment", path);
     guest_map(address, ph[i].p_memsz);
-    memcpy(guest_pointer(address, ph[i].p_filesz), file + ph[i].p_offset,
-           ph[i].p_filesz);
+    if (ph[i].p_filesz)
+      memcpy(guest_pointer(address, ph[i].p_filesz), file + ph[i].p_offset,
+             ph[i].p_filesz);
     if (!image.phdr && eh->e_phoff >= ph[i].p_offset &&
         eh->e_phoff - ph[i].p_offset < ph[i].p_filesz)
       image.phdr = address + (eh->e_phoff - ph[i].p_offset);
