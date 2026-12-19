@@ -103,6 +103,7 @@ struct Dyn {
 };
 
 struct Linear;
+struct Offset;
 
 class PValue {
 public:
@@ -191,6 +192,9 @@ public:
   /// The linear form of a dynamic integer, when it has terms other than its
   /// own residual value.
   std::shared_ptr<const Linear> linear;
+  /// A dynamic bitvector as another plus a constant, when it was computed
+  /// so.
+  std::shared_ptr<const Offset> offset;
   StringAttr name;
   unsigned input = 0;
 };
@@ -207,6 +211,15 @@ inline bool sameSegments(const Dyn &a, const Dyn &b) {
   }
   return true;
 }
+
+/// A bitvector as the sum, modulo its width, of the bitvector of a base and a
+/// constant. A null base stands for zero. Subtracting two bitvectors with the
+/// same base leaves the difference of their constants, as subtracting an
+/// address from another computed from it by an addition does.
+struct Offset {
+  std::shared_ptr<const Dyn> base;
+  APInt constant;
+};
 
 /// A real `(-1)^sign * magnitude * 2^exponent` with an unsigned magnitude.
 /// A precision of zero means the value is exact. Otherwise the value is the
@@ -506,6 +519,9 @@ private:
   /// The patterns, with x for free bits, that the instruction of the root
   /// does not match.
   SmallVector<StringRef> exclude;
+  /// The lowest bit of the encoding that each argument of a run of free bits
+  /// of the encoding holds.
+  DenseMap<Value, unsigned> encodingRuns;
   /// Whether the residual code holds a value of a fixed choice.
   bool fixedUsed = false;
   /// The slices of function arguments, created once at the start of the
@@ -658,6 +674,11 @@ private:
   PValue intValue(Value residual, Interval range);
   PValue bitsValue(SmallVector<Segment> segments);
   PValue bitsOf(Path &p, Value residual);
+  /// Returns whether only the instructions that the exclusions of the root
+  /// leave out make bits of the encoding equal to static bits, so that an
+  /// instruction of the root makes them differ.
+  bool excludedEquality(ArrayRef<Segment> segments,
+                        ArrayRef<std::optional<bool>> bits);
   std::optional<SmallVector<Segment>> segmentsOf(Path &p, const PValue &v,
                                                  Location loc);
   PValue select(Path &p, Value condition, const PValue &t, const PValue &f,

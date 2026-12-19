@@ -301,6 +301,19 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
         else
           config.pinned.push_back(std::move(pair));
       }
+    } else if (*key == "replace") {
+      std::vector<std::pair<std::string, std::string>> pairs;
+      if (llvm::Error e = readPairs(value, pairs))
+        return e;
+      for (auto &pair : pairs) {
+        auto it = llvm::find_if(config.replaced, [&](const auto &p) {
+          return p.first == pair.first;
+        });
+        if (it != config.replaced.end())
+          it->second = pair.second;
+        else
+          config.replaced.push_back(std::move(pair));
+      }
     } else if (*key == "classes" || *key == "exclude" || *key == "cuts") {
       std::vector<std::string> items;
       if (llvm::Error e = readList(value, items))
@@ -356,6 +369,16 @@ llvm::Expected<Config> isakit::spec::parseConfig(llvm::StringRef text,
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
                                    name + ": " + message);
   };
+  for (const auto &[from, to] : config.replaced) {
+    if (llvm::is_contained(config.cuts, from) ||
+        llvm::is_contained(config.cuts, to))
+      return error("the function " +
+                   (llvm::is_contained(config.cuts, from) ? from : to) +
+                   " of a replacement is a cut");
+    if (llvm::any_of(config.replaced,
+                     [&](const auto &p) { return p.first == to; }))
+      return error("the replacement " + to + " is itself replaced");
+  }
   llvm::StringSet<> names;
   for (const Root &root : config.roots) {
     if (!names.insert(root.name).second)

@@ -65,6 +65,10 @@ struct Config {
   /// written in the configuration.
   std::vector<std::pair<std::string, std::string>> pinned;
   std::vector<std::string> cuts;
+  /// The functions whose calls call another function instead, by name, with
+  /// the name of the replacement. The calls in the replacement itself call
+  /// the replaced function.
+  std::vector<std::pair<std::string, std::string>> replaced;
   /// The roots to specialize: the functions the configuration names, and
   /// the encodings its selections select once they are expanded.
   std::vector<Root> roots;

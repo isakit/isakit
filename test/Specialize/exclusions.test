@@ -1,0 +1,14 @@
+; An instruction of a root never matches an exclusion of its condition, so a
+; comparison of bits of the encoding that only excluded instructions satisfy
+; is false, and the checks draw instructions outside the exclusions.
+; REQUIRES: aslref
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %aslref --no-exec --serialize-bin %t/spec.msgpack %S/Inputs/exclusions/spec.asl
+; RUN: isakit-import %t/spec.msgpack -o %t/spec.mlir
+; RUN: isakit-spec %t/spec.mlir --config %S/Inputs/exclusions/config.yaml \
+; RUN:   --encodings %S/Inputs/exclusions/tree.json --check 300 | FileCheck %s
+
+; CHECK-LABEL: func.func @EXEC(
+; CHECK-NOT: hw.constant -1 : i8
+; CHECK-NOT: cf.cond_br
+; CHECK: comb.extract %{{.*}} from 4 : (i12) -> i8

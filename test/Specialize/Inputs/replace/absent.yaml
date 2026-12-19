@@ -1,0 +1,6 @@
+replace:
+  Plain: Absent
+functions:
+  - name: execute
+    function: Execute
+    encoding: 'xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx'

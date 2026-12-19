@@ -1,0 +1,16 @@
+; The difference of two bitvectors computed from the same one by adding
+; constants is static, and so is a bitwise operation with a static operand
+; that decides every bit the other leaves dynamic.
+; REQUIRES: aslref
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %aslref --no-exec --serialize-bin %t/spec.msgpack %S/Inputs/folding/spec.asl
+; RUN: isakit-import %t/spec.msgpack -o %t/spec.mlir
+; RUN: isakit-spec %t/spec.mlir --config %S/Inputs/folding/config.yaml \
+; RUN:   --check 100 | FileCheck %s
+
+; CHECK-LABEL: func.func @execute(
+; CHECK-SAME: i1 {isa.output = "global:IsRex"}
+; CHECK-DAG: %[[THREE:.*]] = hw.constant 3 : i64
+; CHECK-DAG: %[[TRUE:.*]] = hw.constant true
+; CHECK-NOT: comb.
+; CHECK: return %{{.*}}, %[[THREE]], %[[TRUE]]

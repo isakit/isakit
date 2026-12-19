@@ -17,9 +17,13 @@
 
 namespace isakit::spec {
 
-/// Returns the name of an ASL subprogram without the suffix the type checker
-/// gives overloads.
+/// Returns the name of a function without the suffix that the ASL type checker
+/// gives overloads or the tag that the Intel importer gives functions.
 llvm::StringRef baseName(llvm::StringRef symbol);
+
+/// Returns the function of a name, or the one function whose name is that
+/// name followed by a suffix of baseName, or null.
+mlir::func::FuncOp lookupFunction(mlir::ModuleOp module, llvm::StringRef name);
 
 /// Parses a value written in a configuration for a value of the given type.
 /// A bitvector takes its width from the number of digits, and `like` gives

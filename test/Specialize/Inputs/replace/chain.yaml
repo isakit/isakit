@@ -1,0 +1,7 @@
+replace:
+  Plain: Inverted
+  Inverted: Plain
+functions:
+  - name: execute
+    function: Execute
+    encoding: 'xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx'

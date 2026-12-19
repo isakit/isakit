@@ -2582,6 +2582,41 @@ PValue Specializer::bitsValue(SmallVector<Segment> segments) {
   return PValue::dynamic(Dyn{{}, {}, std::move(merged)});
 }
 
+bool Specializer::excludedEquality(ArrayRef<Segment> segments,
+                                   ArrayRef<std::optional<bool>> bits) {
+  if (exclude.empty() || !llvm::all_of(bits, [](auto b) { return b; }))
+    return false;
+  // The bits of the encoding that the equality fixes.
+  DenseMap<unsigned, bool> fixed;
+  unsigned offset = 0;
+  for (const Segment &s : segments) {
+    if (!s.constant) {
+      auto it = encodingRuns.find(s.residual);
+      if (it == encodingRuns.end())
+        return false;
+      for (unsigned i = 0; i < s.width; ++i)
+        fixed[it->second + s.low + i] = *bits[offset + i];
+    }
+    offset += s.width;
+  }
+  unsigned width = encoding.size();
+  return llvm::any_of(exclude, [&](StringRef e) {
+    for (unsigned k = 0; k < width; ++k) {
+      if (e[k] == 'x')
+        continue;
+      if (encoding[k] != 'x') {
+        if (encoding[k] != e[k])
+          return false;
+        continue;
+      }
+      auto it = fixed.find(width - 1 - k);
+      if (it == fixed.end() || it->second != (e[k] == '1'))
+        return false;
+    }
+    return true;
+  });
+}
+
 PValue Specializer::bitsOf(Path &p, Value residual) {
   unsigned width = residual.getType().getIntOrFloatBitWidth();
   Segment s;
@@ -4272,6 +4307,66 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
           ap::BitsXorOp>(op)) {
     if (widthOfBits(operands[0]) != widthOfBits(operands[1]))
       return unspecified();
+    // The offsets of the operands from a common base, so that the difference
+    // of two bitvectors computed from the same one is static.
+    auto offsetOf = [](const PValue &v) -> std::optional<Offset> {
+      if (v.isStatic())
+        return Offset{nullptr, v.value.getBits()};
+      if (v.offset)
+        return *v.offset;
+      if (v.kind != PValue::Kind::Dynamic || v.dyn->segments.empty())
+        return std::nullopt;
+      return Offset{v.dyn, APInt(bitsWidth(*v.dyn), 0)};
+    };
+    // A bitwise operation with a static operand that decides every bit the
+    // other leaves dynamic is static, as testing the fixed bits of a byte is.
+    if (isa<ap::BitsAndOp, ap::BitsOrOp, ap::BitsXorOp>(op) &&
+        operands[0].isStatic() != operands[1].isStatic()) {
+      const PValue &mask = operands[0].isStatic() ? operands[0] : operands[1];
+      const PValue &other = operands[0].isStatic() ? operands[1] : operands[0];
+      const APInt &c = mask.value.getBits();
+      if (other.kind == PValue::Kind::Dynamic && !other.dyn->segments.empty()) {
+        APInt known(c.getBitWidth(), 0);
+        bool decided = true;
+        unsigned offset = 0;
+        for (const Segment &seg : other.dyn->segments) {
+          for (unsigned i = 0; i < seg.width && decided; ++i) {
+            unsigned bit = offset + i;
+            bool m = c[bit];
+            if (isa<ap::BitsAndOp>(op) && !m)
+              continue;
+            if (isa<ap::BitsOrOp>(op) && m) {
+              known.setBit(bit);
+              continue;
+            }
+            if (!seg.constant) {
+              decided = false;
+              break;
+            }
+            if ((*seg.constant)[i] != (isa<ap::BitsXorOp>(op) && m))
+              known.setBit(bit);
+          }
+          offset += seg.width;
+        }
+        if (decided)
+          return result(PValue::of(RuntimeValue::bits(known)));
+      }
+    }
+    std::optional<Offset> offset;
+    if (isa<ap::BitsAddOp, ap::BitsSubOp>(op)) {
+      std::optional<Offset> x = offsetOf(operands[0]),
+                            y = offsetOf(operands[1]);
+      bool sub = isa<ap::BitsSubOp>(op);
+      if (x && y && x->base && y->base && sub &&
+          sameSegments(*x->base, *y->base))
+        return result(
+            PValue::of(RuntimeValue::bits(x->constant - y->constant)));
+      if (x && y && (!x->base || !y->base) && (x->base || y->base) &&
+          (!sub || !y->base))
+        offset =
+            Offset{x->base ? x->base : y->base,
+                   sub ? x->constant - y->constant : x->constant + y->constant};
+    }
     Value a = bitsOperand(0), b = bitsOperand(1);
     if (!a || !b)
       return false;
@@ -4292,7 +4387,10 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
                   .Default([&](Operation *) {
                     return comb::XorOp::create(bld, loc, a, b);
                   });
-    return result(bitsOf(p, r));
+    PValue v = bitsOf(p, r);
+    if (offset)
+      v.offset = std::make_shared<const Offset>(std::move(*offset));
+    return result(v);
   }
   if (isa<ap::BitsClmulOp>(op)) {
     unsigned width = widthOfBits(operands[0]) + widthOfBits(operands[1]);
@@ -4378,6 +4476,12 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
             auto [x, y] = pair;
             return x && y && *x != *y;
           }))
+        return result(PValue::of(
+            RuntimeValue::boolean(cmp.getPredicate() != ap::Predicate::eq)));
+      if (l.size() == r.size() && excludedEquality(*left, r))
+        return result(PValue::of(
+            RuntimeValue::boolean(cmp.getPredicate() != ap::Predicate::eq)));
+      if (l.size() == r.size() && excludedEquality(*right, l))
         return result(PValue::of(
             RuntimeValue::boolean(cmp.getPredicate() != ap::Predicate::eq)));
     }
@@ -4621,7 +4725,7 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
 //===----------------------------------------------------------------------===//
 
 bool Specializer::specializeRoot(const Root &root) {
-  auto source = symbols.lookup<func::FuncOp>(root.function);
+  auto source = lookupFunction(module, root.function);
   if (!source || source.isExternal())
     return fail(module.getLoc(), "unknown root function " + root.function);
   Location loc = source.getLoc();
@@ -4642,6 +4746,7 @@ bool Specializer::specializeRoot(const Root &root) {
   conditions.clear();
   splitting.clear();
   encoding = root.encoding;
+  encodingRuns.clear();
   exclude.assign(root.exclude.begin(), root.exclude.end());
   fixedUsed = false;
   OpBuilder b = OpBuilder::atBlockEnd(residual.getBody());
@@ -4674,12 +4779,14 @@ bool Specializer::specializeRoot(const Root &root) {
       else
         runs.push_back({bit, 1, {}, split});
     }
-    for (Run &run : runs)
+    for (Run &run : runs) {
       run.argument =
           addArgument(b.getIntegerType(run.width),
                       "encoding[" + std::to_string(run.low + run.width - 1) +
                           ":" + std::to_string(run.low) + "]",
                       std::nullopt, loc);
+      encodingRuns[run.argument] = run.low;
+    }
   }
 
   // Each assignment of the split ranges is specialized separately, after a
@@ -5215,10 +5322,47 @@ OwningOpRef<ModuleOp> Specializer::run() {
 
 LogicalResult isakit::spec::prepareModule(ModuleOp module,
                                           const Config &config) {
+  // Each call of a replaced function calls its replacement, which has the
+  // same signature, in the specialization and in the checks alike. The calls
+  // in the replacement itself call the replaced function, so that a
+  // replacement may wrap it.
+  for (const auto &[from, to] : config.replaced) {
+    SmallVector<func::FuncOp> sources, targets;
+    for (auto func : module.getOps<func::FuncOp>()) {
+      if (baseName(func.getSymName()) == from)
+        sources.push_back(func);
+      if (baseName(func.getSymName()) == to)
+        targets.push_back(func);
+    }
+    if (sources.empty())
+      return emitError(module.getLoc(),
+                       "the replaced function " + from + " does not exist");
+    if (targets.size() != 1)
+      return emitError(module.getLoc(), "the replacement " + to +
+                                            " does not name " + "one function");
+    func::FuncOp target = targets.front();
+    for (func::FuncOp source : sources) {
+      bool same = source.getFunctionType() == target.getFunctionType();
+      for (unsigned i = 0; same && i < source.getNumArguments(); ++i)
+        same = source.getArgAttr(i, "isa.parameter") ==
+               target.getArgAttr(i, "isa.parameter");
+      if (!same)
+        return emitError(module.getLoc(),
+                         "the replacement " + to +
+                             " does not have the signature of " + from);
+      for (Operation &op : module.getBody()->getOperations())
+        if (&op != target.getOperation() &&
+            failed(SymbolTable::replaceAllSymbolUses(
+                source.getSymNameAttr(), target.getSymNameAttr(), &op)))
+          return failure();
+    }
+  }
+  llvm::DenseSet<Operation *> roots;
+  for (const Root &root : config.roots)
+    if (func::FuncOp func = lookupFunction(module, root.function))
+      roots.insert(func);
   for (auto func : module.getOps<func::FuncOp>()) {
-    StringRef name = func.getSymName();
-    bool keep = llvm::any_of(
-        config.roots, [&](const Root &root) { return root.function == name; });
+    bool keep = roots.contains(func);
     if (!keep && !func.isPrivate() && !func.isExternal())
       func.setPrivate();
   }

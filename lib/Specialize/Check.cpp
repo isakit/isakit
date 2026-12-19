@@ -313,22 +313,60 @@ void Checker::report(const Root &root, unsigned trial,
         << " = " << describe(arg) << "\n";
 }
 
+/// Returns whether the instruction that the encoding inputs and the fixed
+/// bits of the encoding of a root make matches an exclusion of the root.
+static bool excludedInstruction(const Root &root, func::FuncOp fn,
+                                ArrayRef<RuntimeValue> args) {
+  if (root.exclude.empty())
+    return false;
+  unsigned window = root.encoding.size();
+  std::string bits = root.encoding;
+  for (auto [i, arg] : llvm::enumerate(args)) {
+    StringRef name = fn.getArgAttrOfType<StringAttr>(i, "isa.input").getValue();
+    if (!name.consume_front("encoding["))
+      continue;
+    unsigned low = 0;
+    name.drop_back().split(':').second.getAsInteger(10, low);
+    APInt value = arg.getKind() == RuntimeValue::Kind::Bool
+                      ? APInt(1, arg.getBool())
+                      : arg.getBits();
+    for (unsigned b = 0; b < value.getBitWidth(); ++b)
+      bits[window - 1 - (low + b)] = value[b] ? '1' : '0';
+  }
+  return llvm::any_of(root.exclude, [&](const std::string &e) {
+    for (unsigned k = 0; k < window; ++k)
+      if (e[k] != 'x' && bits[k] != 'x' && e[k] != bits[k])
+        return false;
+    return true;
+  });
+}
+
 bool Checker::checkRoot(const Root &root, unsigned trial) {
   auto fn = residual.lookupSymbol<func::FuncOp>(root.name);
-  auto source = dynamic.lookupSymbol<func::FuncOp>(root.function);
+  auto source = lookupFunction(dynamic, root.function);
   if (!fn || !source) {
     err << "check " << root.name << ": the root is missing\n";
     return false;
   }
 
-  // Draw the inputs.
+  // Draw the inputs, again while the instruction matches an exclusion of the
+  // root, outside of which the specialization holds. A trial whose draws all
+  // match an exclusion checks nothing.
   SmallVector<RuntimeValue> args;
-  for (unsigned i = 0; i < fn.getNumArguments(); ++i) {
-    auto input = fn.getArgAttrOfType<StringAttr>(i, "isa.input");
-    bool state = input && input.getValue().starts_with("global:");
-    args.push_back(draw(fn.getArgumentTypes()[i],
-                        fn.getArgAttrOfType<ArrayAttr>(i, "isa.range"), state));
+  bool drawn = false;
+  for (unsigned attempt = 0; attempt < 100 && !drawn; ++attempt) {
+    args.clear();
+    for (unsigned i = 0; i < fn.getNumArguments(); ++i) {
+      auto input = fn.getArgAttrOfType<StringAttr>(i, "isa.input");
+      bool state = input && input.getValue().starts_with("global:");
+      args.push_back(draw(fn.getArgumentTypes()[i],
+                          fn.getArgAttrOfType<ArrayAttr>(i, "isa.range"),
+                          state));
+    }
+    drawn = !excludedInstruction(root, fn, args);
   }
+  if (!drawn)
+    return true;
 
   // Run the specialization, drawing the results of cuts.
   std::vector<CutRecord> cuts;

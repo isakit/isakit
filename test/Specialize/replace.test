@@ -1,0 +1,38 @@
+; A replacement in the configuration makes every call of a function call
+; another with the same signature, in the specialization and in the checks.
+; REQUIRES: aslref
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %aslref --no-exec --serialize-bin %t/spec.msgpack %S/Inputs/replace/spec.asl
+; RUN: isakit-import %t/spec.msgpack -o %t/spec.mlir
+; RUN: isakit-spec %t/spec.mlir --config %S/Inputs/replace/replace.yaml \
+; RUN:   --check 100 | FileCheck %s
+; RUN: isakit-spec %t/spec.mlir --config %S/Inputs/replace/wrap.yaml \
+; RUN:   --check 100 | FileCheck %s
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/replace/parameter.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=PARAMETER
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/replace/missing.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=MISSING
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/replace/absent.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=ABSENT
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/replace/signature.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=SIGNATURE
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/replace/cut.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=CUT
+; RUN: not isakit-spec %t/spec.mlir --config %S/Inputs/replace/chain.yaml \
+; RUN:   2>&1 | FileCheck %s --check-prefix=CHAIN
+
+; Execute calls Plain, which returns its argument, and the replacement
+; Inverted returns its complement, as does Wrapped, whose call of Plain still
+; calls Plain.
+; CHECK-LABEL: func.func @execute(
+; CHECK: %[[LOW:.*]] = comb.extract %arg0 from 0 : (i32) -> i8
+; CHECK: %[[NOT:.*]] = comb.xor %[[LOW]], %{{.*}} : i8
+; CHECK: return %{{.*}}, %[[NOT]]
+
+; MISSING: error: the replaced function Missing does not exist
+; MISSING-NOT: note
+; ABSENT: error: the replacement Absent does not name one function
+; PARAMETER: error: the replacement Pair does not have the signature of Sized
+; SIGNATURE: error: the replacement Count does not have the signature of Plain
+; CUT: error: {{.*}}cut.yaml: the function Inverted of a replacement is a cut
+; CHAIN: error: {{.*}}chain.yaml: the replacement Inverted is itself replaced

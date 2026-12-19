@@ -1,0 +1,34 @@
+{
+ "format": 1,
+ "isa": "Exclusions",
+ "release": null,
+ "root": {
+  "name": "root",
+  "condition": {
+   "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exclude": []
+  },
+  "children": [
+   {
+    "iclass": "all",
+    "condition": {
+     "pattern": "00000000000000000000xxxxxxxxxxxx",
+     "exclude": []
+    },
+    "encodings": [
+     {
+      "name": "EXEC",
+      "function": "Execute",
+      "condition": {
+       "pattern": "00000000000000000000xxxxxxxxxxxx",
+       "exclude": [
+        "00000000000000000000xxxxxxxx0000"
+       ]
+      },
+      "class": "general"
+     }
+    ]
+   }
+  ]
+ }
+}

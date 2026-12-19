@@ -17,7 +17,27 @@ namespace ISA = isakit::isa;
 using llvm::APInt;
 
 StringRef isakit::spec::baseName(StringRef symbol) {
-  return symbol.split('-').first;
+  StringRef name = symbol.split('-').first;
+  // The importer of the Intel specification tags each function with a
+  // number after a dot.
+  auto [stem, tag] = name.rsplit('.');
+  if (!tag.empty() && tag != name && llvm::all_of(tag, llvm::isDigit))
+    return stem;
+  return name;
+}
+
+func::FuncOp isakit::spec::lookupFunction(ModuleOp module, StringRef name) {
+  if (auto func = module.lookupSymbol<func::FuncOp>(name))
+    return func;
+  func::FuncOp found;
+  for (auto func : module.getOps<func::FuncOp>()) {
+    if (baseName(func.getSymName()) != name)
+      continue;
+    if (found)
+      return nullptr;
+    found = func;
+  }
+  return found;
 }
 
 std::optional<RuntimeValue> isakit::spec::parseValue(StringRef text, Type type,
