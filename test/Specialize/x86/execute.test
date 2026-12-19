@@ -15,6 +15,12 @@
 ; RUN: isakit %t/x86.static.mlir --emit=c -o %t/c/model.c --c-checks=300
 ; RUN: %cc -O1 %t/c/model.c %t/c/model-checks.c -o %t/c/checks
 ; RUN: %t/c/checks | FileCheck %s --check-prefix=RESULT
+; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/fxsave.yaml \
+; RUN:   --encodings %t/tree.json --check 30 -o %t/fxsave.static.mlir
+; RUN: mkdir -p %t/fxsave
+; RUN: isakit %t/fxsave.static.mlir --emit=c -o %t/fxsave/model.c
+; RUN: %cc -O1 -I%t/fxsave %t/fxsave/model.c %S/Inputs/fxsave.c -o %t/fxsave/run
+; RUN: %t/fxsave/run | FileCheck %s --check-prefix=FXSAVE
 ; RUN: isakit --encodings=%t/tree.json \
 ; RUN:   --config=%isakit_src/spec/x86_64/linux-user.yaml --list \
 ; RUN:   | FileCheck %s --check-prefix=LIST
@@ -57,12 +63,18 @@
 
 ; RESULT: 300 of 300 checks passed
 
+; FXSAVE64 stores the state that FXRSTOR64 loads.
+; FXSAVE: layout ok
+; FXSAVE: round trip ok
+
 ; The Linux selection has the legacy encodings that the baseline implements,
-; such as CMOV, which a pinned feature implements, without REX2 forms, the
-; instructions of SSE3, or those of XSAVE, whose features compare a field of
-; CR4 as well.
-; LIST-NOT: {{REX2|ADDSUBPD|XSAVE}}
+; such as CMOV, which a pinned feature implements, and FXSAVE, without REX2
+; forms, the instructions of SSE3, or those of XSAVE, whose features compare a
+; field of CR4 as well.
+; LIST-NOT: {{REX2|ADDSUBPD|^XSAVE}}
 ; LIST: ADD_GPRv_GPRv_01
-; LIST-NOT: {{REX2|ADDSUBPD|XSAVE}}
+; LIST-NOT: {{REX2|ADDSUBPD|^XSAVE}}
 ; LIST: CMOVZ_GPRv_GPRv
-; LIST-NOT: {{REX2|ADDSUBPD|XSAVE}}
+; LIST-NOT: {{REX2|ADDSUBPD|^XSAVE}}
+; LIST: FXSAVE64_MEMmfpxenv__REX
+; LIST-NOT: {{REX2|ADDSUBPD|^XSAVE}}

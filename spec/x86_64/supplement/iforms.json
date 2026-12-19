@@ -715,6 +715,85 @@
     ]
    ],
    "priority": -1
+  },
+  {
+   "name": "FXSAVE64_MEMmfpxenv",
+   "function": "IForm::FXSAVE64_MEMmfpxenv",
+   "xed_iform": "FXSAVE64_MEMmfpxenv",
+   "mnemonic": "FXSAVE64",
+   "encoding": "NP 0F AE /0",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "FXSAVE",
+     "INTEL64"
+    ]
+   ],
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "VEX_W_0",
+     "#UD"
+    ],
+    [
+     "OSZ_Prefix",
+     "#UD"
+    ],
+    [
+     "REP_Not0",
+     "#UD"
+    ],
+    [
+     "X87FPDisabled",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size"
+   ]
+  },
+  {
+   "name": "FXSAVE_MEMmfpxenv",
+   "function": "IForm::FXSAVE_MEMmfpxenv",
+   "xed_iform": "FXSAVE_MEMmfpxenv",
+   "mnemonic": "FXSAVE",
+   "encoding": "NP 0F AE /0",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "FXSAVE"
+    ]
+   ],
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "VEX_W_1",
+     "#UD"
+    ],
+    [
+     "OSZ_Prefix",
+     "#UD"
+    ],
+    [
+     "REP_Not0",
+     "#UD"
+    ],
+    [
+     "X87FPDisabled",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size"
+   ]
   }
  ]
 }

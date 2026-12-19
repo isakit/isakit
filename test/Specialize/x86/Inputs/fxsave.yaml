@@ -1,0 +1,8 @@
+# FXSAVE and FXRSTOR in their forms with and without REX.W, on the processor
+# of the user configuration.
+include: ../../../../spec/x86_64/user.yaml
+encodings:
+  - FXSAVE_MEMmfpxenv
+  - FXSAVE64_MEMmfpxenv__REX
+  - FXRSTOR_MEMmfpxenv
+  - FXRSTOR64_MEMmfpxenv__REX
