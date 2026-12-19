@@ -4,3 +4,4 @@ external
 reference
 lean/.lake
 PATCH-*
+__pycache__

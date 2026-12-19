@@ -3,10 +3,11 @@
 ISAKit provides scalable, industrial-grade compiler infrastructure for doing
 formal methods work with modern ISA specifications. It is an MLIR-based
 compiler for ISA specification languages that can convert semantics into Lean
-and SMT-LIB for use in interactive and automated proofs.
+and SMT-LIB for use in interactive and automated proofs, or C for simulation
+and testing.
 
-ISAKit currently supports Arm ASL, the Intel ISA language, and Sail, and can
-process the official specifications for AArch64, x86-64, and RISC-V.
+ISAKit supports Arm ASL, the Intel ISA language, and Sail, and can process the
+official specifications for AArch64, x86-64, and RISC-V.
 
 ---
 
@@ -14,13 +15,13 @@ process the official specifications for AArch64, x86-64, and RISC-V.
 
 ---
 
-Now that formal verification is becoming widespread thanks to AI agents, we
-should be using a standardized set of semantics for our proofs that are derived
-from official vendor sources via optimized industrial-grade tools. The goal of
-ISAKit is to deliver such tools.
+Now that formal verification of machine code is becoming more widespread thanks
+to AI agents, we should be using a standardized set of ISA semantics for our
+proofs that are derived from official vendor sources via optimized
+industrial-grade tools. The goal of ISAKit is to deliver such tools.
 
-ISAKit is currently heavily in development. Please use it and report your
-feedback.
+ISAKit is currently heavily in development and has not been used extensively in
+practice. Please use it and report your feedback.
 
 # Features
 
@@ -28,14 +29,17 @@ feedback.
 optimization passes, as well as CIRCT's extensive combinational logic
 canonicalizations and simplifications.
 
-* First-class partial evaluation. You specify the encodings to
-evaluate, including with arbitary bits marked symbolic, and ISAKit will
-generate the semantics based on partial evaluation of the ISA specification.
+* First-class partial evaluation. You specify the encodings to evaluate,
+including with arbitary bits marked symbolic, and ISAKit will generate the
+semantics based on aggressive partial evaluation of the ISA specification.
+This makes it tractable to get small Lean/SMT outputs if you only need a
+subset of the specification's semantics.
 
 * Fast compilation (within reason). Generating individual instruction semantics
 from the Arm specification takes ~1s. Generating a user-level ISA simulator
-from the AArch64 spec takes ~1m15s. In general, ISAKit can process and optimize
-large ISA specifications much faster than comparable state-of-the-art tools.
+from the AArch64 spec takes a minute or two. In general, ISAKit can process and
+optimize large ISA specifications much faster than comparable state-of-the-art
+tools.
 
 # Examples
 
@@ -181,9 +185,10 @@ due to lack of demand (but we are not opposed to adding more support).
 
 The AArch64 specification can be downloaded from [Arm's exploration
 tools](https://support.arm.com/architectures/a-profile-architecture#Downloads).
-We use 2026-06 release because that is the version supported by `aslref` (the
-[Arm reference ASL interpreter](https://github.com/herd/herdtools7)). The
-specification is processed by `aslref` to produce the messagepack format.
+We use 2026-06 release because that is the version best supported by `aslref`
+(the [Arm reference ASL interpreter](https://github.com/herd/herdtools7)). The
+specification is processed by `aslref` to produce a serialized AST in the
+msgpack format.
 
 In order to generate efficient code, by default ISAKit recognizes a number of
 ASL builtins, which have more efficient backend-specific implementations (e.g.,
@@ -199,15 +204,21 @@ The Intel x86-64 specification can be downloaded from
 only models user-level components, and it is still missing pieces within those,
 such as the semantics of internal floating point operations used to implement
 SSE instructions. The released version of the specification does not type-check
-with the reference Intel `iii` tool. We provide all the necessary supplements
-to the SDM in order to make their released specification work. Hopefully Intel
-will release more in the future, allowing us to delete that code.
+with the reference Intel `iii` tool.
+
+We provide all the necessary supplements to the SDM in order to make their
+released specification work (see `spec/x86_64/supplement`), although we do not
+provide an ISA implementation of the floating point core. Hopefully Intel will
+release more in the future, allowing us to delete that code.
 
 ## RISC-V
 
 The RISC-V specification can be downloaded from
 [riscv/sail-riscv](https://github.com/riscv/sail-riscv) and is processed using
-Sail with a plugin that we provide.
+Sail with a plugin that we provide. The Sail RISC-V specification leaves
+floating point as an external implementation, meaning tools need to provide
+their own IEEE FP semantics. This is similar to the Intel specification, but
+unlike the AArch64 one, which provides FP semantics directly in ASL.
 
 # Setup
 
