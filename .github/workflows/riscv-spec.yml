@@ -18,6 +18,7 @@ jobs:
           path: |
             external/sail-riscv.msgpack
             external/sail-riscv-encodings.json
+            external/notices/riscv64
           key: riscv64-spec-${{ hashFiles('setup-sail.sh', 'sail-plugin/**', 'spec/riscv/*.sail', 'spec/riscv/*.sail_project') }}
 
       - name: Install z3
@@ -42,3 +43,4 @@ jobs:
           path: |
             external/sail-riscv.msgpack
             external/sail-riscv-encodings.json
+            external/notices/riscv64

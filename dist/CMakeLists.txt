@@ -31,6 +31,18 @@ function(isakit_copy_resource from to)
   set(resources ${resources} PARENT_SCOPE)
 endfunction()
 
+# Copies the notices that a setup script wrote to external/notices/ARCH into
+# the notices directory of the architecture in the sysroot.
+function(isakit_copy_notices arch)
+  file(GLOB notices CONFIGURE_DEPENDS
+       ${ISAKIT_SOURCE_DIR}/external/notices/${arch}/*)
+  foreach(file ${notices})
+    get_filename_component(name ${file} NAME)
+    isakit_copy_resource(${file} sysroot/${arch}/notices/${name})
+  endforeach()
+  set(resources ${resources} PARENT_SCOPE)
+endfunction()
+
 file(GLOB_RECURSE lean_files RELATIVE ${ISAKIT_SOURCE_DIR}/lean
      CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/lean/Isakit/*.lean)
 foreach(file Isakit.lean lakefile.toml lake-manifest.json lean-toolchain
@@ -68,6 +80,7 @@ if(EXISTS ${aarch64_ast} AND EXISTS ${aarch64_tree})
     ${aarch64_dir}/aarch64-${ISAKIT_AARCH64_RELEASE}.msgpack)
   isakit_copy_resource(${aarch64_tree}
     ${aarch64_dir}/aarch64-${ISAKIT_AARCH64_RELEASE}-encodings.json)
+  isakit_copy_notices(aarch64)
 else()
   message(STATUS "The AArch64 specification is not in the default sysroot: "
                  "set ISAKIT_AARCH64_AST and ISAKIT_AARCH64_ENCODINGS or run "
@@ -98,6 +111,7 @@ if(EXISTS ${ISAKIT_RISCV64_AST} AND EXISTS ${ISAKIT_RISCV64_ENCODINGS})
     ${riscv64_dir}/riscv64-${ISAKIT_RISCV64_RELEASE}.msgpack)
   isakit_copy_resource(${ISAKIT_RISCV64_ENCODINGS}
     ${riscv64_dir}/riscv64-${ISAKIT_RISCV64_RELEASE}-encodings.json)
+  isakit_copy_notices(riscv64)
 else()
   message(STATUS "The RISC-V specification is not in the default sysroot: "
                  "set ISAKIT_RISCV64_AST and ISAKIT_RISCV64_ENCODINGS or run "
@@ -135,6 +149,7 @@ if((ISAKIT_X86_64_AST AND NOT ISAKIT_X86_64_ENCODINGS) OR
 elseif(ISAKIT_X86_64_AST AND ISAKIT_X86_64_ENCODINGS)
   isakit_copy_resource(${ISAKIT_X86_64_AST} ${x86_64_ast})
   isakit_copy_resource(${ISAKIT_X86_64_ENCODINGS} ${x86_64_tree})
+  isakit_copy_notices(x86_64)
 elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
        EXISTS ${ISAKIT_ISA_TOOLS_DIR}/stdlib.isa AND
        EXISTS ${ISAKIT_III_SERIALIZE})
@@ -173,6 +188,7 @@ elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
     COMMENT "Extracting and serializing the x86-64 specification")
   isakit_add_resource(${x86_64_ast})
   isakit_add_resource(${x86_64_tree})
+  isakit_copy_notices(x86_64)
 else()
   message(STATUS "The x86-64 specification is not in the default sysroot: "
                  "set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS or run "

@@ -2,7 +2,8 @@
 # Checks out herdtools7 at the commit below, builds aslref, extracts the Arm
 # ASL specification, and type-checks and serializes it to
 # external/aarch64.msgpack. It writes the encoding tree of the specification
-# to external/aarch64-encodings.json.
+# to external/aarch64-encodings.json, and the notices of the Arm files that
+# the specification is extracted from to external/notices/aarch64.
 
 set -e
 cd "$(dirname "$0")"
@@ -37,7 +38,25 @@ make -s USE_ARRAY_VARIABLES=--use-array-variables \
     shared_pseudocode.asl type-checking-implementations.asl \
     pmu_event_types.asl trbmpam_el1.asl
 
-RELEASE=$(sed -n 's/^ARCHITECTURE_RELEASE=//p' download.manifest)
+# Prints the value of a variable of the download manifest.
+manifest() {
+    sed -n "s/^$1=//p" download.manifest
+}
+RELEASE=$(manifest ARCHITECTURE_RELEASE)
+ISA=$(manifest ISA_A64_PREFIX)-$RELEASE
+SYSREGS=$(manifest SYSREGS_PREFIX)-$RELEASE
+FEATURES=$(manifest FEATURES_PREFIX)-$RELEASE
+
 python3 -I "$ROOT/spec/aarch64/encodings.py" \
-    "ISA_A64_xml_A_profile-$RELEASE" "$ROOT/external/aarch64-encodings.json" \
-    --asl all_instructions.asl
+    "$ISA" "$ROOT/external/aarch64-encodings.json" --asl all_instructions.asl
+
+NOTICES=$ROOT/external/notices/aarch64
+rm -rf "$NOTICES"
+mkdir -p "$NOTICES"
+cp "$ISA/xhtml/notice.html" "$NOTICES/instructions-notice.html"
+cp "$SYSREGS/xhtml/notice.html" "$NOTICES/registers-notice.html"
+python3 -I -c '
+import json, sys
+license = json.load(open(sys.argv[1]))["_meta"]["license"]
+print(license["copyright"] + "\n\n" + license["info"], end="")
+' "$FEATURES/Features.json" > "$NOTICES/features-license.txt"

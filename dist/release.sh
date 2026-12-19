@@ -29,6 +29,9 @@
 #                   external/x86_64.msgpack by default
 #   ISAKIT_X86_64_ENCODINGS  encoding tree of the x86-64 specification to
 #                   bundle, external/x86_64-encodings.json by default
+#   ISAKIT_AARCH64_NOTICES, ISAKIT_RISCV64_NOTICES, ISAKIT_X86_64_NOTICES
+#                   directories of the notices of each specification to
+#                   bundle, external/notices/ARCH by default
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
 #   RELEASE         version in the archive names, the version of the CMake
@@ -124,6 +127,9 @@ package() {
         ISAKIT_RISCV64_ENCODINGS=$ISAKIT_RISCV64_ENCODINGS \
         ISAKIT_X86_64_AST=$ISAKIT_X86_64_AST \
         ISAKIT_X86_64_ENCODINGS=$ISAKIT_X86_64_ENCODINGS \
+        ISAKIT_AARCH64_NOTICES=${ISAKIT_AARCH64_NOTICES:-} \
+        ISAKIT_RISCV64_NOTICES=${ISAKIT_RISCV64_NOTICES:-} \
+        ISAKIT_X86_64_NOTICES=${ISAKIT_X86_64_NOTICES:-} \
         "$SOURCE_DIR/dist/sysroot.sh" "$WORK_DIR/sysroot/$SYSROOT_NAME" \
         assemble > /dev/null
     tar -C "$WORK_DIR/sysroot" -cJf "$WORK_DIR/dist/$SYSROOT_NAME.tar.xz" \

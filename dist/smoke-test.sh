@@ -1,7 +1,8 @@
 #!/bin/bash
 # Checks a release tarball and a sysroot tarball in an empty directory. The
 # executable must depend only on the C library, the release tarball must not
-# contain a sysroot, and the driver must produce a Lean project from each of
+# contain a sysroot, the sysroot must hold the notices of each specification,
+# and the driver must produce a Lean project from each of
 # the AArch64, RISC-V, and x86-64 specifications in the sysroot tarball. The
 # projects are built when Lake is available.
 #
@@ -36,6 +37,12 @@ fi
 
 tar -xJf "$sysroot_tarball"
 sysroot=$dir/$(basename "$sysroot_tarball" .tar.xz)
+for arch in aarch64 riscv64 x86_64; do
+    if [ -z "$(ls -A "$sysroot/$arch/notices" 2>/dev/null)" ]; then
+        echo "error: the sysroot has no notices for $arch" >&2
+        exit 1
+    fi
+done
 "$isakit" --sysroot="$sysroot" --target=aarch64 \
     --config="$sysroot/aarch64/configs/integer.yaml" \
     --namespace=A64 --lean-tests=10 --lean-project=a64 -v

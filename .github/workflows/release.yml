@@ -97,6 +97,9 @@ jobs:
             ISAKIT_RISCV64_ENCODINGS="$PWD/sail-riscv-encodings.json" \
             ISAKIT_X86_64_AST="$PWD/x86_64.msgpack" \
             ISAKIT_X86_64_ENCODINGS="$PWD/x86_64-encodings.json" \
+            ISAKIT_AARCH64_NOTICES="$PWD/notices/aarch64" \
+            ISAKIT_RISCV64_NOTICES="$PWD/notices/riscv64" \
+            ISAKIT_X86_64_NOTICES="$PWD/notices/x86_64" \
             dist/release.sh isakit package
 
       - name: Install Lean

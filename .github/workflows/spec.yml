@@ -47,3 +47,4 @@ jobs:
           path: |
             external/aarch64.msgpack
             external/aarch64-encodings.json
+            external/notices/aarch64

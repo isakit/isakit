@@ -3,7 +3,8 @@
 # checks it on a small test specification, and serializes the RISC-V Sail model
 # together with the roots of spec/riscv without a configuration, so that every
 # configuration value stays symbolic. It also writes the encoding tree of the
-# model next to the serialized model.
+# model next to the serialized model, and the licence of the model to
+# external/notices/riscv64.
 # Sail requires z3 on the PATH.
 
 set -e
@@ -57,3 +58,6 @@ opam exec --switch="$SWITCH" -- sail -plugin "$PLUGIN" \
     --isakit-encodings "$ROOT/external/sail-riscv-encodings.json" \
     --isakit-encodings-xlen 64 \
     --all-modules riscv.sail_project "$ROOT/spec/riscv/isakit.sail_project"
+
+mkdir -p "$ROOT/external/notices/riscv64"
+cp "$ROOT/external/sail-riscv/LICENCE" "$ROOT/external/notices/riscv64/LICENCE"

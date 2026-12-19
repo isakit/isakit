@@ -19,7 +19,8 @@ jobs:
           path: |
             external/x86_64.msgpack
             external/x86_64-encodings.json
-          key: x86_64-spec-${{ hashFiles('setup-intel.sh', 'spec/x86_64/**') }}
+            external/notices/x86_64
+          key: x86_64-spec-${{ hashFiles('setup-intel.sh', 'spec/x86_64/**', 'LICENSE') }}
 
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: ocaml/setup-ocaml@v3
@@ -39,3 +40,4 @@ jobs:
           path: |
             external/x86_64.msgpack
             external/x86_64-encodings.json
+            external/notices/x86_64

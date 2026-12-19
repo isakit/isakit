@@ -2,9 +2,9 @@
 # Builds the default sysroot without building isakit. The setup step runs
 # setup-aslref.sh, setup-sail.sh, and setup-intel.sh, which check out the
 # specifications and their frontends at pinned commits and write the
-# serialized specifications and their encoding trees to external. The
-# assemble step copies those files and the configurations of spec into a
-# sysroot with the layout and names of share/isakit/sysroot in an
+# serialized specifications, their encoding trees, and their notices to
+# external. The assemble step copies those files and the configurations of
+# spec into a sysroot with the layout and names of share/isakit/sysroot in an
 # installation, replacing the directory of each architecture in it. isakit
 # finds the sysroot at share/isakit/sysroot of its installation, or with
 # --sysroot or ISAKIT_SYSROOT.
@@ -14,10 +14,12 @@
 # STEP is setup or assemble, and both run when none is given.
 #
 # Environment:
-#   ISAKIT_AARCH64_AST, ISAKIT_AARCH64_ENCODINGS, ISAKIT_RISCV64_AST,
-#   ISAKIT_RISCV64_ENCODINGS, ISAKIT_X86_64_AST, ISAKIT_X86_64_ENCODINGS
-#                   files that the assemble step copies, the outputs of the
-#                   setup scripts in external by default
+#   ISAKIT_AARCH64_AST, ISAKIT_AARCH64_ENCODINGS, ISAKIT_AARCH64_NOTICES,
+#   ISAKIT_RISCV64_AST, ISAKIT_RISCV64_ENCODINGS, ISAKIT_RISCV64_NOTICES,
+#   ISAKIT_X86_64_AST, ISAKIT_X86_64_ENCODINGS, ISAKIT_X86_64_NOTICES
+#                   files and notice directories that the assemble step
+#                   copies, the outputs of the setup scripts in external by
+#                   default
 #
 # setup-aslref.sh builds aslref in the current opam environment, which needs
 # dune, menhir, zarith, msgpck, and logs. The other setup scripts create opam
@@ -32,6 +34,9 @@ ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack
 ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
 ISAKIT_X86_64_AST=${ISAKIT_X86_64_AST:-$SOURCE_DIR/external/x86_64.msgpack}
 ISAKIT_X86_64_ENCODINGS=${ISAKIT_X86_64_ENCODINGS:-$SOURCE_DIR/external/x86_64-encodings.json}
+ISAKIT_AARCH64_NOTICES=${ISAKIT_AARCH64_NOTICES:-$SOURCE_DIR/external/notices/aarch64}
+ISAKIT_RISCV64_NOTICES=${ISAKIT_RISCV64_NOTICES:-$SOURCE_DIR/external/notices/riscv64}
+ISAKIT_X86_64_NOTICES=${ISAKIT_X86_64_NOTICES:-$SOURCE_DIR/external/notices/x86_64}
 
 if [ $# -eq 0 ]; then
     echo "usage: $0 DIR [setup|assemble...]" >&2
@@ -55,30 +60,38 @@ setup() {
     "$SOURCE_DIR/setup-intel.sh"
 }
 
-# Installs the specification of an architecture, its encoding tree, and the
-# configurations of a directory of spec into the sysroot.
+# Installs the specification of an architecture, its encoding tree, its
+# notices, and the configurations of a directory of spec into the sysroot.
 install_arch() {
-    local arch=$1 release=$2 ast=$3 tree=$4 configs=$5
+    local arch=$1 release=$2 ast=$3 tree=$4 notices=$5 configs=$6
     for file in "$ast" "$tree"; do
         if [ ! -f "$file" ]; then
             echo "error: $file does not exist, run the setup step" >&2
             exit 1
         fi
     done
+    if [ -z "$(ls -A "$notices" 2>/dev/null)" ]; then
+        echo "error: $notices has no notices, run the setup step" >&2
+        exit 1
+    fi
     rm -rf "${DIR:?}/$arch"
-    mkdir -p "$DIR/$arch/configs"
+    mkdir -p "$DIR/$arch/configs" "$DIR/$arch/notices"
     install -m 644 "$ast" "$DIR/$arch/$arch-$release.msgpack"
     install -m 644 "$tree" "$DIR/$arch/$arch-$release-encodings.json"
+    install -m 644 "$notices"/* "$DIR/$arch/notices"
     install -m 644 "$SOURCE_DIR/spec/$configs"/*.yaml "$DIR/$arch/configs"
 }
 
 assemble() {
     install_arch aarch64 "$(release ISAKIT_AARCH64_RELEASE)" \
-        "$ISAKIT_AARCH64_AST" "$ISAKIT_AARCH64_ENCODINGS" aarch64
+        "$ISAKIT_AARCH64_AST" "$ISAKIT_AARCH64_ENCODINGS" \
+        "$ISAKIT_AARCH64_NOTICES" aarch64
     install_arch riscv64 "$(release ISAKIT_RISCV64_RELEASE)" \
-        "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS" riscv
+        "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS" \
+        "$ISAKIT_RISCV64_NOTICES" riscv
     install_arch x86_64 "$(release ISAKIT_X86_64_RELEASE)" \
-        "$ISAKIT_X86_64_AST" "$ISAKIT_X86_64_ENCODINGS" x86_64
+        "$ISAKIT_X86_64_AST" "$ISAKIT_X86_64_ENCODINGS" \
+        "$ISAKIT_X86_64_NOTICES" x86_64
     echo "$DIR"
 }
 
