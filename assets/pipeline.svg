@@ -45,12 +45,10 @@
   <text class="title" x="105" y="215" text-anchor="middle">Sail</text>
   <text class="sub" x="105" y="234" text-anchor="middle">RISC-V</text>
 
-  <path class="edge" fill="none" d="M 190 81 L 257 81"/>
-  <path class="head" d="M 265 81 L 256 76.5 L 256 85.5 z"/>
   <path class="edge-planned" fill="none" d="M 190 150 L 257 150"/>
+  <path class="edge" fill="none" d="M 190 81 C 216 81, 220 150, 257 150"/>
+  <path class="edge" fill="none" d="M 190 219 C 216 219, 220 150, 257 150"/>
   <path class="head" d="M 265 150 L 256 145.5 L 256 154.5 z"/>
-  <path class="edge" fill="none" d="M 190 219 L 257 219"/>
-  <path class="head" d="M 265 219 L 256 214.5 L 256 223.5 z"/>
 
   <rect class="group" x="265" y="44" width="160" height="212" rx="10"/>
   <rect class="dialect" x="283" y="62" width="124" height="52" rx="6"/>
