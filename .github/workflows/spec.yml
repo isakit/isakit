@@ -1,6 +1,6 @@
 # Builds aslref from the herdtools7 fork, extracts and type-checks the Arm
-# specification with setup.sh, serializes it, and extracts its encoding tree.
-# The herdtools7 checkout is cached by its revision, and the serialized
+# specification with setup-aslref.sh, serializes it, and extracts its encoding
+# tree. The herdtools7 checkout is cached by its revision, and the serialized
 # specification and the encoding tree are uploaded as the artifact aarch64-spec.
 name: Arm specification
 
@@ -24,7 +24,7 @@ jobs:
         run: |
           sha=$(git ls-remote https://github.com/zyedidia/herdtools7 HEAD | cut -f1)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "key=herdtools7-$sha-${{ hashFiles('setup.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=herdtools7-$sha-${{ hashFiles('setup-aslref.sh') }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v4
         id: cache
@@ -43,7 +43,7 @@ jobs:
           opam install -y dune menhir zarith msgpck logs
           git clone https://github.com/zyedidia/herdtools7 external/herdtools7
           git -C external/herdtools7 checkout ${{ steps.revision.outputs.sha }}
-          opam exec -- ./setup.sh
+          opam exec -- ./setup-aslref.sh
 
       # The files and options are those of the isakit-resources target in
       # dist/CMakeLists.txt.

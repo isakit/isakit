@@ -82,7 +82,7 @@ elseif(EXISTS ${aslref} AND EXISTS ${arm_asl}/all_instructions.asl)
   isakit_add_resource(${aarch64_ast})
 else()
   message(STATUS "The AArch64 specification is not in the default sysroot: "
-                 "set ISAKIT_AARCH64_AST or run setup.sh")
+                 "set ISAKIT_AARCH64_AST or run setup-aslref.sh")
 endif()
 
 set(aarch64_tree
@@ -107,7 +107,7 @@ elseif(Python3_FOUND AND EXISTS ${arm_xml}/encodingindex.xml AND
   isakit_add_resource(${aarch64_tree})
 else()
   message(STATUS "The AArch64 encoding tree is not in the default sysroot: "
-                 "set ISAKIT_AARCH64_ENCODINGS or run setup.sh")
+                 "set ISAKIT_AARCH64_ENCODINGS or run setup-aslref.sh")
 endif()
 
 set(ISAKIT_RISCV64_RELEASE "2026-12-17" CACHE STRING

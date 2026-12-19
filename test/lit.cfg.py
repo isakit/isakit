@@ -54,7 +54,7 @@ if config.z3 and not config.z3.endswith("NOTFOUND"):
     config.substitutions.append(("%z3", config.z3))
 
 # Tests that need aslref or the extracted Arm specification run only after
-# setup.sh has prepared them.
+# setup-aslref.sh has prepared them.
 herdtools7 = os.path.join(config.isakit_src_root, "external", "herdtools7")
 aslref = os.path.join(herdtools7, "_build", "default", "asllib", "aslref.exe")
 arm_asl = os.path.join(herdtools7, "herd", "libdir", "asl-pseudocode")

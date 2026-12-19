@@ -245,7 +245,16 @@ You can check where `isakit` looks for the sysroot with `isakit
 
 ```
 git submodule update --init --recursive
-./setup.sh
+```
+
+### Build the specifications (optional)
+
+To build the default sysroot from source instead of using the prebuilt one,
+run the setup scripts before configuring ISAKit.
+
+```
+./setup-aslref.sh
+./setup-sail.sh
 ```
 
 ### Build LLVM/MLIR
