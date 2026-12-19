@@ -848,12 +848,15 @@ def resolve(key, candidates):
 
 def operand_size(it):
     """Returns the expression of the operand size that an iform receives in
-    64-bit mode, or None when it receives that of the prefixes."""
+    64-bit mode, or None when it receives that of the prefixes. An iform
+    whose operand size defaults to 64 bits takes 16 bits with 66 unless
+    REX.W is set."""
     name = it.name
     if FORCED_64.match(name):
         return "64"
     if DEFAULT_64.match(name) and "FAR" not in name:
-        return "if context.osz_prefix_present then 16 else 64"
+        return ("if context.rex_w == 0b0 and context.osz_prefix_present "
+                "then 16 else 64")
     return None
 
 
@@ -968,6 +971,7 @@ SUPPLEMENT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 DEFAULTS = {"page": "supplement", "opcode": None, "sizes": {}, "cpuid": [],
             "decode_checks": [], "exception_checks": [], "variants": [],
             "context_fields": [], "operation_context_fields": [],
+            "helper_context_fields": [],
             "operands": [], "vsib": False}
 
 

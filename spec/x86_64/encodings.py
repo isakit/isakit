@@ -226,8 +226,13 @@ def evex_forms(m, opcode, options):
         yield g
 
 
+# The fields of the context that an iform reads, in its code, in the
+# operations it calls, or in the shared functions that either passes the
+# context to.
 def uses(it, fields):
-    return bool(set(it.data["context_fields"]) & fields)
+    return bool(set(it.data["context_fields"]
+                    + it.data["operation_context_fields"]
+                    + it.data["helper_context_fields"]) & fields)
 
 
 def reads_osz(it):
@@ -243,9 +248,19 @@ def addresses_memory(it):
             or uses(it, {"segment"}))
 
 
+# The encodings of operands that REX extends: the register numbers of the
+# ModRM byte and of the opcode, and the base and index of a SIB byte.
+REX_OPERANDS = {"ModRM:reg", "ModRM:r/m", "opcode[2:0]", "sib", "vsib"}
+
+
+# A register operand reads REX through the helpers that compute its number,
+# and a memory operand through the computation of its address, without the
+# code of the iform naming a field of REX.
 def reads_rex(it):
-    return uses(it, {"rex_w", "rex_r3", "rex_r4", "rex_b3", "rex_b4",
-                     "rex_prefix_present", "operand_size"})
+    return (uses(it, {"rex_w", "rex_r3", "rex_r4", "rex_b3", "rex_b4",
+                      "rex_prefix_present", "operand_size"})
+            or addresses_memory(it)
+            or any(op[1] in REX_OPERANDS for op in it.data["operands"]))
 
 
 REX_VARIABLES = {"W", "R", "B"}

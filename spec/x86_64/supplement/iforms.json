@@ -87,7 +87,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "CMPSW",
@@ -106,7 +110,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "CMPSD",
@@ -125,7 +133,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "CMPSQ",
@@ -144,7 +156,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPE_CMPSB",
@@ -162,7 +178,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPE_CMPSW",
@@ -181,7 +201,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPE_CMPSD",
@@ -200,7 +224,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPE_CMPSQ",
@@ -219,7 +247,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPNE_CMPSB",
@@ -237,7 +269,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPNE_CMPSW",
@@ -256,7 +292,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPNE_CMPSD",
@@ -275,7 +315,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "REPNE_CMPSQ",
@@ -294,7 +338,11 @@
      "#UD"
     ]
    ],
-   "priority": 0
+   "priority": 0,
+   "context_fields": [
+    "address_size",
+    "segment"
+   ]
   },
   {
    "name": "NOP_GPRv_0F18r0",

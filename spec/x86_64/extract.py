@@ -501,6 +501,63 @@ def operation_fields(function, operations):
     return sorted(set(re.findall(r"\bcontext\.(\w+)", text)))
 
 
+def helpers(defs_text):
+    """Returns the fields of the context that each shared function with a
+    parameter of type Instruction_Context reads, directly or through the
+    functions it passes its context to."""
+    bodies = {}
+    for chunk in re.split(r"(?m)^(?=function\s)", defs_text):
+        head = re.match(r"function\s+([\w:]+)[?!]?\s*\(", chunk)
+        if head and re.search(r"\bcontext\s*:\s*Instruction_Context",
+                              chunk.split("begin", 1)[0]):
+            bodies[head.group(1)] = chunk
+    fields = {}
+
+    def visit(name, seen):
+        if name in fields:
+            return fields[name]
+        if name in seen:
+            return set()
+        body = bodies[name].split("begin", 1)[-1]
+        out = set(re.findall(r"\bcontext\.(\w+)", body))
+        for callee in called_with_context(body, bodies):
+            out |= visit(callee, seen | {name})
+        fields[name] = out
+        return out
+
+    for name in bodies:
+        visit(name, frozenset())
+    return fields
+
+
+def called_with_context(text, bodies):
+    """Returns the functions of bodies that text calls with an argument that
+    names the context."""
+    out = set()
+    for m in re.finditer(r"\b([\w:]+)[?!]?\(", text):
+        if m.group(1) not in bodies:
+            continue
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            depth += {"(": 1, ")": -1}.get(text[i], 0)
+            i += 1
+        if re.search(r"\bcontext\b", text[m.end():i]):
+            out.add(m.group(1))
+    return out
+
+
+def helper_fields(function, operations, fields):
+    """Returns the fields of the context that the shared functions read which
+    an iform or the operations it calls pass the context to."""
+    called = set(re.findall(r"\bInstr_(\w+)[?!]?\(", function))
+    text = "\n".join([function] + ["\n".join(code_of(operations[n][0]))
+                                   for n in called if n in operations])
+    out = set()
+    for name in called_with_context(text, fields):
+        out |= fields[name]
+    return sorted(out)
+
+
 def variants(function, operations):
     """Returns the variant kinds of the operations that an iform calls."""
     called = set(re.findall(r"\bInstr_(\w+)[?!]?\(", function))
@@ -508,7 +565,7 @@ def variants(function, operations):
                    for n in called if n in operations})
 
 
-def metadata(element, page, function, operations):
+def metadata(element, page, function, operations, fields):
     """Returns the description of an iform that iforms.json lists. The body
     is a digest of the function of the iform without its name, which is equal
     for iforms that behave the same, and the core a digest of core()."""
@@ -537,6 +594,7 @@ def metadata(element, page, function, operations):
         "context_fields": sorted(set(re.findall(r"\bcontext\.(\w+)",
                                                 function))),
         "operation_context_fields": operation_fields(function, operations),
+        "helper_context_fields": helper_fields(function, operations, fields),
         "operands": operands(element),
         "vsib": any(o.findtext("encoding") == "vsib"
                     for o in element.findall("operand")),
@@ -549,7 +607,7 @@ def canonical(element, page):
     """Returns the parts of an iform that its function and its description
     depend on."""
     return (ET.tostring(element.find("instr_code")),
-            json.dumps(dict(metadata(element, page, "", {}), page=None)))
+            json.dumps(dict(metadata(element, page, "", {}, {}), page=None)))
 
 
 def signature(op):
@@ -625,7 +683,8 @@ def extract(sdm, output, select):
             raise ExtractError(f"{page}: no such page")
     functions = [iform(e) for e, _ in iforms.values()]
     iforms_text = "\n\n".join(functions)
-    meta = [metadata(e, page, f, operations)
+    fields = helpers(defs_text)
+    meta = [metadata(e, page, f, operations, fields)
             for (e, page), f in zip(iforms.values(), functions)]
 
     os.makedirs(output, exist_ok=True)
