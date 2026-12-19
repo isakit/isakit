@@ -1,4 +1,5 @@
 set(LLVM_LINK_COMPONENTS
+  BinaryFormat
   Object
   Support
 )
@@ -13,6 +14,8 @@ target_link_libraries(isakit PRIVATE
   IsakitASL
   IsakitASLImport
   IsakitISA
+  IsakitIntel
+  IsakitIntelImport
   IsakitC
   IsakitLean
   IsakitModel

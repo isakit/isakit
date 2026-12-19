@@ -16,6 +16,8 @@
 #include "isakit/Dialect/AP/AP.h"
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Dialect/Var/Var.h"
+#include "isakit/Intel/Import.h"
+#include "isakit/Intel/Reader.h"
 #include "isakit/Lean/Emitter.h"
 #include "isakit/Model/Model.h"
 #include "isakit/SMT/Emitter.h"
@@ -42,6 +44,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/BinaryFormat/MsgPackReader.h"
 #include "llvm/Object/ELFObjectFile.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Support/CommandLine.h"
@@ -849,6 +852,68 @@ static bool isSailFile(StringRef path) {
   return buffer && (*buffer)->getBuffer().take_front(16).contains("sail-ast");
 }
 
+/// Returns whether a file holds a serialized ISA AST of iii, whose header is
+/// an array that starts with the string iii-ast.
+static bool isIntelFile(StringRef path) {
+  ErrorOr<std::unique_ptr<MemoryBuffer>> buffer =
+      MemoryBuffer::getFile(path, false, false);
+  if (!buffer)
+    return false;
+  msgpack::Reader reader((*buffer)->getMemBufferRef());
+  msgpack::Object object;
+  Expected<bool> header = reader.read(object);
+  if (!header || !*header || object.Kind != msgpack::Type::Array) {
+    consumeError(header.takeError());
+    return false;
+  }
+  Expected<bool> magic = reader.read(object);
+  if (!magic || !*magic) {
+    consumeError(magic.takeError());
+    return false;
+  }
+  return object.Kind == msgpack::Type::String &&
+         object.Raw == isakit::intel::serializationMagic;
+}
+
+/// Returns the architecture of the user-mode runtime of the specification:
+/// RISC-V for a Sail specification, x86-64 for an ISA AST of iii, and
+/// AArch64 otherwise.
+static StringRef guestArch() {
+  if (isSailFile(specFilename))
+    return "riscv64";
+  if (isIntelFile(specFilename))
+    return "x86_64";
+  return "aarch64";
+}
+
+/// Imports an x86-64 specification serialized by iii. A function that cannot
+/// be imported becomes a declaration, which is an error only when a root
+/// reaches a call to it, so the diagnostics of the import are counted
+/// rather than reported.
+static mlir::OwningOpRef<mlir::ModuleOp>
+loadIntelSpec(mlir::MLIRContext &context) {
+  Expected<std::unique_ptr<isakit::intel::Program>> program = [&] {
+    StageTimer timer("read spec");
+    return isakit::intel::readProgramFile(specFilename);
+  }();
+  if (!program) {
+    error(toString(program.takeError()));
+    return nullptr;
+  }
+  StageTimer timer("import");
+  isakit::intel::ImportResult result = [&] {
+    mlir::ScopedDiagnosticHandler quiet(
+        &context, [](mlir::Diagnostic &) { return mlir::success(); });
+    return isakit::intel::importProgram(**program, context);
+  }();
+  if (result.failures)
+    WithColor::warning(errs(), "isakit")
+        << result.failures << " declarations could not be imported in full\n";
+  if (failed(mlir::verify(*result.module)))
+    return nullptr;
+  return std::move(result.module);
+}
+
 /// Imports a Sail specification from the functions that the roots of the
 /// configuration reach, or every function without a configuration. A function
 /// that cannot be imported becomes a declaration, which is an error only when
@@ -900,6 +965,8 @@ loadSpec(mlir::MLIRContext &context, SourceMgr &sourceMgr,
 
   if (isSailFile(specFilename))
     return loadSailSpec(context, config);
+  if (isIntelFile(specFilename))
+    return loadIntelSpec(context);
   Expected<std::unique_ptr<isakit::asl::Program>> program = [&] {
     StageTimer timer("read spec");
     return isakit::asl::readProgramFile(specFilename);
@@ -1011,13 +1078,14 @@ static bool writeCModel(const isakit::c::Files &files,
 /// Writes a Makefile next to the C model, with a copy of the user-mode
 /// runtime from the resource directory, that builds the model with the
 /// runtime and, with checks, the program of the checks. The runtime is its
-/// common part and the part of the guest architecture, RISC-V for a Sail
-/// specification and AArch64 otherwise.
+/// common part and the part of the guest architecture, with the SoftFloat
+/// library for the architectures whose floating-point cuts use it.
 static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
                           bool checks) {
   SmallString<256> source(resourceDir);
   sys::path::append(source, "runtime");
-  StringRef arch = isSailFile(specFilename) ? "riscv64" : "aarch64";
+  StringRef arch = guestArch();
+  bool softfloat = arch == "riscv64" || arch == "x86_64";
   std::vector<std::string> runtime;
   std::error_code ec;
   for (sys::fs::recursive_directory_iterator it(source, ec), end;
@@ -1027,7 +1095,7 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
       continue;
     StringRef relative = StringRef(it->path()).drop_front(source.size() + 1);
     StringRef part = *sys::path::begin(relative);
-    if (part != "common" && part != arch)
+    if (part != "common" && part != arch && !(softfloat && part == "softfloat"))
       continue;
     SmallString<256> to(cProject);
     sys::path::append(to, "runtime", relative);
@@ -1059,7 +1127,8 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
      << "# LTO= LDFLAGS= turns it off.\n"
      << "LTO = -flto=thin\n"
      << "CFLAGS = -std=c23 -O2 $(LTO)\n"
-     << "LDFLAGS = -fuse-ld=lld\n\n"
+     << "LDFLAGS = -fuse-ld=lld\n"
+     << "LDLIBS = -lm\n\n"
      << "MODEL = " << llvm::join(sources, " ") << "\n"
      << "RUNTIME = " << llvm::join(runtime, " ") << "\n\n"
      << "all: isakit-user\n\n"
@@ -1069,7 +1138,7 @@ static bool writeCProject(StringRef resourceDir, ArrayRef<std::string> sources,
         "runtime/*/*/*.h)\n"
      << "\t$(CC) $(CFLAGS) -I. -c $< -o $@\n\n"
      << "isakit-user: $(MODEL:.c=.o) $(RUNTIME:.c=.o)\n"
-     << "\t$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@\n\n";
+     << "\t$(CC) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@\n\n";
   std::string clean = "isakit-user";
   if (checks) {
     // The checks are one large file that gains nothing from LTO.

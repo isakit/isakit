@@ -138,6 +138,81 @@ else()
                  "setup-sail.sh")
 endif()
 
+set(ISAKIT_X86_64_RELEASE "1.92.4" CACHE STRING
+    "Release of the x86-64 specification in the default sysroot, the ia-spec release of the SDM checkout")
+set(ISAKIT_X86_64_AST "" CACHE FILEPATH
+    "Serialized AST of the x86-64 specification to install instead of extracting and serializing it")
+set(ISAKIT_X86_64_ENCODINGS "" CACHE FILEPATH
+    "Encoding tree of the x86-64 specification to install instead of generating it")
+set(ISAKIT_SDM_DIR "${ISAKIT_SOURCE_DIR}/external/SDM" CACHE PATH
+    "Checkout of the Intel SDM data that the x86-64 specification is extracted from")
+set(ISAKIT_ISA_TOOLS_DIR "${ISAKIT_SOURCE_DIR}/external/isa-tools" CACHE PATH
+    "isa-tools checkout with the standard library of the ISA language")
+set(ISAKIT_III_SERIALIZE
+    "${ISAKIT_SOURCE_DIR}/build/iii-serialize/_build/default/serialize/iii_serialize.exe"
+    CACHE FILEPATH
+    "iii-serialize, which spec/x86_64/serialize/build.sh builds")
+
+set(x86_64_dir sysroot/x86_64)
+file(GLOB config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/x86_64
+     CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/x86_64/*.yaml)
+foreach(file ${config_files})
+  isakit_copy_resource(${ISAKIT_SOURCE_DIR}/spec/x86_64/${file}
+                       ${x86_64_dir}/configs/${file})
+endforeach()
+
+set(x86_64_ast ${x86_64_dir}/x86_64-${ISAKIT_X86_64_RELEASE}.msgpack)
+set(x86_64_tree ${x86_64_dir}/x86_64-${ISAKIT_X86_64_RELEASE}-encodings.json)
+if((ISAKIT_X86_64_AST AND NOT ISAKIT_X86_64_ENCODINGS) OR
+   (ISAKIT_X86_64_ENCODINGS AND NOT ISAKIT_X86_64_AST))
+  message(FATAL_ERROR "Set both ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS")
+elseif(ISAKIT_X86_64_AST AND ISAKIT_X86_64_ENCODINGS)
+  isakit_copy_resource(${ISAKIT_X86_64_AST} ${x86_64_ast})
+  isakit_copy_resource(${ISAKIT_X86_64_ENCODINGS} ${x86_64_tree})
+elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
+       EXISTS ${ISAKIT_ISA_TOOLS_DIR}/stdlib.isa AND
+       EXISTS ${ISAKIT_III_SERIALIZE})
+  # The specification is extracted from the SDM, with the decoder and the
+  # encoding tree that the scripts of spec/x86_64 generate from it, and
+  # serialized together with the supplement.
+  set(x86_64_work ${CMAKE_CURRENT_BINARY_DIR}/x86_64-spec)
+  set(x86_64_scripts extract.py decoder.py encodings.py serialize.sh)
+  list(TRANSFORM x86_64_scripts PREPEND ${ISAKIT_SOURCE_DIR}/spec/x86_64/
+       OUTPUT_VARIABLE x86_64_script_paths)
+  file(GLOB x86_64_supplement CONFIGURE_DEPENDS
+       ${ISAKIT_SOURCE_DIR}/spec/x86_64/supplement/*)
+  file(GLOB sdm_files CONFIGURE_DEPENDS ${ISAKIT_SDM_DIR}/data/*.gz
+       ${ISAKIT_SDM_DIR}/data/versions.json
+       ${ISAKIT_SDM_DIR}/data/instruction/*)
+  add_custom_command(
+    OUTPUT ${ISAKIT_RESOURCE_DIR}/${x86_64_ast}
+           ${ISAKIT_RESOURCE_DIR}/${x86_64_tree}
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            ${ISAKIT_RESOURCE_DIR}/${x86_64_dir}
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${x86_64_work}
+    COMMAND ${Python3_EXECUTABLE}
+            ${ISAKIT_SOURCE_DIR}/spec/x86_64/extract.py ${ISAKIT_SDM_DIR}
+            ${x86_64_work}
+    COMMAND ${Python3_EXECUTABLE}
+            ${ISAKIT_SOURCE_DIR}/spec/x86_64/decoder.py ${x86_64_work}
+    COMMAND ${Python3_EXECUTABLE}
+            ${ISAKIT_SOURCE_DIR}/spec/x86_64/encodings.py ${x86_64_work}
+            ${ISAKIT_RESOURCE_DIR}/${x86_64_tree} --sdm ${ISAKIT_SDM_DIR}
+    COMMAND ${CMAKE_COMMAND} -E env III_SERIALIZE=${ISAKIT_III_SERIALIZE}
+            ISA_PATH=${ISAKIT_ISA_TOOLS_DIR}
+            sh ${ISAKIT_SOURCE_DIR}/spec/x86_64/serialize.sh ${x86_64_work}
+            ${ISAKIT_RESOURCE_DIR}/${x86_64_ast}
+    DEPENDS ${x86_64_script_paths} ${x86_64_supplement} ${sdm_files}
+            ${ISAKIT_III_SERIALIZE}
+    COMMENT "Extracting and serializing the x86-64 specification")
+  isakit_add_resource(${x86_64_ast})
+  isakit_add_resource(${x86_64_tree})
+else()
+  message(STATUS "The x86-64 specification is not in the default sysroot: "
+                 "set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS, or "
+                 "check out the SDM and build iii-serialize")
+endif()
+
 add_custom_target(isakit-resources ALL DEPENDS ${resources})
 
 # Components of an installation. The driver and the resources form the
