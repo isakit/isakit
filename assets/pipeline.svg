@@ -38,7 +38,7 @@
   <text class="sub" x="105" y="96" text-anchor="middle">AArch64</text>
 
   <rect class="frontend" x="20" y="123" width="170" height="54" rx="8"/>
-  <text class="title" x="105" y="146" text-anchor="middle">Intel ISA language</text>
+  <text class="title" x="105" y="146" text-anchor="middle">Intel ISL</text>
   <text class="sub" x="105" y="165" text-anchor="middle">x86-64</text>
 
   <rect class="frontend" x="20" y="192" width="170" height="54" rx="8"/>

@@ -8,8 +8,9 @@ C for simulation and testing. ISAKit uses partial evaluation to reduce large
 specifications to just the necessary semantics on a case-by-case basis, making
 it possible to use official specifications for ISA semantics in proofs.
 
-ISAKit supports Arm ASL, the Intel ISA language, and Sail, and can process the
-official specifications for AArch64, x86-64, and RISC-V.
+ISAKit supports Arm's Architecture Specification Language (ASL), Intel's ISA Specification
+Language (ISL), and Sail, and can
+process the official specifications for AArch64, x86-64, and RISC-V.
 
 ---
 
@@ -187,7 +188,7 @@ specification.
 Support for x86-64 is limited by incomplete parts in Intel's
 official release (it is in preview), which does not type-check even with the
 official tooling. We provide a supplement to the x86-64 specification (see
-`spec/x86_64/supplement`) to make it work, although we do not provide an ISA
+`spec/x86_64/supplement`) to make it work, although we do not provide an Intel ISL
 implementation of the floating point core. Hopefully Intel will release more in
 the future, allowing us to delete that code.
 
@@ -197,6 +198,7 @@ opposed to adding more support).
 | | AArch64 | x86-64 | RISC-V |
 |---|---|---|---|
 | Source | [Arm](https://support.arm.com/architectures/a-profile-architecture#Downloads) | [intel/SDM](https://github.com/intel/SDM) | [sail-riscv](https://github.com/riscv/sail-riscv) |
+| Language | [Arm ASL](https://developer.arm.com/Architectures/Architecture%20Specification%20Language) | [Intel ISL](https://intel.github.io/SDM/chapter/ISA_LRM.html) | [Sail](https://rems-project.github.io/sail/) |
 | Size | 199K lines | 229K lines + 1.7K supplement | 27K lines |
 | Frontend | [`aslref`](https://github.com/herd/herdtools7) | [`iii`](https://github.com/IntelLabs/isa-tools) | [Sail](https://github.com/rems-project/sail) |
 | Floating point | In the spec | External | External |
@@ -295,10 +297,10 @@ cmake --build build/isakit
 
 Sail is a language for writing ISA specs and a compiler toolchain for that
 language. ISAKit is compiler infrastructure for ISA spec languages that already
-exist, namely Arm's ASL, Intel's ISA language, and Sail. Since ISAKit supports
-ASL and ISA natively, it can directly consume the AArch64 and x86-64
-specifications distributed by ISA vendors. Sail does not support Intel's ISA
-language at all, and for ASL requires a translation step with manual patches to
+exist, namely Arm ASL, Intel ISL, and Sail. Since ISAKit supports
+ASL and Intel ISL natively, it can directly consume the AArch64 and x86-64
+specifications distributed by ISA vendors. Sail does not support Intel ISL
+at all, and for ASL requires a translation step with manual patches to
 the Arm spec in order to convert it to Sail.
 
 Sail is designed to produce whole-model outputs, where the entire specification
