@@ -2,3 +2,9 @@ functions:
   - name: dynamic
     function: instr_dynamic
     encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: forever
+    function: instr_forever
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: both
+    function: instr_both
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

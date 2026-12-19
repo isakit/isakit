@@ -8,6 +8,15 @@ functions:
   - name: nested
     function: instr_nested
     encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: statements
+    function: instr_statements
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: repeats
+    function: instr_repeats
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: throws
+    function: instr_throws
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
   - name: search
     function: instr_search
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'

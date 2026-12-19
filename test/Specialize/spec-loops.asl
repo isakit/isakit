@@ -3,13 +3,17 @@
 // RUN: isakit-spec %t.mlir --config %S/Inputs/loops.yaml --check 300 \
 // RUN:   -o %t.static.mlir
 // RUN: FileCheck %s < %t.static.mlir
-// RUN: not isakit-spec %t.mlir --config %S/Inputs/loops-dynamic.yaml 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=DYNAMIC
+// RUN: not isakit-spec %t.mlir --config %S/Inputs/loops-dynamic.yaml \
+// RUN:   --only dynamic 2>&1 | FileCheck %s --check-prefix=DYNAMIC
+// RUN: not isakit-spec %t.mlir --config %S/Inputs/loops-dynamic.yaml \
+// RUN:   --only forever 2>&1 | FileCheck %s --check-prefix=DYNAMIC
+// RUN: not isakit-spec %t.mlir --config %S/Inputs/loops-dynamic.yaml \
+// RUN:   --only both 2>&1 | FileCheck %s --check-prefix=DYNAMIC
 // REQUIRES: aslref
 
-// The copies of a branch in a loop merge at the end of each iteration when a
-// path from the branch returns, so the number of branches is linear in the
-// number of iterations.
+// The copies of a branch in a loop merge in the same iteration when a path
+// from the branch returns, so the number of branches is linear in the number of
+// iterations.
 // CHECK-LABEL: func.func @returns(
 // CHECK-COUNT-64: cf.cond_br
 // CHECK-NOT: cf.cond_br
@@ -25,6 +29,26 @@
 // the others in the same iteration of the outer loop.
 // CHECK-LABEL: func.func @nested(
 // CHECK-COUNT-64: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+
+// The copies merge before the next statement of the iteration, so the number
+// of branches is also linear in the number of statements.
+// CHECK-LABEL: func.func @statements(
+// CHECK-COUNT-32: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+
+// The same holds in a loop whose condition follows its body.
+// CHECK-LABEL: func.func @repeats(
+// CHECK-COUNT-94: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+
+// An exception that leaves two loops at once continues in the loop around
+// them, whose counter stays static.
+// CHECK-LABEL: func.func @throws(
+// CHECK-COUNT-16: cf.cond_br
 // CHECK-NOT: cf.cond_br
 // CHECK: return
 
@@ -83,6 +107,62 @@ begin
   R = Scan(M, D)[7:0];
 end;
 
+func instr_statements(instruction: bits(32))
+begin
+  var r : bits(32) = D;
+  for i = 0 to 1 do
+    if D[i] == '1' then if M[i] == '1' then return; end; r[i] = '0'; end;
+    if D[2+i] == '1' then if M[2+i] == '1' then return; end; r[2+i] = '0'; end;
+    if D[4+i] == '1' then if M[4+i] == '1' then return; end; r[4+i] = '0'; end;
+    if D[6+i] == '1' then if M[6+i] == '1' then return; end; r[6+i] = '0'; end;
+    if D[8+i] == '1' then if M[8+i] == '1' then return; end; r[8+i] = '0'; end;
+    if D[10+i] == '1' then if M[10+i] == '1' then return; end; r[10+i] = '0'; end;
+    if D[12+i] == '1' then if M[12+i] == '1' then return; end; r[12+i] = '0'; end;
+    if D[14+i] == '1' then if M[14+i] == '1' then return; end; r[14+i] = '0'; end;
+  end;
+  D = r;
+end;
+
+func instr_repeats(instruction: bits(32))
+begin
+  var r : bits(32) = D;
+  for i = 0 to 1 do
+    var j : integer = 0;
+    repeat
+      let k = (i * 16 + j) as integer {0..31};
+      if D[k] == '1' then
+        if M[k] == '1' then return; end;
+        r[k] = '0';
+      end;
+      j = j + 1;
+    until j == 16 || M[(i * 16 + j) as integer {0..31}] == '0';
+  end;
+  D = r;
+end;
+
+type Leave of exception{-};
+
+func instr_throws(instruction: bits(32))
+begin
+  var i : integer = 8;
+  while i != 0 do
+    try
+      for j = 0 to 1 do
+        for k = 0 to 1 do
+          if M[j * 2 + k] == '1' then
+            if D[j * 2 + k] == '1' then return; end;
+            throw Leave{-};
+          end;
+        end;
+      end;
+      i = i - 4;
+    catch
+      when Leave => i = i - 4;
+    end;
+  end;
+  R = Ones{8};
+end;
+
 func Search(a : integer, x : bits(8)) => integer
 begin
   var b : integer = 0;
@@ -106,6 +186,29 @@ begin
     x = x AND (x - 1);
   end;
   M = x;
+end;
+
+func instr_forever(instruction: bits(32))
+begin
+  var i : integer {0..31} = 0;
+  while TRUE do
+    if D[i] == '1' then
+      if M[i] == '1' then return; end;
+      R = R + 1;
+    else
+      R = R + 2;
+    end;
+    i = ((i + 1) MOD 32) as integer {0..31};
+  end;
+end;
+
+func instr_both(instruction: bits(32))
+begin
+  var i : integer {0..31} = 0;
+  while TRUE do
+    if D[i] == '1' && M[i] == '1' then return; end;
+    i = ((i + 1) MOD 32) as integer {0..31};
+  end;
 end;
 
 func main() => integer

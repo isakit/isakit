@@ -606,7 +606,9 @@ private:
   DenseMap<Region *, Loops> loops;
   CFGLoop *loopOf(Block *block);
   bool inLoopOf(Block *block, Block *of);
-  Block *iterationEnd(Block *block);
+  /// The results of iterationJoin.
+  DenseMap<Block *, Block *> iterationJoins;
+  Block *iterationJoin(Block *block);
 
   // Reals.
   std::optional<RealParts> realParts(Path &p, const PValue &v, Location loc);

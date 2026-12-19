@@ -6,8 +6,8 @@
 // the frames of the unfolded calls, the current values of the globals it
 // touched, and the residual block it appends to. At a dynamic branch the path
 // is copied, each copy runs to the immediate postdominator of the branch or to
-// the end of the iteration of its loop, and the copies that reach the same
-// point are merged with block arguments.
+// the point where the paths that continue its loop join, and the copies that
+// reach the same point are merged with block arguments.
 //
 //===----------------------------------------------------------------------===//
 
@@ -178,9 +178,9 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
       // or at the point this path stops at in the same frame.
       Block *postDomBlock = postDominator(frame.func, op.getBlock());
       Operation *postDom = postDomBlock ? &postDomBlock->front() : nullptr;
-      Block *header = postDom ? nullptr : iterationEnd(op.getBlock());
-      if (header)
-        postDom = &header->front();
+      Block *join = postDom ? nullptr : iterationJoin(op.getBlock());
+      if (join)
+        postDom = &join->front();
       else if (!postDom && p.frames.size() == depth)
         postDom = stop;
       Block *trueBlock = new Block(), *falseBlock = new Block();
@@ -205,7 +205,7 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
         arrived.push_back(std::move(q));
       // The branch stays active during the later iterations of the loop, so
       // that they nest within it.
-      if (header && !failed)
+      if (join && !failed)
         arrived = continueMerged(std::move(arrived),
                                  p.frames.size() == depth ? stop : nullptr,
                                  p.frames.size());
@@ -256,29 +256,51 @@ bool Specializer::inLoopOf(Block *block, Block *of) {
   return loop && loop->contains(block);
 }
 
-/// Returns the header of the innermost loop in which every path from a block
-/// reaches the header, ends the frame, or leaves all loops, or null. The
-/// copies of a branch that has no postdominator, because a path from it
-/// returns or ends with an error, meet at this header in the same iteration.
-Block *Specializer::iterationEnd(Block *block) {
-  for (CFGLoop *loop = loopOf(block); loop; loop = loop->getParentLoop()) {
-    CFGLoop *parent = loop->getParentLoop();
+/// Returns the nearest block that every path from a block in a loop reaches
+/// before the next iteration, unless the path ends the frame or leaves all
+/// loops, or null. The copies of a branch that has no postdominator, because a
+/// path from it returns or ends with an error, meet at this block.
+Block *Specializer::iterationJoin(Block *block) {
+  CFGLoop *innermost = loopOf(block);
+  if (!innermost)
+    return nullptr;
+  auto [it, inserted] = iterationJoins.try_emplace(block, nullptr);
+  if (!inserted)
+    return it->second;
+  // The blocks of the loops that the block reaches, nearest first.
+  CFGLoop *outermost = innermost->getOutermostLoop();
+  llvm::SetVector<Block *> reached;
+  auto visit = [&](Block *from) {
+    for (Block *next : from->getSuccessors())
+      if (outermost->contains(next))
+        reached.insert(next);
+  };
+  visit(block);
+  for (size_t i = 0; i < reached.size(); ++i)
+    visit(reached[i]);
+  DenseSet<Block *> headers;
+  for (CFGLoop *l = innermost; l; l = l->getParentLoop())
+    headers.insert(l->getHeader());
+  // Returns whether a path reaches the next iteration without the join.
+  auto avoids = [&](Block *join) {
     SmallVector<Block *> work{block};
     DenseSet<Block *> seen;
-    bool entersParent = false;
-    while (!work.empty() && !entersParent)
+    while (!work.empty())
       for (Block *next : work.pop_back_val()->getSuccessors()) {
-        if (next == loop->getHeader())
+        if (next == join || !outermost->contains(next))
           continue;
-        if (loop->contains(next)) {
-          if (seen.insert(next).second)
-            work.push_back(next);
-        } else if (parent && parent->contains(next)) {
-          entersParent = true;
-        }
+        if (headers.contains(next))
+          return true;
+        if (seen.insert(next).second)
+          work.push_back(next);
       }
-    if (!entersParent)
-      return loop->getHeader();
+    return false;
+  };
+  for (CFGLoop *loop = innermost; loop; loop = loop->getParentLoop()) {
+    for (Block *join : reached)
+      if (loop->contains(join) && !avoids(join))
+        return iterationJoins[block] = join;
+    headers.erase(loop->getHeader());
   }
   return nullptr;
 }
@@ -1727,9 +1749,9 @@ SmallVector<Path> Specializer::continueMerged(SmallVector<Path> arrived,
       if (d == depth && stop)
         break;
       // Copies at a branch on an argument of its own block, which merging
-      // keeps apart, run to the postdominator of the block or to the end of
-      // the iteration of its loop, where they may merge. Other copies run to
-      // the end of the frame, where fewer values are live.
+      // keeps apart, run to the postdominator of the block or to the join of
+      // the iteration, where they may merge. Other copies run to the end of
+      // the frame, where fewer values are live.
       next = nullptr;
       if (auto br = dyn_cast<cf::CondBranchOp>(at))
         if (auto arg = dyn_cast<BlockArgument>(br.getCondition()))
@@ -1737,9 +1759,9 @@ SmallVector<Path> Specializer::continueMerged(SmallVector<Path> arrived,
             if (Block *after = postDominator(
                     pending.front().frames.back()->func, at->getBlock()))
               next = &after->front();
-            else if (Block *header = iterationEnd(at->getBlock());
-                     header && &header->front() != at) {
-              next = &header->front();
+            else if (Block *join = iterationJoin(at->getBlock());
+                     join && &join->front() != at) {
+              next = &join->front();
               inLoop = true;
             }
           }
