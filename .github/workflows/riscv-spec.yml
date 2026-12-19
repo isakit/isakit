@@ -1,0 +1,44 @@
+# Serializes the RISC-V Sail model and extracts its encoding tree with
+# setup-sail.sh. Both are cached by the inputs of setup-sail.sh and uploaded as
+# the artifact riscv64-spec.
+name: RISC-V specification
+
+on:
+  workflow_call:
+
+jobs:
+  spec:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: |
+            external/sail-riscv.msgpack
+            external/sail-riscv-encodings.json
+          key: riscv64-spec-${{ hashFiles('setup-sail.sh', 'sail-plugin/**', 'spec/riscv/*.sail', 'spec/riscv/*.sail_project') }}
+
+      - name: Install z3
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5.3'
+
+      - name: Serialize the model and extract the encoding tree
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./setup-sail.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riscv64-spec
+          if-no-files-found: error
+          path: |
+            external/sail-riscv.msgpack
+            external/sail-riscv-encodings.json

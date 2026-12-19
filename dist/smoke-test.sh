@@ -1,9 +1,9 @@
 #!/bin/bash
 # Checks a release tarball and a sysroot tarball in an empty directory. The
 # executable must depend only on the C library, the release tarball must not
-# contain a sysroot, and the driver must produce a Lean project from the
-# AArch64 specification and configuration in the sysroot tarball. The project
-# is built when Lake is available.
+# contain a sysroot, and the driver must produce a Lean project from each of
+# the AArch64 and RISC-V specifications in the sysroot tarball. The projects
+# are built when Lake is available.
 #
 # Usage: dist/smoke-test.sh TARBALL SYSROOT_TARBALL
 
@@ -39,8 +39,12 @@ sysroot=$dir/$(basename "$sysroot_tarball" .tar.xz)
 "$isakit" --sysroot="$sysroot" --target=aarch64 \
     --config="$sysroot/aarch64/configs/integer.yaml" \
     --namespace=A64 --lean-tests=10 --lean-project=a64 -v
+"$isakit" --sysroot="$sysroot" --target=riscv64 \
+    --config="$sysroot/riscv64/configs/addi.yaml" \
+    --namespace=RV --lean-tests=10 --lean-project=rv -v
 if command -v lake > /dev/null; then
     (cd a64 && lake build)
+    (cd rv && lake build)
 else
-    echo "lake is not installed, the Lean project is not built"
+    echo "lake is not installed, the Lean projects are not built"
 fi

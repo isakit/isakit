@@ -20,6 +20,10 @@
 #                   by the isakit step
 #   ISAKIT_AARCH64_ENCODINGS  encoding tree of the AArch64 specification to
 #                   bundle
+#   ISAKIT_RISCV64_AST  serialized RISC-V specification to bundle,
+#                   external/sail-riscv.msgpack by default
+#   ISAKIT_RISCV64_ENCODINGS  encoding tree of the RISC-V specification to
+#                   bundle, external/sail-riscv-encodings.json by default
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
 #   RELEASE         version in the archive names, the version of the CMake
@@ -41,6 +45,8 @@ TOOLCHAIN_DIR=${TOOLCHAIN_DIR:-$WORK_DIR/toolchain}
 PLATFORM=${PLATFORM:-linux-x86_64}
 JOBS=${JOBS:-$(nproc)}
 LINK_FLAGS=${LINK_FLAGS--static-libstdc++ -static-libgcc}
+ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
+ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
 
 VERSION=$(sed -n 's/^project(isakit VERSION \([0-9.]*\).*/\1/p' \
     "$SOURCE_DIR/CMakeLists.txt")
@@ -60,6 +66,13 @@ build_isakit() {
             "specification" >&2
         exit 1
     fi
+    for file in "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS"; do
+        if [ ! -f "$file" ]; then
+            echo "error: $file does not exist, run setup-sail.sh or set" \
+                "ISAKIT_RISCV64_AST and ISAKIT_RISCV64_ENCODINGS" >&2
+            exit 1
+        fi
+    done
     rm -rf "$STAGE_DIR"
     cmake -S "$SOURCE_DIR" -B "$WORK_DIR/isakit" \
         -G Ninja \
@@ -69,7 +82,9 @@ build_isakit() {
         -DMLIR_DIR="$TOOLCHAIN_DIR/lib/cmake/mlir" \
         -DCIRCT_DIR="$TOOLCHAIN_DIR/lib/cmake/circt" \
         -DISAKIT_AARCH64_AST="$ISAKIT_AARCH64_AST" \
-        -DISAKIT_AARCH64_ENCODINGS="${ISAKIT_AARCH64_ENCODINGS:-}"
+        -DISAKIT_AARCH64_ENCODINGS="${ISAKIT_AARCH64_ENCODINGS:-}" \
+        -DISAKIT_RISCV64_AST="$ISAKIT_RISCV64_AST" \
+        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS"
     cmake --build "$WORK_DIR/isakit" --target install-distribution-stripped \
         -j "$JOBS"
 }
