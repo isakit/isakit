@@ -3,14 +3,34 @@
 // REQUIRES: iii-serialize
 
 // A call to Std::Unreachable, whose body ends the execution as failed, is an
-// unreachable path, and the result of a call whose type is a bitvector as
-// wide as a parameter of the callee has the width of the argument of that
-// parameter.
+// unreachable path. The result of a call whose type is a bitvector as wide as
+// a parameter of the callee has the width of the argument of that parameter,
+// a bitvector of a literal width has that width, also through a bitfield
+// type, and the bitvectors of a tuple have their widths.
 
 // CHECK-LABEL: func.func @"Test::Pick.0"
 // CHECK: isa.unreachable "Unreachable" UNR
 // CHECK: %[[VALUE:.*]] = call @"Test::Read.0"(%[[SIZE:[0-9]+]],
 // CHECK-NEXT: ap.bits.assume_width %[[VALUE]], %[[SIZE]]
+
+// CHECK-LABEL: func.func @"Test::Pair.0"
+// CHECK: %[[PAIR:.*]] = call @"Test::Split.0"
+// CHECK-NEXT: %[[HIGH:.*]] = hw.struct_extract %[[PAIR]]["0"]
+// CHECK-NEXT: %[[EIGHTY:.*]] = ap.int.constant 80
+// CHECK-NEXT: %[[WIDE:.*]] = ap.bits.assume_width %[[HIGH]], %[[EIGHTY]]
+// CHECK-NEXT: %[[FLAG:.*]] = hw.struct_extract %[[PAIR]]["1"]
+// CHECK-NEXT: %[[LOW:.*]] = hw.struct_extract %[[PAIR]]["2"]
+// CHECK-NEXT: %[[SIX:.*]] = ap.int.constant 6
+// CHECK-NEXT: %[[NARROW:.*]] = ap.bits.assume_width %[[LOW]], %[[SIX]]
+// CHECK-NEXT: hw.struct_create (%[[WIDE]], %[[FLAG]], %[[NARROW]])
+
+// A tuple without bitvectors is the result of the call.
+// CHECK-LABEL: func.func @"Test::Count.0"
+// CHECK: %[[RESULT:.*]] = call @"Test::Counts.0"
+// CHECK-NOT: hw.struct_create
+// CHECK: hw.struct_extract %[[RESULT]]["0"]
+// CHECK-NOT: hw.struct_create
+// CHECK: return
 
 __builtin function Test::Read(address : Bits(64), size : Integer) -> Bits(size);
 
@@ -20,4 +40,24 @@ begin
         Std::Unreachable();
     endif;
     return Test::Read(Zero_Extend(x, 64), 8);
+end
+
+bitfield Test::Flags = {
+    Low => [0]
+} : Bits(6);
+
+__builtin function Test::Split(x : Bits(8)) -> (Bits(80), Boolean, Test::Flags);
+
+function Test::Pair(x : Bits(8)) -> Bits(80)
+begin
+    let (wide, flag, flags) := Test::Split(x);
+    return wide;
+end
+
+__builtin function Test::Counts(x : Bits(8)) -> (Integer, Boolean);
+
+function Test::Count(x : Bits(8)) -> Integer
+begin
+    let (n, flag) := Test::Counts(x);
+    return n;
 end

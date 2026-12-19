@@ -313,6 +313,8 @@ private:
   Value neg(Value value);
   Value select(Value cond, Value a, Value b);
   Value width(Value bits);
+  Value assumeResult(Value value, const intel::Type *declared,
+                     const Function &f, ArrayRef<Value> typeValues);
   void check(Value condition, ISA::ErrorCode code, StringRef message);
 
   Block *newBlock();
@@ -1392,17 +1394,56 @@ std::optional<Value> BodyImporter::call(const intel::Ident *name,
   }
   if (results.empty())
     return std::nullopt;
-  // The width of a result whose type is the bitvector of a parameter's width,
-  // which the specializer needs for the result of a cut.
-  if (auto *bits =
-          dyn_cast_or_null<intel::BitsType>(m.resolve(f.type->returnType)))
-    if (auto *width = dyn_cast_or_null<intel::VarExpr>(bits->width))
+  return assumeResult(results[0], f.type->returnType, f, typeValues);
+}
+
+/// Returns the result of a call with the widths of its bitvectors that the
+/// declared result type gives as literals or type parameters of the callee,
+/// which the specializer needs for the result of a cut. A tuple is rebuilt
+/// from its elements with their widths.
+Value BodyImporter::assumeResult(Value value, const intel::Type *declared,
+                                 const Function &f,
+                                 ArrayRef<Value> typeValues) {
+  const intel::Type *t = m.resolve(declared);
+  if (auto *bits = dyn_cast_or_null<intel::BitsType>(t)) {
+    if (!isa<ap::BitsType>(value.getType()))
+      return value;
+    Value width;
+    if (auto *var = dyn_cast_or_null<intel::VarExpr>(bits->width)) {
       for (auto [i, param] : llvm::enumerate(f.type->parameters))
-        if (i < typeValues.size() && param.name->name == width->name->name)
-          return ap::BitsAssumeWidthOp::create(b, loc, results[0],
-                                               typeValues[i])
-              .getResult();
-  return results[0];
+        if (i < typeValues.size() && param.name->name == var->name->name)
+          width = typeValues[i];
+    } else if (auto *lit = dyn_cast_or_null<intel::LitExpr>(bits->width)) {
+      APInt n;
+      if (lit->value.kind == intel::Value::Kind::Int &&
+          !lit->value.text.getAsInteger(10, n))
+        width = intConst(n);
+    }
+    if (!width)
+      return value;
+    return ap::BitsAssumeWidthOp::create(b, loc, value, width).getResult();
+  }
+  auto *tuple = dyn_cast_or_null<intel::TupleType>(t);
+  auto structType = dyn_cast<hw::StructType>(value.getType());
+  if (!tuple || !structType ||
+      structType.getElements().size() != tuple->elements.size())
+    return value;
+  SmallVector<Value> fields;
+  bool changed = false;
+  for (auto [field, element] :
+       llvm::zip(structType.getElements(), tuple->elements)) {
+    Value extracted =
+        hw::StructExtractOp::create(b, loc, value, field.name).getResult();
+    Value assumed = assumeResult(extracted, element, f, typeValues);
+    changed |= assumed != extracted;
+    fields.push_back(assumed);
+  }
+  if (!changed) {
+    for (Value field : fields)
+      field.getDefiningOp()->erase();
+    return value;
+  }
+  return hw::StructCreateOp::create(b, loc, structType, fields).getResult();
 }
 
 /// Returns `fdiv(x, y)` rounded towards minus infinity for a nonzero y of
