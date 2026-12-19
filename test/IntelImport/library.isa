@@ -1,0 +1,58 @@
+// RUN: env ISA_PATH=%isa_tools %iii --nobanner --batchmode --lang-hex-is-bits \
+// RUN:   --exec 'let r := main();' --exec ':quit' %s > %t.expected
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import %t.msgpack | isakit-run - > %t.actual
+// RUN: diff %t.expected %t.actual
+// RUN: isakit-import %t.msgpack | FileCheck %s --check-prefix=OPS
+// REQUIRES: iii-serialize, iii
+
+// The shifts, rotations, and counts of the standard library that the importer
+// builds in compute what their bodies compute under iii, for every amount up
+// to past the width and for values with the sign bit clear and set.
+
+// OPS-DAG: ap.bits.shl
+// OPS-DAG: ap.bits.lshr
+// OPS-DAG: ap.bits.ashr
+// OPS-DAG: ap.bits.rotl
+// OPS-DAG: ap.bits.rotr
+// OPS-DAG: ap.bits.highest_set_bit
+// OPS-DAG: ap.bits.lowest_set_bit
+// OPS-DAG: ap.bits.count_ones
+
+function P(x : Integer)
+begin
+    Std::Print::Integer::Dec(x);
+    Std::Print::String(" ");
+end
+
+function Shifts(implicit N : Integer, x : Bits(N))
+begin
+    for amount := 0 to N + 3 do
+        P(Unsigned(Shift_Left_Logical(x, amount)));
+        P(Unsigned(Shift_Right_Logical(x, amount)));
+        P(Unsigned(Shift_Right_Arithmetic(x, amount)));
+        P(Unsigned(Rotate_Left(x, amount)));
+        P(Unsigned(Rotate_Right(x, amount)));
+    endfor;
+    P(Count_Leading_Zero_Bits(x));
+    P(Count_Trailing_Zero_Bits(x));
+    P(Count_Set_Bits(x));
+    Std::Print::String("\n");
+end
+
+function main() -> Integer
+begin
+    Shifts(0b1);
+    Shifts(0b0);
+    Shifts(0x81);
+    Shifts(0x00);
+    Shifts(0x7F);
+    Shifts(0x8001);
+    Shifts(0x0F00);
+    Shifts(0xDEADBEEF);
+    Shifts(0x00000010);
+    Shifts(0x8000000000000001);
+    Shifts(0x0123456789ABCDEF);
+    Shifts(0x0000000000000000);
+    return 0;
+end

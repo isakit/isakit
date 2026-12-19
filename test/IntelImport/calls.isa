@@ -1,0 +1,23 @@
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import %t.msgpack | FileCheck %s
+// REQUIRES: iii-serialize
+
+// A call to Std::Unreachable, whose body ends the execution as failed, is an
+// unreachable path, and the result of a call whose type is a bitvector as
+// wide as a parameter of the callee has the width of the argument of that
+// parameter.
+
+// CHECK-LABEL: func.func @"Test::Pick.0"
+// CHECK: isa.unreachable "Unreachable" UNR
+// CHECK: %[[VALUE:.*]] = call @"Test::Read.0"(%[[SIZE:[0-9]+]],
+// CHECK-NEXT: ap.bits.assume_width %[[VALUE]], %[[SIZE]]
+
+__builtin function Test::Read(address : Bits(64), size : Integer) -> Bits(size);
+
+function Test::Pick(x : Bits(8)) -> Bits(8)
+begin
+    if x == 0x00 then
+        Std::Unreachable();
+    endif;
+    return Test::Read(Zero_Extend(x, 64), 8);
+end

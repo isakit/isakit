@@ -112,6 +112,18 @@ enum class Primitive {
   BitsUnsigned,
   PrintIntegerDec,
   PrintString,
+  // Functions of the standard library with bodies, which an operation
+  // reproduces with the checks of the body, since the specializer splits on
+  // their loops, slices at dynamic positions, and conditionals on an amount.
+  Unreachable,
+  BitsShiftLeftUnrestricted,
+  BitsShiftRightLogicalUnrestricted,
+  BitsShiftRightArithmeticUnrestricted,
+  BitsRotateLeft,
+  BitsRotateRight,
+  BitsCountLeadingZeroBits,
+  BitsCountTrailingZeroBits,
+  BitsCountSetBits,
 };
 
 Primitive primitiveOf(StringRef name) {
@@ -180,6 +192,20 @@ Primitive primitiveOf(StringRef name) {
       .Case("Std::Bits::Unsigned", Primitive::BitsUnsigned)
       .Case("Std::Print::Integer::Dec", Primitive::PrintIntegerDec)
       .Case("Std::Print::String", Primitive::PrintString)
+      .Case("Std::Unreachable", Primitive::Unreachable)
+      .Case("Std::Bits::Shift_Left_Logical",
+            Primitive::BitsShiftLeftUnrestricted)
+      .Case("Std::Bits::Shift_Right_Logical",
+            Primitive::BitsShiftRightLogicalUnrestricted)
+      .Case("Std::Bits::Shift_Right_Arithmetic",
+            Primitive::BitsShiftRightArithmeticUnrestricted)
+      .Case("Std::Bits::Rotate_Left", Primitive::BitsRotateLeft)
+      .Case("Std::Bits::Rotate_Right", Primitive::BitsRotateRight)
+      .Case("Std::Bits::Count_Leading_Zero_Bits",
+            Primitive::BitsCountLeadingZeroBits)
+      .Case("Std::Bits::Count_Trailing_Zero_Bits",
+            Primitive::BitsCountTrailingZeroBits)
+      .Case("Std::Bits::Count_Set_Bits", Primitive::BitsCountSetBits)
       .Default(Primitive::None);
 }
 
@@ -750,6 +776,11 @@ intel::ImportResult ModuleImporter::run() {
     bool enumEquality =
         name->name == "builtin_eq_enum" || name->name == "builtin_ne_enum";
     if (type->isBuiltin && (isStdlib(d) || enumEquality))
+      f.primitive = primitiveOf(name->name);
+    // The functions of the standard library with bodies that an operation
+    // reproduces.
+    if (isStdlib(d) && !type->isBuiltin &&
+        primitiveOf(name->name) >= Primitive::Unreachable)
       f.primitive = primitiveOf(name->name);
   }
   auto key = [&](const intel::Ident *name) {
@@ -1361,6 +1392,16 @@ std::optional<Value> BodyImporter::call(const intel::Ident *name,
   }
   if (results.empty())
     return std::nullopt;
+  // The width of a result whose type is the bitvector of a parameter's width,
+  // which the specializer needs for the result of a cut.
+  if (auto *bits =
+          dyn_cast_or_null<intel::BitsType>(m.resolve(f.type->returnType)))
+    if (auto *width = dyn_cast_or_null<intel::VarExpr>(bits->width))
+      for (auto [i, param] : llvm::enumerate(f.type->parameters))
+        if (i < typeValues.size() && param.name->name == width->name->name)
+          return ap::BitsAssumeWidthOp::create(b, loc, results[0],
+                                               typeValues[i])
+              .getResult();
   return results[0];
 }
 
@@ -1727,6 +1768,85 @@ std::optional<Value> BodyImporter::primitive(Primitive p,
       ISA::PrintOp::create(b, loc, args, /*newline=*/false, /*debug=*/false);
       return std::nullopt;
     }
+    break;
+  case Primitive::Unreachable:
+    // The specification marks the path as impossible, and iii ends the
+    // execution as failed on it.
+    if (args.empty()) {
+      ISA::UnreachableOp::create(b, loc, "Unreachable", ISA::ErrorCode::UNR);
+      ensureOpen();
+      return std::nullopt;
+    }
+    break;
+  case Primitive::BitsShiftLeftUnrestricted:
+  case Primitive::BitsShiftRightLogicalUnrestricted:
+    // The body shifts with the restricted shift, which fails on a negative
+    // amount, below the width and returns zero at or past it.
+    if (args.size() == 2 && isBits(args[0].getType()) &&
+        isInt(args[1].getType())) {
+      nonNegative(args[1], ISA::ErrorCode::BO, "negative shift");
+      if (p == Primitive::BitsShiftLeftUnrestricted)
+        return ap::BitsShlOp::create(b, loc, args[0], args[1]).getResult();
+      return ap::BitsLShrOp::create(b, loc, args[0], args[1]).getResult();
+    }
+    break;
+  case Primitive::BitsShiftRightArithmeticUnrestricted:
+    // Below the width, the body shifts with the restricted shift, with its
+    // checks, and at or past it returns copies of the sign bit, which it
+    // reads with a slice that fails on an empty bitvector.
+    if (args.size() == 2 && isBits(args[0].getType()) &&
+        isInt(args[1].getType())) {
+      Value x = args[0], amount = args[1];
+      Value w = width(x);
+      Value restricted = icmp(Predicate::lt, amount, w);
+      Value unchanged = ori(icmp(Predicate::eq, w, zero()),
+                            icmp(Predicate::eq, amount, zero()));
+      Value top = ap::BitsExtractOp::create(b, loc, x, sub(w, intConst(1)),
+                                            intConst(1));
+      Value positive = ap::BitsCmpOp::create(
+          b, loc, Predicate::eq, top,
+          ap::BitsConstantOp::create(b, loc,
+                                     ap::BitsAttr::get(ctx, APInt(1, 0))));
+      Value inRange = andi(icmp(Predicate::gt, amount, zero()),
+                           ori(positive, icmp(Predicate::le, amount, w)));
+      Value notRestricted =
+          arith::XOrIOp::create(b, loc, restricted, boolConst(true));
+      check(ori(notRestricted, ori(unchanged, inRange)), ISA::ErrorCode::BO,
+            "invalid arithmetic shift");
+      check(ori(restricted, icmp(Predicate::gt, w, zero())), ISA::ErrorCode::BI,
+            "slice out of range");
+      return select(andi(restricted, unchanged), x,
+                    ap::BitsAShrOp::create(b, loc, x, amount));
+    }
+    break;
+  case Primitive::BitsRotateLeft:
+  case Primitive::BitsRotateRight:
+    // The body rotates by the remainder of the amount by the width, which
+    // fails on a negative amount or an empty bitvector.
+    if (args.size() == 2 && isBits(args[0].getType()) &&
+        isInt(args[1].getType())) {
+      Value x = args[0], amount = args[1];
+      check(andi(icmp(Predicate::ge, amount, zero()),
+                 icmp(Predicate::gt, width(x), zero())),
+            ISA::ErrorCode::BO,
+            "division of a negative value or by a non-positive value");
+      if (p == Primitive::BitsRotateLeft)
+        return ap::BitsRotlOp::create(b, loc, x, amount).getResult();
+      return ap::BitsRotrOp::create(b, loc, x, amount).getResult();
+    }
+    break;
+  case Primitive::BitsCountLeadingZeroBits:
+    if (args.size() == 1 && isBits(args[0].getType()))
+      return sub(sub(width(args[0]), intConst(1)),
+                 ap::BitsHighestSetBitOp::create(b, loc, args[0]));
+    break;
+  case Primitive::BitsCountTrailingZeroBits:
+    if (args.size() == 1 && isBits(args[0].getType()))
+      return ap::BitsLowestSetBitOp::create(b, loc, args[0]).getResult();
+    break;
+  case Primitive::BitsCountSetBits:
+    if (args.size() == 1 && isBits(args[0].getType()))
+      return ap::BitsCountOnesOp::create(b, loc, args[0]).getResult();
     break;
   case Primitive::None:
   case Primitive::LazyAnd:
