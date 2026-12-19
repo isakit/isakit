@@ -1,7 +1,7 @@
-# Builds aslref from the herdtools7 fork, extracts and type-checks the Arm
-# specification with setup-aslref.sh, serializes it, and extracts its encoding
-# tree. The herdtools7 checkout is cached by the revision that setup-aslref.sh
-# pins and by the contents of the script, and the serialized
+# Builds aslref from the herdtools7 fork and extracts, type-checks, and
+# serializes the Arm specification and its encoding tree with
+# setup-aslref.sh. The herdtools7 checkout is cached by the revision that
+# setup-aslref.sh pins and by the contents of the script, and the serialized
 # specification and the encoding tree are uploaded as the artifact aarch64-spec.
 name: Arm specification
 
@@ -32,37 +32,18 @@ jobs:
           path: external/herdtools7
           key: ${{ steps.revision.outputs.key }}
 
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: ocaml/setup-ocaml@v3
+      - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: '5.1'
 
-      - name: Build aslref and extract the specification
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build aslref and serialize the specification
         run: |
           opam install -y dune menhir zarith msgpck logs
           opam exec -- ./setup-aslref.sh
-
-      # The files and options are those of the isakit-resources target in
-      # dist/CMakeLists.txt.
-      - name: Serialize the specification
-        working-directory: external/herdtools7/herd/libdir/asl-pseudocode
-        run: |
-          ../../../_build/default/asllib/aslref.exe --no-exec --version-eac1 \
-            --serialize-bin "$GITHUB_WORKSPACE/aarch64.msgpack" \
-            features.asl all_system_registers.asl all_instructions.asl \
-            shared_pseudocode.asl type-checking-implementations.asl \
-            pmu_event_types.asl trbmpam_el1.asl
-
-      - name: Extract the encoding tree
-        run: |
-          asl=external/herdtools7/herd/libdir/asl-pseudocode
-          python3 -I spec/aarch64/encodings.py "$asl/ISA_A64_xml_A_profile-2026-06" \
-            aarch64-encodings.json --asl "$asl/all_instructions.asl"
 
       - uses: actions/upload-artifact@v4
         with:
           name: aarch64-spec
           path: |
-            aarch64.msgpack
-            aarch64-encodings.json
+            external/aarch64.msgpack
+            external/aarch64-encodings.json
