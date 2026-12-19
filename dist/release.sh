@@ -24,6 +24,11 @@
 #                   external/sail-riscv.msgpack by default
 #   ISAKIT_RISCV64_ENCODINGS  encoding tree of the RISC-V specification to
 #                   bundle, external/sail-riscv-encodings.json by default
+#   ISAKIT_X86_64_AST  serialized x86-64 specification to bundle, required
+#                   by the isakit step, which the x86-spec workflow or a
+#                   build of the isakit-resources target with the SDM writes
+#   ISAKIT_X86_64_ENCODINGS  encoding tree of the x86-64 specification to
+#                   bundle, required by the isakit step
 #   PLATFORM        name of the platform in the archive name, linux-x86_64 by
 #                   default
 #   RELEASE         version in the archive names, the version of the CMake
@@ -73,6 +78,14 @@ build_isakit() {
             exit 1
         fi
     done
+    for file in "${ISAKIT_X86_64_AST:-}" "${ISAKIT_X86_64_ENCODINGS:-}"; do
+        if [ -z "$file" ] || [ ! -f "$file" ]; then
+            echo "error: set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS" \
+                "to the serialized x86-64 specification and its encoding" \
+                "tree" >&2
+            exit 1
+        fi
+    done
     rm -rf "$STAGE_DIR"
     cmake -S "$SOURCE_DIR" -B "$WORK_DIR/isakit" \
         -G Ninja \
@@ -84,7 +97,9 @@ build_isakit() {
         -DISAKIT_AARCH64_AST="$ISAKIT_AARCH64_AST" \
         -DISAKIT_AARCH64_ENCODINGS="${ISAKIT_AARCH64_ENCODINGS:-}" \
         -DISAKIT_RISCV64_AST="$ISAKIT_RISCV64_AST" \
-        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS"
+        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS" \
+        -DISAKIT_X86_64_AST="$ISAKIT_X86_64_AST" \
+        -DISAKIT_X86_64_ENCODINGS="$ISAKIT_X86_64_ENCODINGS"
     cmake --build "$WORK_DIR/isakit" --target install-distribution-stripped \
         -j "$JOBS"
 }

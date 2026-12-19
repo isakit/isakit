@@ -1,0 +1,6 @@
+# ADD of two general-purpose registers in its 32-bit and, with REX.W, 64-bit
+# forms, on the processor of the user configuration.
+include: user.yaml
+encodings:
+  - ADD_GPRv_GPRv_01
+  - ADD_GPRv_GPRv_01__REX

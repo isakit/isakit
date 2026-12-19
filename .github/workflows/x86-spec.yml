@@ -1,0 +1,73 @@
+# Extracts the x86-64 specification from the Intel SDM with the scripts of
+# spec/x86_64, generates its decoder and encoding tree, and serializes it with
+# the supplement using iii-serialize, which spec/x86_64/serialize/build.sh
+# builds against isa-tools. The SDM and isa-tools are pinned to the revisions
+# below, whose ia-spec release names the specification in dist/CMakeLists.txt.
+# The serialized specification and the encoding tree are cached by those
+# revisions and the files of spec/x86_64, and uploaded as the artifact
+# x86_64-spec.
+name: x86-64 specification
+
+on:
+  workflow_call:
+
+env:
+  SDM_REVISION: 35eface1b7ee003a1cda95005ec5fd83de658a64
+  ISA_TOOLS_REVISION: 4439c1e2f514682cb1c098448247849f90bbeaa3
+
+jobs:
+  spec:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: |
+            x86_64.msgpack
+            x86_64-encodings.json
+          key: x86_64-spec-${{ env.SDM_REVISION }}-${{ env.ISA_TOOLS_REVISION }}-${{ hashFiles('spec/x86_64/**') }}
+
+      - name: Check out the SDM and isa-tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for repo in "SDM https://github.com/intel/SDM $SDM_REVISION" \
+                      "isa-tools https://github.com/IntelLabs/isa-tools $ISA_TOOLS_REVISION"; do
+            set -- $repo
+            git init -q "external/$1"
+            git -C "external/$1" fetch -q --depth 1 "$2" "$3"
+            git -C "external/$1" checkout -q FETCH_HEAD
+          done
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5.4'
+
+      - name: Build iii-serialize
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          opam install -y dune menhir zarith yojson ocolor linenoise z3 msgpck
+          opam exec -- spec/x86_64/serialize/build.sh external/isa-tools
+
+      # The steps are those of the isakit-resources target in
+      # dist/CMakeLists.txt.
+      - name: Extract and serialize the specification
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 spec/x86_64/extract.py external/SDM build/x86_64-spec
+          python3 spec/x86_64/decoder.py build/x86_64-spec
+          python3 spec/x86_64/encodings.py build/x86_64-spec x86_64-encodings.json \
+            --sdm external/SDM
+          III_SERIALIZE=build/iii-serialize/_build/default/serialize/iii_serialize.exe \
+            ISA_PATH=external/isa-tools \
+            spec/x86_64/serialize.sh build/x86_64-spec x86_64.msgpack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x86_64-spec
+          if-no-files-found: error
+          path: |
+            x86_64.msgpack
+            x86_64-encodings.json

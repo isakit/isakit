@@ -51,12 +51,16 @@ jobs:
     needs: version
     uses: ./.github/workflows/riscv-spec.yml
 
+  x86-spec:
+    needs: version
+    uses: ./.github/workflows/x86-spec.yml
+
   toolchain:
     needs: version
     uses: ./.github/workflows/toolchain.yml
 
   build:
-    needs: [version, spec, riscv-spec, toolchain]
+    needs: [version, spec, riscv-spec, x86-spec, toolchain]
     runs-on: ubuntu-22.04
     env:
       RELEASE: ${{ needs.version.outputs.release }}
@@ -83,6 +87,10 @@ jobs:
         with:
           name: riscv64-spec
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: x86_64-spec
+
       - name: Build the release
         run: |
           WORK_DIR="$PWD/build/release" TOOLCHAIN_DIR="$PWD/toolchain" \
@@ -90,6 +98,8 @@ jobs:
             ISAKIT_AARCH64_ENCODINGS="$PWD/aarch64-encodings.json" \
             ISAKIT_RISCV64_AST="$PWD/sail-riscv.msgpack" \
             ISAKIT_RISCV64_ENCODINGS="$PWD/sail-riscv-encodings.json" \
+            ISAKIT_X86_64_AST="$PWD/x86_64.msgpack" \
+            ISAKIT_X86_64_ENCODINGS="$PWD/x86_64-encodings.json" \
             dist/release.sh isakit package
 
       - name: Install Lean
