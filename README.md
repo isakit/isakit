@@ -1,10 +1,12 @@
 # ISAKit
 
 ISAKit provides scalable, industrial-grade compiler infrastructure for doing
-formal methods work with modern ISA specifications. It is an MLIR-based
-compiler for ISA specification languages that can convert semantics into Lean
-and SMT-LIB for use in interactive and automated proofs, or C for simulation
-and testing.
+formal methods work with authoritative, vendor-supplied ISA specifications. It is
+an MLIR-based compiler for ISA specification languages that can convert
+semantics into Lean and SMT-LIB for use in interactive and automated proofs, or
+C for simulation and testing. ISAKit uses partial evaluation to reduce large
+specifications to just the necessary semantics on a case-by-case basis, making
+it possible to use official specifications for ISA semantics in proofs.
 
 ISAKit supports Arm ASL, the Intel ISA language, and Sail, and can process the
 official specifications for AArch64, x86-64, and RISC-V.
@@ -20,6 +22,10 @@ to AI agents, we should be using a standardized set of ISA semantics for our
 proofs that are derived from official vendor sources via optimized
 industrial-grade tools. The goal of ISAKit is to deliver such tools.
 
+For example, ISAKit's generated Lean semantics of the AArch64 ISA can be used
+to prove that a snippet of AArch64 assembly code in a cryptography library
+exactly implements a set of mathematical operations specified in Lean.
+
 ISAKit is currently heavily in development and has not been used extensively in
 practice. Please use it and report your feedback.
 
@@ -30,7 +36,7 @@ optimization passes, as well as CIRCT's extensive combinational logic
 canonicalizations and simplifications.
 
 * First-class partial evaluation. You specify the encodings to evaluate,
-including with arbitary bits marked symbolic, and ISAKit will generate the
+including with arbitrary bits marked symbolic, and ISAKit will generate the
 semantics based on aggressive partial evaluation of the ISA specification.
 This makes it tractable to get small Lean/SMT outputs if you only need a
 subset of the specification's semantics.
@@ -168,7 +174,7 @@ details.
 This section describes the ISA specifications we support, and caveats about
 them. Each specification is processed by a vendor-supplied frontend tool
 (sometimes with modifications) that emits a serialized AST in the messagepack
-format that is then imported by ISAKit. The specification is also accomponied
+format that is then imported by ISAKit. The specification is also accompanied
 by an encoding tree file that specifies how instruction encodings are mapped to
 constructs in the specification language.
 
@@ -185,16 +191,17 @@ due to lack of demand (but we are not opposed to adding more support).
 
 The AArch64 specification can be downloaded from [Arm's exploration
 tools](https://support.arm.com/architectures/a-profile-architecture#Downloads).
-We use 2026-06 release because that is the version best supported by `aslref`
+We use the 2026-06 release because that is the version best supported by `aslref`
 (the [Arm reference ASL interpreter](https://github.com/herd/herdtools7)). The
 specification is processed by `aslref` to produce a serialized AST in the
 msgpack format.
 
 In order to generate efficient code, by default ISAKit recognizes a number of
 ASL builtins, which have more efficient backend-specific implementations (e.g.,
-`HighestBitSet` becomes an equivalent SMT bit operation). This means ISAKit's
-builtin implementations are part of the TCB, rather than using the Arm's ASL
-implementations directly.
+`HighestSetBit` becomes an equivalent SMT bit operation). This means ISAKit's
+builtin implementations are also part of the
+[TCB](#what-is-the-resulting-trusted-computing-base), rather than using the Arm
+ASL implementations directly.
 
 ## x86-64
 
@@ -204,7 +211,7 @@ The Intel x86-64 specification can be downloaded from
 is missing important bodies of functions used by specified instructions,
 such as the semantics of internal floating point operations used to implement
 SSE instructions. The released version of the specification does not type-check
-with the reference Intel `iii` tool due to unreleased funcionality.
+with the reference Intel `iii` tool due to unreleased functionality.
 
 We provide all the necessary supplements to the SDM in order to make the
 released specification work (see `spec/x86_64/supplement`), although we do not
@@ -316,9 +323,9 @@ Sail is a language for writing ISA specs and a compiler toolchain for that
 language. ISAKit is compiler infrastructure for ISA spec languages that already
 exist, namely Arm's ASL, Intel's ISA language, and Sail. Since ISAKit supports
 ASL and ISA natively, it can directly consume the AArch64 and x86-64
-specifications distributed by ISA vendors. Sail does not support ISA at all,
-and for ASL requires a translation step with manual patches to the Arm spec in
-order to convert it to Sail.
+specifications distributed by ISA vendors. Sail does not support Intel's ISA
+language at all, and for ASL requires a translation step with manual patches to
+the Arm spec in order to convert it to Sail.
 
 Sail is designed to produce whole-model outputs, where the entire specification
 is converted to Lean/Rocq/Isabelle as monadic definitions. ISAKit strongly
@@ -339,6 +346,24 @@ Currently ISAKit is built to only handle usermode. We plan to expand support to 
 
 Not at the moment. ISAKit models one core running sequentially.
 
+## What is the resulting trusted computing base?
+
+When you write a Lean proof with ISAKit-derived semantics, your TCB includes:
+the Lean kernel, the official specification for the ISA, the official frontend
+(with ISAKit serialization support added) used to process the specification,
+the ISAKit compiler, and parts of MLIR/CIRCT, and our supplement for x86-64.
+Compared to hand-rolling your own Lean semantics, this is a larger TCB.
+However, with ISAKit you are putting more of your trust in widely-used
+industry-standard sources rather than yourself by relying primarily on the ISA
+vendor for semantics, and MLIR for compiler infrastructure. The generated
+semantics are also typically small enough that you can hand-inspect them if you
+were going to hand-roll them anyway, bringing you back to the same TCB size.
+
+We also put significant effort into validating the correctness of ISAKit.
+Internal tests compare specialized code against the interpreted spec, and our
+generated simulators are tested on the GCC and LLVM test suites. It is a future
+project on the roadmap to formally verify ISAKit itself.
+
 # Future Work
 
 * Expand partial evaluation to efficiently handle extensions like SVE/SVE2,
@@ -350,6 +375,9 @@ or system mode can be written.
 * Write a short paper about the design and implementation approach. If you write
 a paper about a project that uses ISAKit, please check back here for citation
 instructions in the future.
+
+* Formal verification of the ISAKit compiler via translation-validation or
+other approaches.
 
 * New ideas guided by feedback from users of ISAKit!
 
