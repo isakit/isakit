@@ -1,11 +1,12 @@
 //===- syscall.c - Linux system calls of the user-mode runtime ------------===//
 //
-// Serves the Linux system calls of a single-threaded program on the host, for
-// a guest architecture with the generic system call numbers and structures of
-// Linux, as AArch64 and RISC-V have. Arguments and results that are pointers
-// refer to guest memory, and the structures whose layout differs between the
-// guest and the host are converted. Threads, signals, and new processes are
-// not supported.
+// Serves the Linux system calls of a single-threaded program on the host, with
+// the generic system call numbers and structures of Linux, as AArch64 and
+// RISC-V have. An architecture with other system calls translates them to
+// the generic ones or serves them itself. Arguments and results that are
+// pointers refer to guest memory, and the structures whose layout differs
+// between the guest and the host are converted. Threads, signals, and new
+// processes are not supported.
 //
 //===----------------------------------------------------------------------===//
 
@@ -536,10 +537,13 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
 
 void syscall_run(struct isakit_state *s) {
   (void)s;
+  uint64_t number = guest_register(guest_abi.number_register);
   uint64_t args[6];
   for (unsigned i = 0; i < 6; ++i)
-    args[i] = guest_register(guest_abi.first_argument + i);
-  guest_set_register(
-      guest_abi.result_register,
-      (uint64_t)dispatch(guest_register(guest_abi.number_register), args));
+    args[i] = guest_register(guest_abi.argument_registers[i]);
+  int64_t value;
+  if (!guest_abi.translate_syscall ||
+      !guest_abi.translate_syscall(&number, args, &value))
+    value = dispatch(number, args);
+  guest_set_register(guest_abi.result_register, (uint64_t)value);
 }

@@ -34,10 +34,10 @@ extern uint8_t *guest_base;
 struct guest_abi {
   // The machine that uname reports.
   const char *machine;
-  // The registers of the system call number, of the first of the six
-  // arguments, which follow it, and of the result.
+  // The registers of the system call number, of its six arguments, and of
+  // the result.
   unsigned number_register;
-  unsigned first_argument;
+  unsigned argument_registers[6];
   unsigned result_register;
   // The flags of open whose encoding differs between architectures.
   uint64_t o_directory;
@@ -54,6 +54,12 @@ struct guest_abi {
   // Runs a system call specific to the architecture and returns -ENOSYS for
   // any other number, or is null when the architecture has none.
   int64_t (*arch_syscall)(uint64_t number, const uint64_t *args);
+  // Serves the system calls whose numbers or structures differ from the
+  // generic ones of Linux, or a null pointer when the architecture has the
+  // generic system calls. It returns whether it served the call, with its
+  // result, and otherwise replaces the number and the arguments with those
+  // of the generic system call that serves it.
+  int (*translate_syscall)(uint64_t *number, uint64_t *args, int64_t *result);
 };
 
 extern const struct guest_abi guest_abi;
@@ -65,6 +71,8 @@ extern FILE *runtime_log;
 extern const char *guest_path;
 
 _Noreturn void fatal(const char *format, ...);
+// The address of the instruction that the guest is running.
+uint64_t guest_pc(void);
 
 void memory_init(void);
 void *guest_pointer(uint64_t address, uint64_t size);

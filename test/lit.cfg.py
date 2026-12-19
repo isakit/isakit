@@ -139,6 +139,26 @@ if cc:
         config.available_features.add("c-compiler")
         config.substitutions.append(("%cc", cc + " -std=c23"))
 
+# The x86-64 user-mode runtime runs programs that clang builds for x86-64
+# Linux and lld links.
+if cc and shutil.which("ld.lld"):
+    probe = subprocess.run(
+        [cc, "--target=x86_64-linux-gnu", "-c", "-x", "assembler", "-", "-o",
+         os.devnull],
+        input=b"nop\n",
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if probe.returncode == 0:
+        config.available_features.add("x86_64-cc")
+        config.substitutions.append(
+            (
+                "%x86_64_cc",
+                cc + " --target=x86_64-linux-gnu -nostdlib -static"
+                " -fuse-ld=lld",
+            )
+        )
+
 # Tests that compare a model of x86-64 with the processor run on x86-64 Linux.
 if platform.system() == "Linux" and platform.machine() == "x86_64":
     config.available_features.add("x86_64-linux")

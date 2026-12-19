@@ -12,7 +12,7 @@
 const struct guest_abi guest_abi = {
     .machine = "aarch64",
     .number_register = 8,
-    .first_argument = 0,
+    .argument_registers = {0, 1, 2, 3, 4, 5},
     .result_register = 0,
     .o_directory = 040000,
     .o_nofollow = 0100000,
@@ -36,6 +36,8 @@ _Noreturn void fatal(const char *format, ...) {
   va_end(args);
   exit(127);
 }
+
+uint64_t guest_pc(void) { return state.PC; }
 
 uint64_t guest_register(unsigned n) { return n < 31 ? state.R.e[n] : 0; }
 

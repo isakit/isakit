@@ -1,0 +1,66 @@
+; The x86-64 user-mode runtime runs x86-64 programs on a C model of the SDM
+; in user mode, with the prefixes that x86-64 ignores removed where the
+; encoding tree has no form with them.
+; REQUIRES: iii-serialize, intel-sdm, c-compiler, x86_64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
+; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
+; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%S/Inputs/x86-user.yaml --c-project=%t/emu --c-checks=100 \
+; RUN:   2>&1 | FileCheck %s --check-prefix=IMPORT
+; RUN: FileCheck %s --check-prefix=MAKE < %t/emu/Makefile
+; RUN: make -s -C %t/emu CC="%cc" all check | FileCheck %s --check-prefix=CHECKS
+; RUN: %x86_64_cc %S/Inputs/x86_64/hello.S -o %t/hello
+; RUN: sh -c '%t/emu/isakit-user %t/hello; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=HELLO
+; RUN: %x86_64_cc %S/Inputs/x86_64/program.S -o %t/program
+; RUN: sh -c '%t/emu/isakit-user %t/program a b; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM
+; RUN: %x86_64_cc %S/Inputs/x86_64/undefined.S -o %t/undefined
+; RUN: sh -c '%t/emu/isakit-user %t/undefined 2>&1; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=UNDEFINED
+; RUN: %x86_64_cc %S/Inputs/x86_64/long.S -o %t/long
+; RUN: sh -c '%t/emu/isakit-user %t/long 2>&1; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=LONG
+
+; The two functions of the SDM that index a bitvector with a bitvector are
+; declarations.
+; IMPORT: warning: 2 declarations could not be imported in full
+
+; An x86-64 specification takes the common runtime, SoftFloat, and the x86-64
+; runtime, and links the C math library.
+; MAKE: LDLIBS = -lm
+; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/softfloat/
+; MAKE-SAME: runtime/x86_64/cuts.c runtime/x86_64/float.c runtime/x86_64/main.c runtime/x86_64/syscall.c runtime/x86_64/x87.c
+
+; CHECKS: 100 of 100 checks passed
+
+; HELLO: Hello, x86-64!
+; HELLO-NEXT: status 7
+
+; The program agrees with the processor, except that CPUID reports the
+; processor of the model.
+; PROGRAM: argc 3
+; PROGRAM-NEXT: sum 5050
+; PROGRAM-NEXT: quotient -288064
+; PROGRAM-NEXT: fs 4242
+; PROGRAM-NEXT: x87 8
+; PROGRAM-NEXT: sse 1414
+; PROGRAM-NEXT: copied
+; PROGRAM-NEXT: bsf 4
+; PROGRAM-NEXT: prefix
+; PROGRAM-NEXT: lodsb 146
+; PROGRAM-NEXT: addsd 5
+; PROGRAM-NEXT: hle 9
+; PROGRAM-NEXT: push 7
+; PROGRAM-NEXT: GenuineIntel
+; PROGRAM-NEXT: status 3
+
+; MOVSHDUP of SSE3 is not MOVLHPS without F3, and an instruction of more than
+; 15 bytes raises #GP.
+; UNDEFINED: isakit-user: undefined instruction at RIP 0x{{[0-9a-f]+}}, bytes f3 0f 16 c1
+; UNDEFINED-NEXT: status 127
+; LONG: isakit-user: general protection fault (instruction longer than 15 bytes)
+; LONG-NEXT: status 127

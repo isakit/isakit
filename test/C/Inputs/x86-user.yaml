@@ -1,0 +1,64 @@
+# The instructions of the x86-64 programs of x86-user.test, on the processor
+# of the user configuration. The programs also run instructions whose
+# prefixes the runtime removes, such as ENDBR64 as the NOP of 0F 1E and TZCNT
+# as BSF.
+include: ../../../spec/x86_64/user.yaml
+encodings:
+  - ADDSD_XMMsd_XMMsd
+  - ADD_GPR8_IMMb_80r0
+  - ADD_GPRv_GPRv_01__REX
+  - BSF_GPRv_GPRv_0
+  - CALL_NEAR_RELBRd
+  - CMPXCHG_LOCK_MEMv_GPRv
+  - CMP_MEMb_IMMb_80r7
+  - CPUID
+  - CQO__REX
+  - CVTSI2SD_XMMsd_GPR32d
+  - CVTTSD2SI_GPR64q_XMMsd__REX
+  - DEC_GPRv_FFr1
+  - DEC_GPRv_FFr1__REX
+  - DIV_GPRv__REX
+  - FILD_ST0_MEMmem32int
+  - FISTP_MEMmem32int_ST0
+  - FLD_ST0_MEMm64real
+  - FMULP_X87_ST0
+  - FNINIT
+  - FWAIT
+  - IDIV_GPRv__REX
+  - IMUL_GPRv_GPRv__REX
+  - INC_GPRv_FFr0__REX
+  - JMP_RELBRb_1
+  - JNS_RELBRb_0
+  - JNZ_RELBRb_0
+  - JZ_RELBRb_0
+  - LEA_GPRv_AGEN__REX
+  - LODSB__FS
+  - MOVAPD_XMMpd_MEMpd
+  - MOVSXD_GPR64_MEMd_0__REX
+  - MOVZX_GPRv_GPR8
+  - MOV_GPRv_GPRv_89__REX
+  - MOV_GPRv_IMMv
+  - MOV_GPRv_IMMv__REX
+  - MOV_GPRv_IMMz__REX
+  - MOV_GPRv_MEMv_1__FS_REX
+  - MOV_GPRv_MEMv_1__REX
+  - MOV_MEMb_GPR8_1
+  - MOV_MEMb_IMMb_1
+  - MOV_MEMv_GPRv_1
+  - MOV_MEMv_IMMz_1
+  - NEG_GPRv__REX
+  - NOP_GPRv_GPRv_0F1E
+  - NOP_MEMv_0F1F
+  - POP_GPRv_58_1
+  - POP_GPRv_58_1__REX
+  - PUSH_GPRv_50_1
+  - PUSH_GPRv_50_1__REX
+  - PUSH_IMMb__66_REX
+  - REP_MOVSB_0
+  - RET_NEAR
+  - SQRTSD_XMMsd_XMMsd
+  - SUB_GPRv_GPRv_29__REX
+  - SYSCALL
+  - TEST_GPRv_GPRv__REX
+  - UNPCKHPD_XMMpd_XMMq
+  - XOR_GPRv_GPRv_31

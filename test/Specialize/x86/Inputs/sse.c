@@ -3,10 +3,12 @@
 // same registers and MXCSR, and compares the registers, the arithmetic flags,
 // MXCSR, and whether the instruction raised #XM. The operands mix special
 // values with random ones, and MXCSR has random rounding, flushing, and
-// exception masks. The approximate reciprocals are those of the processor.
+// exception masks. The approximate reciprocals of the runtime and of the
+// processor agree within the relative error that the instructions allow.
 #define _GNU_SOURCE
 #include "model.h"
 
+#include <math.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -267,26 +269,6 @@ ISAKIT_CUT_Handle_Exception {
     vector = a0;
 }
 
-ISAKIT_CUT_Emulate_RCPSS {
-  (void)s;
-  uint32_t v = a0, r;
-  __asm__("movd %1, %%xmm7\n\trcpss %%xmm7, %%xmm7\n\tmovd %%xmm7, %0"
-          : "=r"(r)
-          : "r"(v)
-          : "xmm7");
-  return r;
-}
-
-ISAKIT_CUT_Emulate_RSQRTSS {
-  (void)s;
-  uint32_t v = a0, r;
-  __asm__("movd %1, %%xmm7\n\trsqrtss %%xmm7, %%xmm7\n\tmovd %%xmm7, %0"
-          : "=r"(r)
-          : "r"(v)
-          : "xmm7");
-  return r;
-}
-
 // Runs an instruction of the model from the registers, and returns the
 // vector of the exception that it raised, or -1.
 static int model(const struct instruction *in, struct regs *r) {
@@ -337,6 +319,36 @@ static void print(const char *label, const struct regs *r, bool raised) {
          (unsigned long long)(r->rflags & 0x8d5), raised ? " #XM" : "");
 }
 
+static float as_float(uint32_t bits) {
+  float f;
+  memcpy(&f, &bits, sizeof f);
+  return f;
+}
+
+// Whether two approximate reciprocals of 32 bits agree, which they do when
+// they are equal or when they differ by less than 2^-11 relative to the
+// second, twice the error that each may have.
+static bool close_reciprocal(uint32_t a, uint32_t b) {
+  float x = as_float(a), y = as_float(b);
+  if (a == b)
+    return true;
+  return isfinite(x) && isfinite(y) && (a >> 31) == (b >> 31) &&
+         fabsf(x - y) < 0x1p-11f * fabsf(y);
+}
+
+// Whether the destinations of two runs agree, lane by lane within the error
+// of the approximate reciprocals for RCP and RSQRT.
+static bool same_destination(const struct instruction *in, const uint64_t *a,
+                             const uint64_t *b) {
+  if (strncmp(in->name, "RCP", 3) && strncmp(in->name, "RSQRT", 5))
+    return !memcmp(a, b, 16);
+  for (int i = 0; i < 4; ++i)
+    if (!close_reciprocal((uint32_t)(a[i / 2] >> (32 * (i % 2))),
+                          (uint32_t)(b[i / 2] >> (32 * (i % 2)))))
+      return false;
+  return true;
+}
+
 // Runs a case on the processor and on the model, and returns whether they
 // agree, printing the case when it is one of the first differences of its
 // instruction.
@@ -359,12 +371,12 @@ static bool compare(const struct instruction *in, struct regs start,
 
   // A faulting instruction leaves the registers other than MXCSR unchanged,
   // as hw holds them, and #XM is vector 19.
-  bool same = hwRaised == simRaised && (!simRaised || simVector == 19) &&
-              hw.mxcsr == sim.mxcsr && !memcmp(hw.xmm0, sim.xmm0, 16) &&
-              !memcmp(hw.xmm1, sim.xmm1, 16) && hw.rax == sim.rax &&
-              hw.rcx == sim.rcx && hw.mm0 == sim.mm0 && hw.mm1 == sim.mm1 &&
-              (hw.rflags & 0x8d5) == (sim.rflags & 0x8d5) &&
-              hw.upper == sim.upper;
+  bool same =
+      hwRaised == simRaised && (!simRaised || simVector == 19) &&
+      hw.mxcsr == sim.mxcsr && same_destination(in, sim.xmm0, hw.xmm0) &&
+      !memcmp(hw.xmm1, sim.xmm1, 16) && hw.rax == sim.rax &&
+      hw.rcx == sim.rcx && hw.mm0 == sim.mm0 && hw.mm1 == sim.mm1 &&
+      (hw.rflags & 0x8d5) == (sim.rflags & 0x8d5) && hw.upper == sim.upper;
   if (!same && mismatches < 3) {
     printf("%s %02x: xmm0 %016llx%016llx xmm1 %016llx%016llx rcx "
            "%016llx mm1 %016llx mxcsr %04x\n",
@@ -379,8 +391,9 @@ static bool compare(const struct instruction *in, struct regs start,
   return same;
 }
 
-// Cases at the boundary between the subnormal and normal ranges, whose
-// results are tiny but round to the smallest normal, with flushing to zero.
+// Cases at the boundary between the subnormal and normal ranges: results
+// that are tiny but round to the smallest normal, with flushing to zero, and
+// the reciprocal of 2^126, which RCPSS returns as zero.
 static const struct {
   const char *name;
   uint64_t xmm0, xmm1;
@@ -391,6 +404,7 @@ static const struct {
     {"DIVSS", 0x00800000, 0x3f800001, 0x9f80},
     {"MULSD", 0x0010000000000000, 0x3fefffffffffffff, 0x9f80},
     {"CVTSD2SS", 0, 0x380fffffe0000000, 0x9f80},
+    {"RCPSS", 0, 0x7e800000, 0x1f80},
 };
 
 int main(int argc, char **argv) {

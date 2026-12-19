@@ -2,7 +2,7 @@
 //
 // Defines the IEEE 754 operations on packed values that the floating-point
 // library of spec/x86_64/supplement/fp.isa declares as model builtins, with
-// the SoftFloat library of the RISC-V runtime, which detects tininess after
+// the SoftFloat library of runtime/softfloat, which detects tininess after
 // rounding as x86 does. Each operation starts with no exception flags and
 // with the rounding mode of its argument. Its result is the value and the
 // flags in the layout of Float_Flags_Type, which are those of SoftFloat and,
@@ -14,7 +14,7 @@
 
 #include "model.h"
 
-#include "../riscv64/softfloat/softfloat.h"
+#include "../softfloat/softfloat.h"
 
 #include <stdbool.h>
 
@@ -400,4 +400,57 @@ TO_INT(X86__Float_To_Int_64_32, 64, 32)
 #endif
 #ifdef ISAKIT_CUT_X86__Float_To_Int_64_64
 TO_INT(X86__Float_To_Int_64_64, 64, 64)
+#endif
+
+// The approximate reciprocals of RCPSS and RCP14SS and the approximate
+// reciprocal square root of RSQRTSS, of normal operands, are computed in
+// double precision and rounded to single precision, which is within the
+// relative errors that the instructions allow. RCPSS and RSQRTSS flush a subnormal result to zero, RCPSS returns
+// zero for an operand of magnitude 2^126 or more, whose reciprocal is tiny,
+// and the reciprocal square root of a negative value is the QNaN indefinite.
+[[maybe_unused]] static uint32_t flushed(float32_t r) {
+  return (r.v & 0x7f800000) == 0 ? r.v & 0x80000000 : r.v;
+}
+
+[[maybe_unused]] static float32_t reciprocal32(uint32_t x, bool root) {
+  begin(ISAKIT_Rounding_Mode_RNE);
+  float64_t one = {UINT64_C(0x3ff0000000000000)};
+  float64_t value = f32_to_f64((float32_t){x});
+  if (root)
+    value = f64_sqrt(value);
+  return f64_to_f32(f64_div(one, value));
+}
+
+#ifdef ISAKIT_CUT_Emulate_RCPSS
+ISAKIT_CUT_Emulate_RCPSS {
+  (void)s;
+  if ((a0 >> 23 & 0xff) >= 253)
+    return a0 & UINT32_C(0x80000000);
+  return flushed(reciprocal32((uint32_t)a0, false));
+}
+#endif
+
+#ifdef ISAKIT_CUT_Emulate_RSQRTSS
+ISAKIT_CUT_Emulate_RSQRTSS {
+  (void)s;
+  if (a0 >> 31)
+    return UINT32_C(0xffc00000);
+  return flushed(reciprocal32((uint32_t)a0, true));
+}
+#endif
+
+#ifdef ISAKIT_CUT_Emulate_RCP14SS
+ISAKIT_CUT_Emulate_RCP14SS {
+  (void)s;
+  return reciprocal32((uint32_t)a0, false).v;
+}
+#endif
+
+#ifdef ISAKIT_CUT_Emulate_RCP14SD
+ISAKIT_CUT_Emulate_RCP14SD {
+  (void)s;
+  begin(ISAKIT_Rounding_Mode_RNE);
+  float64_t one = {UINT64_C(0x3ff0000000000000)};
+  return f64_div(one, (float64_t){(uint64_t)a0}).v;
+}
 #endif

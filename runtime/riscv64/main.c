@@ -62,7 +62,7 @@
 const struct guest_abi guest_abi = {
     .machine = "riscv64",
     .number_register = 17,
-    .first_argument = 10,
+    .argument_registers = {10, 11, 12, 13, 14, 15},
     .result_register = 10,
     .o_directory = 0200000,
     .o_nofollow = 0400000,
@@ -109,6 +109,8 @@ static isakit_b64 *register_field(unsigned n) {
   };
   return n < 32 ? fields[n] : NULL;
 }
+
+uint64_t guest_pc(void) { return guest_state->PC; }
 
 uint64_t guest_register(unsigned n) {
   isakit_b64 *field = register_field(n);

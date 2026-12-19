@@ -27,9 +27,9 @@ static void on_fault(int signal, siginfo_t *info, void *context) {
   if (address >= guest_base && address < guest_base + GUEST_SIZE)
     fatal("memory fault at guest address 0x%llx, PC 0x%llx",
           (unsigned long long)(address - guest_base),
-          (unsigned long long)guest_state->PC);
+          (unsigned long long)guest_pc());
   fatal("host memory fault at %p, PC 0x%llx", (void *)address,
-        (unsigned long long)guest_state->PC);
+        (unsigned long long)guest_pc());
 }
 
 void memory_init(void) {
@@ -50,7 +50,7 @@ void *guest_pointer(uint64_t address, uint64_t size) {
   if (address >= GUEST_SIZE || size > GUEST_SIZE - address)
     fatal("access to guest address 0x%llx outside the address space, PC "
           "0x%llx",
-          (unsigned long long)address, (unsigned long long)guest_state->PC);
+          (unsigned long long)address, (unsigned long long)guest_pc());
   return guest_base + address;
 }
 

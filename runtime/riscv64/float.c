@@ -11,7 +11,7 @@
 
 #include "riscv64.h"
 
-#include "softfloat/softfloat.h"
+#include "../softfloat/softfloat.h"
 
 static void begin(uint_fast8_t mode) {
   softfloat_exceptionFlags = 0;

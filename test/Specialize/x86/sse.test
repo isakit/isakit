@@ -15,7 +15,7 @@
 ; RUN: FileCheck %s < %t/sse.static.mlir
 ; RUN: isakit %t/sse.static.mlir --emit=c -o %t/c/model.c
 ; RUN: %cc -O1 -w -I%t/c %t/c/model.c %isakit_src/runtime/x86_64/float.c \
-; RUN:   %isakit_src/runtime/riscv64/softfloat/*.c %S/Inputs/sse.c -o %t/c/sse
+; RUN:   %isakit_src/runtime/softfloat/*.c %S/Inputs/sse.c -lm -o %t/c/sse
 ; RUN: %t/c/sse 3000 | FileCheck %s --check-prefix=RESULT
 
 ; An arithmetic instruction and a conversion round through cuts on packed
@@ -35,4 +35,4 @@
 ; CHECK-LABEL: func.func @MINPD_XMMpd_XMMpd(
 
 ; RESULT-NOT: differ
-; RESULT: 204005 of 204005 cases agree
+; RESULT: 204006 of 204006 cases agree
