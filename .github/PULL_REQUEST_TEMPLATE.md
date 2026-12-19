@@ -1,6 +1,6 @@
 <!--
 Please provide an overview of the pull request. Your overview must describe
-your motivation for opening this issue.
+your motivation for opening this pull request.
 
 The overview must be written by a human and will be reviewed by a human.
 
