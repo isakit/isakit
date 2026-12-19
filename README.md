@@ -171,9 +171,8 @@ details.
 
 # Specifications
 
-This section describes the ISA specifications we support, and caveats about
-them. Each specification is processed by a vendor-supplied frontend tool
-(sometimes with modifications) that emits a serialized AST in the messagepack
+Each specification is processed by an official frontend tool
+(sometimes with modifications) that emits a serialized AST in the MessagePack
 format that is then imported by ISAKit. The specification is also accompanied
 by an encoding tree file that specifies how instruction encodings are mapped to
 constructs in the specification language.
@@ -183,49 +182,24 @@ ISAKit sysroot from the releases, which includes serialized specifications and
 encoding trees for AArch64, x86-64 and RISC-V.
 
 The AArch64 specification is ISAKit's most mature and best-supported
-specification. Support for x86-64 is limited by incomplete parts in Intel's
-official release (it is in preview), and support for RISC-V is not as extensive
-due to lack of demand (but we are not opposed to adding more support).
+specification.
 
-## AArch64
+Support for x86-64 is limited by incomplete parts in Intel's
+official release (it is in preview), which does not type-check even with the
+official tooling. We provide a supplement to the x86-64 specification (see
+`spec/x86_64/supplement`) to make it work, although we do not provide an ISA
+implementation of the floating point core. Hopefully Intel will release more in
+the future, allowing us to delete that code.
 
-The AArch64 specification can be downloaded from [Arm's exploration
-tools](https://support.arm.com/architectures/a-profile-architecture#Downloads).
-We use the 2026-06 release because that is the version best supported by `aslref`
-(the [Arm reference ASL interpreter](https://github.com/herd/herdtools7)). The
-specification is processed by `aslref` to produce a serialized AST in the
-msgpack format.
+Support for RISC-V is not as extensive due to lack of demand (but we are not
+opposed to adding more support).
 
-In order to generate efficient code, by default ISAKit recognizes a number of
-ASL builtins, which have more efficient backend-specific implementations (e.g.,
-`HighestSetBit` becomes an equivalent SMT bit operation). This means ISAKit's
-builtin implementations are also part of the
-[TCB](#what-is-the-resulting-trusted-computing-base), rather than using the Arm
-ASL implementations directly.
-
-## x86-64
-
-The Intel x86-64 specification can be downloaded from
-[Intel/SDM](https://github.com/Intel/SDM) and is processed using the Intel
-`iii` tool. The Intel specification is the most incomplete of the three. It
-is missing important bodies of functions used by specified instructions,
-such as the semantics of internal floating point operations used to implement
-SSE instructions. The released version of the specification does not type-check
-with the reference Intel `iii` tool due to unreleased functionality.
-
-We provide all the necessary supplements to the SDM in order to make the
-released specification work (see `spec/x86_64/supplement`), although we do not
-provide an ISA implementation of the floating point core. Hopefully Intel will
-release more in the future, allowing us to delete that code.
-
-## RISC-V
-
-The RISC-V specification can be downloaded from
-[riscv/sail-riscv](https://github.com/riscv/sail-riscv) and is processed using
-Sail with a plugin that we provide. The Sail RISC-V specification leaves
-floating point as an external implementation, meaning tools need to provide
-their own IEEE FP semantics. This is similar to the Intel specification, but
-unlike the AArch64 one, which provides FP semantics directly in ASL.
+| | AArch64 | x86-64 | RISC-V |
+|---|---|---|---|
+| Source | [Arm](https://support.arm.com/architectures/a-profile-architecture#Downloads) | [intel/SDM](https://github.com/intel/SDM) | [sail-riscv](https://github.com/riscv/sail-riscv) |
+| Size | 199K lines | 229K lines + 1.7K supplement | 27K lines |
+| Frontend | [`aslref`](https://github.com/herd/herdtools7) | [`iii`](https://github.com/IntelLabs/isa-tools) | [Sail](https://github.com/rems-project/sail) |
+| Floating point | In the spec | External | External |
 
 # Setup
 
@@ -351,7 +325,7 @@ Not at the moment. ISAKit models one core running sequentially.
 When you write a Lean proof with ISAKit-derived semantics, your TCB includes:
 the Lean kernel, the official specification for the ISA, the official frontend
 (with ISAKit serialization support added) used to process the specification,
-the ISAKit compiler, and parts of MLIR/CIRCT, and our supplement for x86-64.
+the ISAKit compiler, parts of MLIR/CIRCT, and the supplement for x86-64.
 Compared to hand-rolling your own Lean semantics, this is a larger TCB.
 However, with ISAKit you are putting more of your trust in widely-used
 industry-standard sources rather than yourself by relying primarily on the ISA
