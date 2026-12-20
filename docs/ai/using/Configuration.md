@@ -65,7 +65,12 @@ the outcome `Unpinned`, so callers must pass states whose pinned bits match.
 `isakit_cut_<name>` function that the C runtime defines. Memory accesses,
 exception entry, and system register accesses are the usual cuts. A cut's
 static parameters, such as access widths, become part of its name, as in
-`Mem_64`. A `noreturn` cut ends the instruction with outcome `Cut_<name>`.
+`Mem_64`. A `noreturn` cut ends the instruction with outcome `Cut_<name>`. The
+type of the result of a cut must give every bitvector a nonzero width that is
+static at the call and every integer a range, also within a tuple. A function
+that returns an unconstrained integer or an array cannot be cut, and neither
+can one that returns a record with a bitvector or an integer that the caller
+does not read.
 
 **Replacements.** `replace` substitutes a function of the specification or a
 supplement, which the x86-64 configurations use heavily. Calls inside the

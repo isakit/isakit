@@ -612,6 +612,7 @@ private:
   DenseMap<Region *, Loops> loops;
   CFGLoop *loopOf(Block *block);
   bool inLoopOf(Block *block, Block *of);
+  bool definedBefore(Value v, Operation *op);
   void recordLoopTest(Path &p, cf::CondBranchOp branch, bool isStatic);
   /// The results of iterationJoin.
   DenseMap<Block *, Block *> iterationJoins;
@@ -721,9 +722,9 @@ private:
                                        ArrayRef<int64_t> ranges,
                                        size_t &operand, size_t &integer,
                                        Location loc);
-  std::optional<RuntimeValue> lookahead(Path &p, Value v, Value forbidden,
+  std::optional<RuntimeValue> lookahead(Path &p, Value v, Operation *call,
                                         unsigned depth);
-  Type cutResultType(Path &p, Value result, Type type, Location loc,
+  Type cutResultType(Path &p, Value result, Type type, Operation *call,
                      SmallVectorImpl<std::optional<Interval>> &ranges);
   Type unionType(ArrayRef<PValue> vals, Type type);
 };

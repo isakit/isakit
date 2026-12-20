@@ -824,9 +824,12 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
     SmallVector<Type> resultTypes;
     SmallVector<std::optional<Interval>> ranges;
     for (Value r : noreturn ? ValueRange() : ValueRange(op.getResults())) {
-      Type t = cutResultType(p, r, r.getType(), op.getLoc(), ranges);
-      if (!t)
+      Type t = cutResultType(p, r, r.getType(), &op, ranges);
+      if (!t) {
+        if (!failed)
+          fail(op.getLoc(), "the result of a cut has no static type");
         return Step::Failed;
+      }
       resultTypes.push_back(t);
     }
     OpBuilder b = at(p);
@@ -3123,23 +3126,36 @@ PValue Specializer::select(Path &p, Value condition, const PValue &t,
   return PValue::dynamic(Dyn{r, {}, {}});
 }
 
-/// Evaluates a value that a later operation computes from static values,
-/// without running the operations between.
+/// Returns whether a value is defined before an operation of its function on
+/// every path to the operation.
+bool Specializer::definedBefore(Value v, Operation *op) {
+  if (v.getParentBlock() == op->getBlock())
+    return isa<BlockArgument>(v) || v.getDefiningOp()->isBeforeInBlock(op);
+  loopOf(op->getBlock());
+  return loops[op->getBlock()->getParent()].dominance->properlyDominates(v, op);
+}
+
+/// Evaluates a value that an operation after a call computes from static
+/// values, without running the operations between. In a loop, the frame holds
+/// the value of the previous iteration for an operation after the call, which
+/// is evaluated again instead.
 std::optional<RuntimeValue>
-Specializer::lookahead(Path &p, Value v, Value forbidden, unsigned depth) {
-  if (v == forbidden || depth > 32)
+Specializer::lookahead(Path &p, Value v, Operation *call, unsigned depth) {
+  if (depth > 32)
     return std::nullopt;
-  auto &values = p.frames.back()->values;
-  auto it = values.find(v);
-  if (it != values.end())
-    return it->second.isStatic() ? std::optional(it->second.value)
-                                 : std::nullopt;
+  if (definedBefore(v, call)) {
+    auto &values = p.frames.back()->values;
+    auto it = values.find(v);
+    if (it != values.end())
+      return it->second.isStatic() ? std::optional(it->second.value)
+                                   : std::nullopt;
+  }
   Operation *def = v.getDefiningOp();
   if (!def || !isMemoryEffectFree(def) || def->getNumResults() != 1)
     return std::nullopt;
   SmallVector<RuntimeValue> operands, results;
   for (Value operand : def->getOperands()) {
-    std::optional<RuntimeValue> r = lookahead(p, operand, forbidden, depth + 1);
+    std::optional<RuntimeValue> r = lookahead(p, operand, call, depth + 1);
     if (!r)
       return std::nullopt;
     operands.push_back(*r);
@@ -3149,12 +3165,23 @@ Specializer::lookahead(Path &p, Value v, Value forbidden, unsigned depth) {
   return results.front();
 }
 
+/// Returns the number of scalars of a residual type.
+static size_t scalarsOf(Type type) {
+  auto structType = llvm::dyn_cast<hw::StructType>(type);
+  if (!structType)
+    return 1;
+  size_t count = 0;
+  for (auto field : structType.getElements())
+    count += scalarsOf(field.type);
+  return count;
+}
+
 /// Returns the residual type of a result of a cut, which the facts the
-/// importer attaches to the result determine, and appends the range of each
-/// scalar of the result in order, or nothing for a scalar that is not an
-/// integer.
+/// importer attaches to the result determine, or null when they do not, and
+/// appends the range of each scalar of the result in order, or nothing for a
+/// scalar that is not an integer.
 Type Specializer::cutResultType(
-    Path &p, Value result, Type type, Location loc,
+    Path &p, Value result, Type type, Operation *call,
     SmallVectorImpl<std::optional<Interval>> &ranges) {
   if (type.isInteger(1)) {
     ranges.push_back(std::nullopt);
@@ -3164,15 +3191,21 @@ Type Specializer::cutResultType(
     SmallVector<hw::StructType::FieldInfo> fields;
     for (auto [i, field] : llvm::enumerate(structType.getElements())) {
       Type t;
+      bool read = false;
       for (Operation *user : result.getUsers())
         if (auto extract = dyn_cast<hw::StructExtractOp>(user))
           if (extract.getFieldIndex() == i) {
-            t = cutResultType(p, extract.getResult(), field.type, loc, ranges);
+            read = true;
+            t = cutResultType(p, extract.getResult(), field.type, call, ranges);
             break;
           }
+      if (!read && (t = fixedResidualType(field.type)))
+        ranges.append(scalarsOf(t), std::nullopt);
       if (!t) {
         if (!failed)
-          fail(loc, "a field of the result of a cut has no static type");
+          fail(call->getLoc(),
+               "the field " + field.name.getValue() +
+                   " of the result of a cut has no static type");
         return {};
       }
       fields.push_back({field.name, t});
@@ -3186,7 +3219,7 @@ Type Specializer::cutResultType(
   for (Operation *user : result.getUsers()) {
     if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user)) {
       std::optional<RuntimeValue> width =
-          lookahead(p, assume.getWidth(), result, 0);
+          lookahead(p, assume.getWidth(), call, 0);
       if (width && width->getKind() == RuntimeValue::Kind::Int &&
           !width->getInt().isNegative() && !width->getInt().isZero()) {
         ranges.push_back(std::nullopt);
@@ -3196,7 +3229,7 @@ Type Specializer::cutResultType(
     if (auto assume = dyn_cast<ap::IntAssumeOp>(user)) {
       SmallVector<APInt> bounds;
       for (Value bound : assume.getBounds()) {
-        std::optional<RuntimeValue> b = lookahead(p, bound, result, 0);
+        std::optional<RuntimeValue> b = lookahead(p, bound, call, 0);
         if (!b || b->getKind() != RuntimeValue::Kind::Int)
           break;
         bounds.push_back(b->getInt());
@@ -3207,8 +3240,6 @@ Type Specializer::cutResultType(
       }
     }
   }
-  if (!failed)
-    fail(loc, "the result of a cut has no static type");
   return {};
 }
 

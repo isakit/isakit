@@ -1,0 +1,18 @@
+cuts:
+  - Load
+  - Both
+  - Pick
+  - Status
+functions:
+  - name: assigned
+    function: instr_assigned
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
+  - name: nested
+    function: instr_nested
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
+  - name: loop
+    function: instr_loop
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
+  - name: unread
+    function: instr_unread
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

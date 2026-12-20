@@ -59,6 +59,7 @@ public:
   Value expr(const asl::Expr *e);
   void stmt(const asl::Stmt *s);
   Value refine(Value value, const asl::Type *type);
+  Value refineResult(Value value, const asl::Type *type);
   SmallVector<Value> intBounds(const asl::IntType *type);
   Value guarded(Value value, ArrayRef<Value> conditions, Value fallback);
   Value unchecked(SmallVector<Value> &conditions, function_ref<Value()> eval);
@@ -837,6 +838,31 @@ Value BodyImporter::refine(Value value, const asl::Type *type) {
   return value;
 }
 
+/// Returns the result of a call with the facts of its type, which the
+/// specializer needs for the result of a cut. A tuple is rebuilt from its
+/// elements with their facts. An array gets no fact, since aslref leaves the
+/// parameters of the callee in the length of the type of the call.
+Value BodyImporter::refineResult(Value value, const asl::Type *type) {
+  const asl::Type *t = m.resolve(type).first;
+  if (isa_and_nonnull<asl::ArrayType>(t))
+    return value;
+  auto *tuple = dyn_cast_or_null<asl::TupleType>(t);
+  if (!tuple || failed)
+    return refine(value, type);
+  SmallVector<Value> elements;
+  bool changed = false;
+  for (auto [i, element] : llvm::enumerate(tuple->elements)) {
+    Value extracted = fieldOf(value, std::to_string(i));
+    elements.push_back(refineResult(extracted, element));
+    changed |= elements.back() != extracted;
+  }
+  if (changed)
+    return this->tuple(elements);
+  for (Value element : elements)
+    element.getDefiningOp()->erase();
+  return value;
+}
+
 /// Evaluates the length of an array, which is the number of labels when it
 /// names an enumeration.
 Value BodyImporter::arrayLength(const asl::Expr *length) {
@@ -1551,7 +1577,7 @@ std::optional<Value> BodyImporter::call(const asl::Call &call,
   }
   if (results.empty())
     return std::nullopt;
-  return e ? refine(results[0], e->type) : results[0];
+  return e ? refineResult(results[0], e->type) : results[0];
 }
 
 /// Imports `ZeroExtend{N}(Ones{k})` as the mask of the `k` low bits of `N`,

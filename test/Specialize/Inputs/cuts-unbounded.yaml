@@ -1,0 +1,6 @@
+cuts:
+  - Count
+functions:
+  - name: unbounded
+    function: instr_unbounded
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

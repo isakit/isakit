@@ -61,3 +61,38 @@ begin
   G = G + x;
   return x - y;
 end;
+
+// The result of a call that is a tuple is rebuilt from its elements with the
+// facts of their types. A tuple without facts is the result of the call.
+// CHECK-LABEL: func.func @Parts
+// CHECK: %[[PARTS:.*]] = call @Split(%[[N:.*]], %{{.*}}) :
+// CHECK-NEXT: %[[HIGH:.*]] = hw.struct_extract %[[PARTS]]["0"]
+// CHECK: %[[WIDE:.*]] = ap.bits.assume_width %[[HIGH]], %{{.*}}
+// CHECK-NEXT: %[[FLAG:.*]] = hw.struct_extract %[[PARTS]]["1"]
+// CHECK-NEXT: %[[COUNT:.*]] = hw.struct_extract %[[PARTS]]["2"]
+// CHECK: %[[SMALL:.*]] = ap.int.assume %[[COUNT]] in [%{{.*}} to %{{.*}}]
+// CHECK-NEXT: hw.struct_create (%[[WIDE]], %[[FLAG]], %[[SMALL]])
+// CHECK: %[[PLAIN:.*]] = call @Plain(
+// CHECK-NOT: hw.struct_create
+// CHECK: hw.struct_extract %[[PLAIN]]["0"]
+// CHECK-NOT: hw.struct_create
+// CHECK: return
+func Split{N}(x: bits(N)) => (bits(N), boolean, integer{0..3})
+begin
+  return (x, TRUE, 2);
+end;
+
+func Plain(n: integer) => (integer, boolean)
+begin
+  return (n, FALSE);
+end;
+
+func Parts(x: bits(8)) => integer
+begin
+  var y: bits(8);
+  var b: boolean;
+  var n: integer;
+  (y, b, n) = Split{8}(x);
+  (n, b) = Plain(n);
+  return n;
+end;
