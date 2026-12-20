@@ -8,6 +8,8 @@
 #ifndef ISAKIT_LEAN_EMITTER_H
 #define ISAKIT_LEAN_EMITTER_H
 
+#include "isakit/Model/Model.h"
+
 #include "mlir/IR/BuiltinOps.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/Support/raw_ostream.h"
@@ -20,17 +22,7 @@ namespace isakit::lean {
 
 /// An instruction of a program at its offset from the start of the program,
 /// with the instruction window that holds it.
-struct Instruction {
-  uint64_t offset;
-  llvm::APInt window;
-  /// The number of low bits of the window that the instruction occupies.
-  unsigned bits;
-  /// A description of the instruction for the listing of the program.
-  std::string comment;
-  /// The function that starts at the instruction, in a program of several
-  /// functions, or empty.
-  std::string label;
-};
+using Instruction = isakit::model::Instruction;
 
 struct EmitOptions {
   /// The namespace of the model.

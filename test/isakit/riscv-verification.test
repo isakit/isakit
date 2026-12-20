@@ -1,7 +1,7 @@
 ; The SMT and Lean models of RV64 instructions of the sail-riscv model support
 ; proofs about single instructions, and --program runs the functions of a
-; RISC-V ELF file, with compressed and full instructions, in a Lean model over
-; a flat memory that supports proofs about the functions.
+; RISC-V ELF file, with compressed and full instructions, in a Lean model and
+; an SMT relation over a flat memory that support proofs about the functions.
 ; REQUIRES: sail, sail-riscv, z3, lean, riscv-cc
 ; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
 ; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
@@ -41,6 +41,12 @@
 ; RUN: FileCheck %s --check-prefix=PROG < %t.prog.lean
 ; RUN: cat %t.prog.lean %S/Inputs/riscv_sum_pair.lean > %t.prog.full.lean
 ; RUN: cd %isakit_lean && %lean %t.prog.full.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
+; RUN:   --symbol=sum_pair --steps=6 --flat-memory -o %t.prog.smt2
+; RUN: FileCheck %s --check-prefix=PROG-SMT < %t.prog.smt2
+; RUN: cat %t.prog.smt2 %S/Inputs/riscv_sum_pair.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=PROG-Z3 --match-full-lines
 ; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
 ; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
 ; RUN:   --symbol=nonzero --namespace=NonZero -o %t.nonzero.lean
@@ -93,3 +99,11 @@
 ; PROG-NEXT: (0x6#64, 0x0000e190#32),  -- C_SD
 ; PROG-NEXT: (0x8#64, 0x00008082#32)   -- C_JR
 ; PROG-NEXT: ]
+
+; The relation of sum_pair fetches its compressed and full instructions at
+; their offsets from program.base over a flat memory.
+; PROG-SMT: ; isakit model of 5 roots over 6 steps
+; PROG-SMT-DAG: (declare-const program.base (_ BitVec 64))
+; PROG-SMT-DAG: (declare-const e0 (Array (_ BitVec 64) (_ BitVec 8)))
+; PROG-Z3: unsat
+; PROG-Z3-NEXT: sat

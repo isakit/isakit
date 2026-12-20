@@ -1,6 +1,7 @@
 ; Z3 confirms the relations of the roots of ops.mlir on fixed inputs and the
 ; order of their cuts, and rejects inputs outside the encodings, ranges, and
-; labels of the roots.
+; labels of the roots. It confirms the step relation of steps.mlir on fixed
+; programs over a flat memory.
 ; REQUIRES: z3
 ; RUN: isakit-smt %S/ops.mlir --root bits -o %t.bits.smt2
 ; RUN: cat %t.bits.smt2 %S/Inputs/bits.smt2 | %z3 -in \
@@ -23,6 +24,16 @@
 ; RUN: isakit-smt %S/ops.mlir --root switch -o %t.switch.smt2
 ; RUN: cat %t.switch.smt2 %S/Inputs/switch.smt2 | %z3 -in \
 ; RUN:   | FileCheck %s --check-prefix=SWITCH --match-full-lines
+; RUN: isakit-smt %S/steps.mlir --steps 4 --flat-memory -o %t.steps.smt2
+; RUN: cat %t.steps.smt2 %S/Inputs/steps.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=STEPS --match-full-lines
+; RUN: isakit-smt %S/Inputs/no-retired.mlir --steps 2 -o %t.no-retired.smt2
+; RUN: cat %t.no-retired.smt2 %S/Inputs/no-retired.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=NO-RETIRED --match-full-lines
+; RUN: isakit-smt %S/Inputs/pc32.mlir --steps 2 -o %t.pc32.smt2
+; RUN: echo "(check-sat)" >> %t.pc32.smt2
+; RUN: %z3 -in < %t.pc32.smt2 | FileCheck %s --check-prefix=PC32 \
+; RUN:   --match-full-lines
 
 ; BITS: unsat
 ; BITS-NEXT: unsat
@@ -56,3 +67,12 @@
 ; SWITCH-NEXT: unsat
 ; SWITCH-NEXT: unsat
 ; SWITCH-NEXT: unsat
+; STEPS: unsat
+; STEPS-NEXT: sat
+; STEPS-NEXT: unsat
+; STEPS-NEXT: unsat
+; STEPS-NEXT: unsat
+; STEPS-NEXT: unsat
+; NO-RETIRED: unsat
+; NO-RETIRED-NEXT: sat
+; PC32: sat

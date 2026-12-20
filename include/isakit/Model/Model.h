@@ -3,7 +3,8 @@
 // The parts of the backends that depend only on the static IR: the
 // preparation of the residual functions, the processor state that holds what
 // the roots read and write, the outcomes and payloads of the roots, their
-// encodings, and the names of cuts.
+// encodings and the root that decodes an instruction, the names of cuts, the
+// instructions of programs, and how a step advances the PC.
 //
 //===----------------------------------------------------------------------===//
 
@@ -68,6 +69,24 @@ std::optional<Encoding> encodingOf(mlir::func::FuncOp func);
 /// Returns the name of a cut from its callee, the setter flag, and its static
 /// parameters. Cuts with the same name may differ in their types.
 std::string cutName(isakit::isa::CutOp cut);
+
+/// An instruction of a program that a model runs.
+struct Instruction {
+  uint64_t offset;
+  llvm::APInt window;
+  /// The number of low bits of the window that the instruction occupies.
+  unsigned bits;
+  /// A description of the instruction for the listing of the program.
+  std::string comment;
+  /// The function that starts at the instruction, in a program of several
+  /// functions, or empty.
+  std::string label;
+};
+
+/// Returns the first root of a module whose encoding an instruction window
+/// matches, or null.
+mlir::func::FuncOp decodedRoot(llvm::ArrayRef<mlir::func::FuncOp> roots,
+                               const llvm::APInt &window);
 
 using Bounds = std::pair<llvm::APInt, llvm::APInt>;
 
@@ -146,6 +165,33 @@ private:
   llvm::StringMap<unsigned> fieldIndex;
   llvm::StringMap<Place> places;
 };
+
+/// How a step advances the PC past an instruction that retires without
+/// branching, which the Arm pseudocode does outside the instruction.
+struct Advance {
+  enum class Kind {
+    /// The model cannot advance the PC.
+    None,
+    /// The roots that retire write the PC themselves.
+    Self,
+    /// No root writes the PC, and the step adds 4 to it after a root that
+    /// retires.
+    Plain,
+    /// Every branch writes the field Branchtypetaken, and the step sets it to
+    /// the label BranchType_UNKNOWN before the root and adds 4 to the PC
+    /// after a root that retires and leaves the label.
+    Marker,
+  };
+  Kind kind = Kind::None;
+  /// The field of the PC, which is RIP in a model of x86-64 and PC in the
+  /// others.
+  std::string pc;
+  /// Why the model cannot advance the PC, for a model whose state has a PC.
+  std::string reason;
+};
+
+/// Returns how the step of a model advances the PC.
+Advance advanceOf(mlir::ModuleOp module, const Interface &iface);
 
 } // namespace isakit::model
 

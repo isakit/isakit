@@ -1,7 +1,7 @@
 //===- isakit-smt.cpp - Emit an SMT-LIB relation of the static IR ---------===//
 //
 // Reads the static IR that isakit-spec prints and writes an SMT-LIB relation
-// between the state before and after a root.
+// between the state before and after a root or a number of steps.
 //
 //===----------------------------------------------------------------------===//
 
@@ -38,6 +38,15 @@ static cl::opt<std::string> outputFilename("o", cl::desc("Output filename"),
 static cl::opt<std::string> root("root", cl::desc("The root of the relation"),
                                  cl::init(""));
 
+static cl::opt<unsigned> steps("steps",
+                               cl::desc("The number of steps of the relation"),
+                               cl::init(1));
+
+static cl::opt<bool> flatMemory(
+    "flat-memory",
+    cl::desc("Make the environment a flat memory of bytes that the memory "
+             "accesses read and write"));
+
 int main(int argc, char **argv) {
   InitLLVM init(argc, argv);
   cl::ParseCommandLineOptions(argc, argv, "isakit SMT backend\n");
@@ -63,6 +72,8 @@ int main(int argc, char **argv) {
   }
   isakit::smtlib::EmitOptions options;
   options.root = root;
+  options.steps = steps;
+  options.flatMemory = flatMemory;
   if (failed(isakit::smtlib::emit(*module, options, output.os(), errs())))
     return 1;
   output.keep();

@@ -79,9 +79,13 @@ void threadEnvironment(mlir::func::FuncOp func, mlir::Type env);
 void flattenControlFlow(mlir::func::FuncOp func);
 
 /// Converts a function without structured control flow to a function over
-/// SMT sorts.
-mlir::LogicalResult convertFunction(mlir::func::FuncOp func,
-                                    SortConverter &converter);
+/// SMT sorts. With a flat memory, the environment is an array of bytes that
+/// the memory accesses among the cuts read and write, and the callees of the
+/// memory accesses whose signatures are not recognized are appended to
+/// `fallbacks`.
+mlir::LogicalResult
+convertFunction(mlir::func::FuncOp func, SortConverter &converter,
+                bool flatMemory, llvm::SmallVectorImpl<std::string> &fallbacks);
 
 } // namespace isakit::smtlib
 

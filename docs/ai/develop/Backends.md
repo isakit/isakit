@@ -30,13 +30,23 @@ the interpreter. Lean output tests are in `test/Lean`.
 
 ## SMT-LIB
 
-`lib/SMT`. `Conversion.cpp` converts a root to CIRCT's `smt` dialect, and the
-emitter inlines it into a solver scope whose declared constants stand for the
-states, environments, instruction, and implementation choices, asserts the
-relation, and prints with CIRCT's `ExportSMTLIB` after a header with the logic
-and enumeration labels. Cuts become uninterpreted functions, one per result
-plus one for the next environment. Tests in `test/SMT` check the relations
-with Z3.
+`lib/SMT`. `Conversion.cpp` converts each root of the relation to CIRCT's
+`smt` dialect, with cuts as uninterpreted functions (one per result plus one
+for the next environment), or with `--flat-memory` as reads and writes of an
+array of bytes for the memory accesses and uninterpreted results for the
+others. `Emitter.cpp` selects the roots (one root, every root with an encoding,
+or the roots that decode the instructions of a program), records their ports
+before conversion, and inlines their bodies into a solver scope whose declared
+constants stand for the states, environments, instructions, outcomes, payloads,
+and implementation choices of each step. A step selects among the roots with
+`ite` by their encodings, or in a program by the offset of the PC, applies the
+advance of the PC that `advanceOf` in `lib/Model/Advance.cpp` shares with
+the Lean `stepAdvance`, retires Arm NOPs that end early, and keeps the state
+after a step that does not retire. ExportSMTLIB prints the scope after a
+header with the logic and enumeration labels. The user-facing shape is in
+[../using/SMT.md](../using/SMT.md). Tests in `test/SMT` check the relations
+with Z3, and the program tests in `test/isakit` prove `sum_pair` on each
+architecture.
 
 ## C
 

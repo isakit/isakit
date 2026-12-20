@@ -1,4 +1,5 @@
 add_llvm_library(IsakitModel
+  Advance.cpp
   Interface.cpp
   Prepare.cpp
 

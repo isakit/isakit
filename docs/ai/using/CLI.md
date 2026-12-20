@@ -49,7 +49,9 @@ The backend is chosen with `--emit=mlir|lean|smt|c` or from the extension of
 | `-o FILE.lean`, `--namespace=NS` | Lean model in namespace `NS` (may be dotted) |
 | `--lean-project=DIR` | Lake project with the model and the `Isakit` library, built with `lake build` |
 | `--lean-tests=N` | append N `#guard` checks of the model against the interpreter |
-| `-o FILE.smt2`, `--root=NAME` | SMT-LIB relation of one root, which may be omitted when there is only one |
+| `-o FILE.smt2`, `--root=NAME` | SMT-LIB relation of one root, or of the step of every root without `--root` (see [SMT.md](SMT.md)) |
+| `--steps=N` | SMT-LIB step relation over N steps |
+| `--flat-memory` | SMT-LIB relation whose environment is a flat memory of bytes |
 | `-o FILE.c`, `--c-parts=N` | C model, with roots spread over N files |
 | `--c-project=DIR` | C model, the user-mode runtime, and a Makefile that builds `isakit-user` |
 | `--c-checks=N` | program that checks the C model against the interpreter |
@@ -69,8 +71,9 @@ with selection.
   and exits.
 * `--program=ELF --symbol=NAME` selects every distinct instruction of a
   function of an AArch64, RISC-V, or x86-64 ELF file and adds the program
-  definitions to a Lean model (see [Lean.md](Lean.md)). `--symbol` may be
-  repeated for functions of one section.
+  definitions to a Lean model (see [Lean.md](Lean.md)), or makes the steps of
+  an SMT-LIB relation fetch the instructions of the program (see
+  [SMT.md](SMT.md)). `--symbol` may be repeated for functions of one section.
 
 Marking many encoding bits free gives a larger model. Fix the bits you do not
 need to vary.

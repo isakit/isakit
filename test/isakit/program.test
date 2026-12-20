@@ -1,8 +1,9 @@
 ; --program gives one root for each instruction word of a function of an ELF
 ; file, and the Lean model lists the program, runs it with an environment of
 ; flat memory, and supports a proof about the function with the lemmas of
-; isakit_exec.
-; REQUIRES: aslref, arm-asl, lean, aarch64-cc
+; isakit_exec. The SMT relation of a program fetches the instruction of each
+; step at the PC and supports a proof about the function over a flat memory.
+; REQUIRES: aslref, arm-asl, lean, aarch64-cc, z3
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
 ; RUN:   %t.msgpack %arm_files
 ; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
@@ -17,6 +18,13 @@
 ; RUN: FileCheck %s < %t.lean
 ; RUN: cat %t.lean %S/Inputs/sum_pair.lean > %t.full.lean
 ; RUN: cd %isakit_lean && %lean %t.full.lean
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=sum_pair \
+; RUN:   --steps=6 --flat-memory -o %t.smt2
+; RUN: FileCheck %s --check-prefix=SMT < %t.smt2
+; RUN: not grep "declare-fun cut.Mem" %t.smt2
+; RUN: cat %t.smt2 %S/Inputs/sum_pair.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=Z3 --match-full-lines
 ; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
 ; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=unallocated \
 ; RUN:   -o %t.unallocated.lean 2>&1 | FileCheck %s --check-prefix=WARNING
@@ -159,3 +167,13 @@
 ; TWICE: error: the symbol two_entry is given twice
 ; OVERLAP: error: the functions two_helper and two_inner overlap
 ; SECTIONS: error: the functions two_entry and other_section are in different sections
+
+; The relation of sum_pair declares the load address of the program and a
+; flat memory, and fetches the instruction of each step at its offset.
+; SMT: ; isakit model of 5 roots over 6 steps
+; SMT-DAG: (declare-const program.base (_ BitVec 64))
+; SMT-DAG: (declare-const e0 (Array (_ BitVec 64) (_ BitVec 8)))
+; SMT-DAG: (declare-const enc5 (_ BitVec 32))
+; SMT-DAG: (declare-const s6.PC (_ BitVec 64))
+; Z3: unsat
+; Z3-NEXT: sat

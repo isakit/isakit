@@ -1,8 +1,9 @@
 ; The SMT and Lean models of x86-64 instructions of the SDM in user mode
 ; support proofs about single instructions, and --program runs the functions
 ; of an x86-64 ELF file, split at the lengths of their instructions, in a Lean
-; model over a flat memory that supports proofs about the functions, with the
-; instructions that no form of the encoding tree holds decoded by the SDM.
+; model and an SMT relation over a flat memory that support proofs about the
+; functions, with the instructions that no form of the encoding tree holds
+; decoded by the SDM.
 ; REQUIRES: iii-serialize, intel-sdm, z3, lean, x86_64-cc
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
@@ -54,6 +55,13 @@
 ; RUN: FileCheck %s --check-prefix=PROG < %t/sum_pair.lean
 ; RUN: cat %t/sum_pair.lean %S/Inputs/x86_sum_pair.lean > %t/sum_pair.full.lean
 ; RUN: cd %isakit_lean && %lean %t/sum_pair.full.lean
+; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=sum_pair --steps=5 --flat-memory -o %t/sum_pair.smt2 \
+; RUN:   2> /dev/null
+; RUN: FileCheck %s --check-prefix=PROG-SMT < %t/sum_pair.smt2
+; RUN: cat %t/sum_pair.smt2 %S/Inputs/x86_sum_pair.smt2 \
+; RUN:   | %z3 -in | FileCheck %s --check-prefix=PROG-Z3 --match-full-lines
 ; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=nonzero --namespace=NonZero -o %t/nonzero.lean 2> /dev/null
@@ -151,3 +159,12 @@
 ; CONSTANT: s.RIP - (16#64)
 
 ; WINDOW: error: the instructions of {{.*}}program.o need an instruction window of 120 bits
+
+; The relation of sum_pair fetches a window of 120 bits at RIP for each step
+; over a flat memory.
+; PROG-SMT: ; isakit model of 4 roots over 5 steps
+; PROG-SMT-DAG: (declare-const program.base (_ BitVec 64))
+; PROG-SMT-DAG: (declare-const enc4 (_ BitVec 120))
+; PROG-SMT-DAG: (declare-const e0 (Array (_ BitVec 64) (_ BitVec 8)))
+; PROG-Z3: unsat
+; PROG-Z3-NEXT: sat

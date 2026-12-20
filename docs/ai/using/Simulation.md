@@ -34,13 +34,4 @@ and the specification.
 
 ## SMT-LIB relations
 
-`isakit -o model.smt2 --root=NAME` writes a relation between the state before
-and after one root. The file declares constants for the state before (`s0.*`)
-and after (`s1.*`), the environment (`e0`, `e1`), the instruction (`enc0`),
-the outcome (`outcome1`), and the implementation choices (`impdef.*`). Cuts
-are uninterpreted functions (`cut.<name>`), and enumeration labels are
-`define-fun` constants such as `Outcome.Retired`. It asserts the valid ranges
-of the initial state and then the relation, and ends without `check-sat`, so a
-goal can be appended. The logic is the smallest of `QF_BV`, `QF_UFBV`,
-`QF_ABV`, and `QF_AUFBV` that covers the file. State paths are named as in the
-Lean model with leading underscores dropped, so `PSTATE.N` is `s0.PSTATE.N`.
+The SMT-LIB output is described in [SMT.md](SMT.md).

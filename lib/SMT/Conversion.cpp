@@ -7,7 +7,9 @@
 // Aggregates, enumerations, arith, and the remaining operations have patterns
 // here, written for values that a structure turns into several. A cut
 // becomes uninterpreted functions of the environment and its operands, and a
-// choice a declared constant.
+// choice a declared constant. With a flat memory, the environment is an array
+// of bytes, the memory accesses of the user configurations read and write it,
+// and the other cuts leave it unchanged.
 //
 //===----------------------------------------------------------------------===//
 
@@ -722,11 +724,208 @@ void clampLabels(OpBuilder &b, Location loc, const SortConverter &converter,
   values = values.drop_front(count);
 }
 
+/// Returns a 64-bit constant.
+Value constant64(OpBuilder &b, Location loc, uint64_t value) {
+  return smt::BVConstantOp::create(b, loc, value, 64);
+}
+
+/// Returns the `width` bits at an address of a flat memory, with the byte at
+/// the address least significant.
+Value readMemory(OpBuilder &b, Location loc, Value memory, Value address,
+                 unsigned width) {
+  Value result;
+  for (unsigned i = 0; i < width / 8; ++i) {
+    Value at = i ? smt::BVAddOp::create(b, loc, address, constant64(b, loc, i))
+                 : address;
+    Value byte = smt::ArraySelectOp::create(b, loc, memory, at);
+    result = result ? smt::ConcatOp::create(b, loc, byte, result) : byte;
+  }
+  return result;
+}
+
+/// Returns a flat memory with the bytes of a value at an address, the least
+/// significant byte at the address.
+Value writeMemory(OpBuilder &b, Location loc, Value memory, Value address,
+                  Value value) {
+  unsigned width = cast<smt::BitVectorType>(value.getType()).getWidth();
+  auto byteType = smt::BitVectorType::get(b.getContext(), 8);
+  for (unsigned i = 0; i < width / 8; ++i) {
+    Value at = i ? smt::BVAddOp::create(b, loc, address, constant64(b, loc, i))
+                 : address;
+    Value byte = smt::ExtractOp::create(b, loc, byteType, 8 * i, value);
+    memory = smt::ArrayStoreOp::create(b, loc, memory, at, byte);
+  }
+  return memory;
+}
+
+/// The callees of the memory accesses that a flat memory answers.
+constexpr llvm::StringLiteral memoryCallees[] = {
+    "Mem",          "X86::Read_Memory", "X86::Write_Memory", "mem_read",
+    "mem_write_ea", "mem_write_value",  "exception_vaddr"};
+
+/// The results and the next memory of a cut on a flat memory.
+struct MemoryEffect {
+  SmallVector<SmallVector<Value>> results;
+  Value memory;
+};
+
+/// Returns the effect of a cut that accesses a flat memory, which is one of
+/// the memory accesses that the Lean model answers from Isakit.Memory, or
+/// nothing for another cut.
+std::optional<MemoryEffect> memoryEffect(OpBuilder &b, Location loc,
+                                         const SortConverter &converter,
+                                         ISA::CutOp op,
+                                         ArrayRef<ValueRange> args) {
+  Value memory = args.back().front();
+  SmallVector<Type> ops(op.getArgs().drop_back().getTypes());
+  SmallVector<Type> results(op.getResults().drop_back().getTypes());
+  StringRef callee = op.getCallee();
+  auto byteWidth = [](Type type) -> std::optional<unsigned> {
+    auto integer = dyn_cast_or_null<IntegerType>(type);
+    if (!integer || integer.getWidth() == 0 || integer.getWidth() % 8)
+      return std::nullopt;
+    return integer.getWidth();
+  };
+  // The flattened values of a field of a structure operand, if it has one
+  // of a type.
+  auto field = [&](unsigned operand, StringRef name,
+                   Type type) -> std::optional<ValueRange> {
+    auto structType = dyn_cast<hw::StructType>(ops[operand]);
+    if (!structType)
+      return std::nullopt;
+    for (auto [i, f] : llvm::enumerate(structType.getElements()))
+      if (f.name.getValue() == name && f.type == type)
+        return args[operand].slice(fieldOffset(converter, structType, i),
+                                   converter.sorts(type).size());
+    return std::nullopt;
+  };
+  auto i64 = IntegerType::get(op.getContext(), 64);
+  auto address = [&](unsigned operand, StringRef name) -> std::optional<Value> {
+    if (std::optional<ValueRange> v = field(operand, name, i64))
+      return v->front();
+    return std::nullopt;
+  };
+  // The type of the value of a `result` structure of three fields named tag,
+  // Ok, and Err, or null.
+  auto fieldOf = [](hw::StructType type, StringRef name) -> Type {
+    for (auto f : type.getElements())
+      if (f.name.getValue() == name)
+        return f.type;
+    return {};
+  };
+  auto okType = [&](Type type) -> Type {
+    auto structType = dyn_cast<hw::StructType>(type);
+    if (!structType || structType.getElements().size() != 3)
+      return {};
+    auto tag = dyn_cast_or_null<ISA::EnumType>(fieldOf(structType, "tag"));
+    if (!tag ||
+        !llvm::is_contained(tag.getLabels(),
+                            StringAttr::get(op.getContext(), "Ok")) ||
+        !fieldOf(structType, "Err"))
+      return {};
+    return fieldOf(structType, "Ok");
+  };
+  // The flattened `result` structure of type `type` with the value Ok.
+  auto ok = [&](Type type, ArrayRef<Value> value) {
+    SmallVector<Value> values;
+    for (auto f : cast<hw::StructType>(type).getElements()) {
+      if (f.name.getValue() == "tag") {
+        auto tag = cast<ISA::EnumType>(f.type);
+        values.push_back(smt::BVConstantOp::create(
+            b, loc, *converter.labelIndex(tag, "Ok"),
+            converter.enumWidth(tag)));
+      } else if (f.name.getValue() == "Ok") {
+        values.append(value.begin(), value.end());
+      } else {
+        values.append(converter.defaults(b, loc, f.type));
+      }
+    }
+    return values;
+  };
+
+  if (callee == "Mem") {
+    unsigned at = op.getSetter() ? 1 : 0;
+    std::optional<unsigned> width = byteWidth(
+        op.getSetter() ? (ops.empty() ? Type() : ops.front())
+                       : (results.empty() ? Type() : results.front()));
+    if (ops.size() != at + 2 || !ops[at].isInteger(64) ||
+        results.size() != (op.getSetter() ? 0u : 1u) || !width)
+      return std::nullopt;
+    if (op.getSetter())
+      return MemoryEffect{{},
+                          writeMemory(b, loc, memory, args[1].front(),
+                                      args[0].front())};
+    return MemoryEffect{
+        {{readMemory(b, loc, memory, args[0].front(), *width)}}, memory};
+  }
+  if (callee == "X86::Read_Memory" && ops.size() == 2 &&
+      ops[0].isInteger(64) && results.size() == 1) {
+    std::optional<unsigned> width = byteWidth(results.front());
+    if (!width)
+      return std::nullopt;
+    return MemoryEffect{
+        {{readMemory(b, loc, memory, args[0].front(), *width)}}, memory};
+  }
+  if (callee == "X86::Write_Memory" && ops.size() == 3 &&
+      ops[0].isInteger(64) && byteWidth(ops[2]) && results.empty())
+    return MemoryEffect{
+        {}, writeMemory(b, loc, memory, args[0].front(), args[2].front())};
+  if (callee == "mem_read" && ops.size() == 8 && results.size() == 1) {
+    std::optional<Value> at = address(3, "Physaddr");
+    std::optional<unsigned> width = byteWidth(okType(results.front()));
+    if (!at || !width)
+      return std::nullopt;
+    return MemoryEffect{
+        {ok(results.front(), {readMemory(b, loc, memory, *at, *width)})},
+        memory};
+  }
+  if (callee == "mem_write_ea" && ops.size() == 8 && results.size() == 1 &&
+      address(0, "Physaddr") && okType(results.front()))
+    return MemoryEffect{
+        {ok(results.front(),
+            converter.defaults(b, loc, okType(results.front())))},
+        memory};
+  if (callee == "mem_write_value" && ops.size() == 9 && byteWidth(ops[2]) &&
+      results.size() == 1 && okType(results.front()) &&
+      okType(results.front()).isInteger(1)) {
+    std::optional<Value> at = address(0, "Physaddr");
+    if (!at)
+      return std::nullopt;
+    return MemoryEffect{
+        {ok(results.front(), {smt::BVConstantOp::create(b, loc, 1, 1)})},
+        writeMemory(b, loc, memory, *at, args[2].front())};
+  }
+  if (callee == "exception_vaddr" && ops.size() == 4 && results.size() == 1 &&
+      results.front().isInteger(64)) {
+    std::optional<Value> virt = address(1, "Virtaddr");
+    std::optional<Value> base = address(2, "Physaddr");
+    std::optional<Value> phys = address(3, "Physaddr");
+    if (!virt || !base || !phys)
+      return std::nullopt;
+    Value offset = smt::BVAddOp::create(
+        b, loc, *phys, smt::BVNegOp::create(b, loc, *base));
+    return MemoryEffect{{{smt::BVAddOp::create(b, loc, *virt, offset)}},
+                        memory};
+  }
+  return std::nullopt;
+}
+
 /// A cut with the environment as its last operand and result becomes an
 /// uninterpreted function of the environment and the other operands for
-/// each sort of its results and one for the next environment.
+/// each sort of its results and one for the next environment. With a flat
+/// memory, a memory access reads or writes the memory, and another cut leaves
+/// it unchanged and has no function for it.
 struct CutPattern : Pattern<ISA::CutOp> {
-  using Pattern::Pattern;
+  CutPattern(SortConverter &converter, MLIRContext *context, bool flatMemory,
+             SmallVectorImpl<std::string> &fallbacks)
+      : Pattern(converter, context), flatMemory(flatMemory),
+        fallbacks(fallbacks) {}
+
+  bool flatMemory;
+  /// The callees of the memory accesses whose signatures memoryEffect does
+  /// not recognize.
+  SmallVectorImpl<std::string> &fallbacks;
+
   LogicalResult
   matchAndRewrite(ISA::CutOp op, OneToNOpAdaptor adaptor,
                   ConversionPatternRewriter &rewriter) const override {
@@ -735,6 +934,16 @@ struct CutPattern : Pattern<ISA::CutOp> {
       return failure();
     Location loc = op.getLoc();
     ArrayRef<ValueRange> args = adaptor.getArgs();
+    if (flatMemory) {
+      if (std::optional<MemoryEffect> effect =
+              memoryEffect(rewriter, loc, sorts(), op, args)) {
+        effect->results.push_back({effect->memory});
+        rewriter.replaceOpWithMultiple(op, std::move(effect->results));
+        return success();
+      }
+      if (llvm::is_contained(memoryCallees, op.getCallee()))
+        fallbacks.push_back(op.getCallee().str());
+    }
     SmallVector<Value> operands(args.back());
     for (ValueRange arg : args.drop_back())
       operands.append(arg.begin(), arg.end());
@@ -771,7 +980,10 @@ struct CutPattern : Pattern<ISA::CutOp> {
       clampLabels(rewriter, loc, sorts(), result.getType(), rest);
       results.push_back(std::move(values));
     }
-    results.push_back({apply(args.back().front().getType(), envName)});
+    if (flatMemory)
+      results.push_back({args.back().front()});
+    else
+      results.push_back({apply(args.back().front().getType(), envName)});
     rewriter.replaceOpWithMultiple(op, std::move(results));
     return success();
   }
@@ -815,7 +1027,10 @@ struct PoisonPattern : Pattern<ub::PoisonOp> {
 } // namespace
 
 LogicalResult isakit::smtlib::convertFunction(func::FuncOp func,
-                                              SortConverter &converter) {
+                                              SortConverter &converter,
+                                              bool flatMemory,
+                                              SmallVectorImpl<std::string>
+                                                  &fallbacks) {
   MLIRContext *context = func.getContext();
   ConversionTarget target(*context);
   target.addLegalDialect<smt::SMTDialect>();
@@ -848,7 +1063,8 @@ LogicalResult isakit::smtlib::convertFunction(func::FuncOp func,
            StructExtractPattern, StructInjectPattern, StructExplodePattern,
            ArrayCreatePattern, ArrayGetPattern, ArrayInjectPattern,
            AggregateConstantPattern, EnumConstantPattern, EnumEqPattern,
-           CutPattern, ArbitraryPattern, PoisonPattern>(converter, context);
+           ArbitraryPattern, PoisonPattern>(converter, context);
+  patterns.add<CutPattern>(converter, context, flatMemory, fallbacks);
   // The branches of the flattened control flow repeat many computations.
   PassManager simplify(context, func::FuncOp::getOperationName());
   simplify.addPass(createCanonicalizerPass());

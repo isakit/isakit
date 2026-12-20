@@ -1262,57 +1262,20 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
 
 /// Returns the field of the state that holds the address of the instruction,
 /// which is RIP in a model of x86-64 and PC in the others, or an empty string.
-std::string Emitter::pcField() const {
-  for (StringRef name : {"PC", "RIP"})
-    if (llvm::any_of(iface->fields,
-                     [&](const StateField &f) { return f.name == name; }))
-      return name.str();
-  return "";
-}
+std::string Emitter::pcField() const { return advanceOf(module, *iface).pc; }
 
 /// Writes `stepAdvance`, which runs `step` and advances the PC past an
 /// instruction that retires without branching, and returns whether the model
-/// has it. A model whose state has no PC or whose roots never retire has no
-/// `stepAdvance`. A model of a Sail specification or of the SDM whose roots
-/// that retire all write the PC has `stepAdvance` equal to `step`. Otherwise,
-/// a model whose instruction window is not a word of 32 bits has no
-/// `stepAdvance`, and neither has one whose roots write the PC without a way
-/// to tell a branch apart.
+/// has it.
 bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
-  auto hasField = [&](StringRef name) {
-    return llvm::any_of(iface->fields,
-                        [&](const StateField &f) { return f.name == name; });
-  };
-  std::string pc = pcField();
-  if (pc.empty() || !llvm::is_contained(iface->outcomes, "Retired"))
+  Advance advance = advanceOf(module, *iface);
+  if (advance.kind == Advance::Kind::None) {
+    if (!advance.reason.empty())
+      err << "lean warning: no stepAdvance, since " << advance.reason << "\n";
     return false;
-  // The roots of a Sail specification that retire write the PC, as the roots
-  // of spec/riscv/isakit.sail do through tick_pc, and so do those of the SDM,
-  // whose step writes RIP.
-  auto writesPC = [&](func::FuncOp func) {
-    for (unsigned i = 0; i < func.getNumResults(); ++i) {
-      auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
-      if (output && output.getValue().starts_with("global:") &&
-          iface->placeOf(output.getValue()).field == pc)
-        return true;
-    }
-    return false;
-  };
-  auto retires = [](func::FuncOp func) {
-    auto outcome = func.getNumResults()
-                       ? llvm::dyn_cast<ISA::EnumType>(
-                             func.getFunctionType().getResult(0))
-                       : ISA::EnumType();
-    return outcome &&
-           llvm::is_contained(outcome.getLabels(),
-                              StringAttr::get(outcome.getContext(), "Retired"));
-  };
-  auto frontend = module->getAttrOfType<StringAttr>("isa.frontend");
-  if (frontend &&
-      (frontend.getValue() == "sail" || frontend.getValue() == "intel") &&
-      llvm::all_of(iface->roots, [&](func::FuncOp func) {
-        return !retires(func) || writesPC(func);
-      })) {
+  }
+  std::string pc = advance.pc;
+  if (advance.kind == Advance::Kind::Self) {
     os << "/-- Runs `step`, whose roots advance the " << pc
        << " themselves. -/\n";
     os << "def stepAdvance {E : Type} [Env E] (s : State) (e : E) "
@@ -1320,38 +1283,6 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
        << windowType() << ") : Result E :=\n";
     os << "  step s e instr\n\n";
     return true;
-  }
-  if (iface->window != 32 || pc != "PC")
-    return false;
-  // Every branch writes Branchtypetaken through Hint_Branch, so a label that
-  // no branch writes shows that the instruction did not branch. Without the
-  // field, a root that writes the PC is a branch that the model cannot tell
-  // apart, as when Hint_Branch is cut.
-  std::string marker;
-  if (hasField("Branchtypetaken")) {
-    auto enumType =
-        llvm::dyn_cast<ISA::EnumType>(iface->field("Branchtypetaken").type);
-    if (!enumType ||
-        !llvm::is_contained(
-            enumType.getLabels(),
-            StringAttr::get(enumType.getContext(), "BranchType_UNKNOWN"))) {
-      err << "lean warning: no stepAdvance, since BranchType has no label "
-             "BranchType_UNKNOWN\n";
-      return false;
-    }
-    marker = typeName(enumType) + ".BranchType_UNKNOWN";
-  } else {
-    for (func::FuncOp func : iface->roots)
-      for (unsigned i = 0; i < func.getNumResults(); ++i) {
-        auto output = func.getResultAttrOfType<StringAttr>(i, "isa.output");
-        if (output && output.getValue().starts_with("global:") &&
-            iface->placeOf(output.getValue()).field == "PC") {
-          err << "lean warning: no stepAdvance, since the root "
-              << func.getSymName()
-              << " writes the PC and the state has no Branchtypetaken\n";
-          return false;
-        }
-      }
   }
   std::string payloads;
   for (auto &[name, type] : iface->payloads)
@@ -1361,13 +1292,15 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
         "instruction. -/\n";
   os << "def stepAdvance {E : Type} [Env E] (s : State) (e : E) "
         "(instr : BitVec 32) : Result E :=\n";
-  if (marker.empty()) {
+  if (advance.kind == Advance::Kind::Plain) {
     os << "  match step s e instr with\n";
     os << "  | ⟨o, s', e'" << payloads << "⟩ =>\n";
     os << "    ⟨o, { s' with PC := if o = .Retired then s.PC + 4 else s'.PC }, e'"
        << payloads << "⟩\n\n";
     return true;
   }
+  std::string marker =
+      typeName(iface->field("Branchtypetaken").type) + ".BranchType_UNKNOWN";
   // The test for a branch is inside the fields of the state, so that the
   // outcome of a branch on a condition that a proof leaves symbolic is still
   // the outcome of the root.
@@ -1725,13 +1658,8 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
       continue;
     std::string w = windowLiteral(inst.window);
     std::string selected = "{ outcome := .Undecoded, state := s, env := e }";
-    for (func::FuncOp func : iface->roots) {
-      std::optional<Encoding> encoding = encodingOf(func);
-      if (encoding && encoding->matches(inst.window)) {
-        selected = rootName(func) + " s e " + w;
-        break;
-      }
-    }
+    if (func::FuncOp func = decodedRoot(iface->roots, inst.window))
+      selected = rootName(func) + " s e " + w;
     os << "@[isakit_exec] theorem step_" << digits
        << " {E : Type} [Env E] (s : State) (e : E) :\n";
     os << "    step s e " << w << " = " << selected

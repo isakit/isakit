@@ -126,6 +126,17 @@ static cl::opt<std::string>
                      "the configuration has one"),
             cl::init(""), cl::cat(category));
 
+static cl::opt<unsigned>
+    smtSteps("steps",
+             cl::desc("Number of steps of the SMT-LIB step relation"),
+             cl::init(1), cl::cat(category));
+
+static cl::opt<bool> flatMemory(
+    "flat-memory",
+    cl::desc("Make the environment of the SMT-LIB relation a flat memory of "
+             "bytes that the memory accesses read and write"),
+    cl::cat(category));
+
 static cl::list<std::string>
     selections("select",
                cl::desc("Select the encodings of a pattern or a name, besides "
@@ -146,9 +157,9 @@ static cl::opt<std::string> encodingsOf(
 
 static cl::opt<std::string>
     programFilename("program",
-                    cl::desc("AArch64 or RISC-V ELF file whose functions "
-                             "--symbol the Lean model runs, with one root for "
-                             "each instruction"),
+                    cl::desc("AArch64, RISC-V, or x86-64 ELF file whose "
+                             "functions --symbol the Lean or SMT model runs, "
+                             "with one root for each instruction"),
                     cl::value_desc("file"), cl::cat(category));
 
 static cl::list<std::string> programSymbols(
@@ -913,6 +924,10 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
     std::vector<std::string> args = {staticIR};
     if (!smtRoot.empty())
       args.insert(args.end(), {"--root", smtRoot});
+    if (smtSteps.getNumOccurrences())
+      args.insert(args.end(), {"--steps", std::to_string(smtSteps)});
+    if (flatMemory)
+      args.push_back("--flat-memory");
     args.insert(args.end(), {"-o", std::string(outputFilename)});
     print("isakit-smt", args);
     return;
@@ -1293,9 +1308,11 @@ static std::optional<EmitKind> validate() {
     if (!configFilename.empty() || !selections.empty() ||
         !programFilename.empty() || emit != EmitKind::Default ||
         !leanProject.empty() || !cProject.empty() || !smtRoot.empty() ||
+        smtSteps.getNumOccurrences() || flatMemory ||
         outputFilename != "-") {
       error("--run takes no --config, --select, --program, --emit, "
-            "--lean-project, --c-project, --root, or -o");
+            "--lean-project, --c-project, --root, --steps, --flat-memory, "
+            "or -o");
       return std::nullopt;
     }
     return EmitKind::Default;
@@ -1311,8 +1328,9 @@ static std::optional<EmitKind> validate() {
   }
   if (!programFilename.empty()) {
     if (!cProject.empty() ||
-        (emit != EmitKind::Default && emit != EmitKind::Lean)) {
-      error("--program requires the Lean backend");
+        (emit != EmitKind::Default && emit != EmitKind::Lean &&
+         emit != EmitKind::SMT)) {
+      error("--program requires the Lean or SMT backend");
       return std::nullopt;
     }
     if (printCommands) {
@@ -1337,6 +1355,10 @@ static std::optional<EmitKind> validate() {
     }
     if (!smtRoot.empty()) {
       error("--root selects the root of an SMT-LIB relation");
+      return std::nullopt;
+    }
+    if (smtSteps.getNumOccurrences() || flatMemory) {
+      error("--steps and --flat-memory require the SMT backend");
       return std::nullopt;
     }
     return EmitKind::C;
@@ -1364,6 +1386,10 @@ static std::optional<EmitKind> validate() {
       error("--root selects the root of an SMT-LIB relation");
       return std::nullopt;
     }
+    if (smtSteps.getNumOccurrences() || flatMemory) {
+      error("--steps and --flat-memory require the SMT backend");
+      return std::nullopt;
+    }
     return EmitKind::Lean;
   }
   if (kind == EmitKind::Default) {
@@ -1372,8 +1398,9 @@ static std::optional<EmitKind> validate() {
            : isCFile(outputFilename)   ? EmitKind::C
                                        : EmitKind::Lean;
   }
-  if (!programFilename.empty() && kind != EmitKind::Lean) {
-    error("--program requires the Lean backend");
+  if (!programFilename.empty() && kind != EmitKind::Lean &&
+      kind != EmitKind::SMT) {
+    error("--program requires the Lean or SMT backend");
     return std::nullopt;
   }
   if (kind == EmitKind::C && !isCFile(outputFilename)) {
@@ -1387,6 +1414,10 @@ static std::optional<EmitKind> validate() {
   }
   if (!smtRoot.empty() && kind != EmitKind::SMT) {
     error("--root selects the root of an SMT-LIB relation");
+    return std::nullopt;
+  }
+  if ((smtSteps.getNumOccurrences() || flatMemory) && kind != EmitKind::SMT) {
+    error("--steps and --flat-memory require the SMT backend");
     return std::nullopt;
   }
   if (kind == EmitKind::MLIR && !inputFilename.empty()) {
@@ -1551,6 +1582,12 @@ int main(int argc, char **argv) {
     StageTimer timer("emit smt");
     isakit::smtlib::EmitOptions options;
     options.root = smtRoot;
+    options.steps = smtSteps;
+    options.flatMemory = flatMemory;
+    if (!programFilename.empty()) {
+      options.symbols.assign(programSymbols.begin(), programSymbols.end());
+      options.instructions = std::move(instructions);
+    }
     std::string relation;
     llvm::raw_string_ostream os(relation);
     if (failed(isakit::smtlib::emit(*staticModule, options, os, errs())))

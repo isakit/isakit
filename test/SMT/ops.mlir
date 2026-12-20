@@ -18,7 +18,7 @@
 // RUN: not isakit-smt %s 2>&1 | FileCheck %s --check-prefix=ROOTS
 // RUN: not isakit-smt %s --root none 2>&1 | FileCheck %s --check-prefix=NONE
 
-// ROOTS: smt error: the module has 8 roots, and --root selects one
+// ROOTS: smt error: the global Z has different types in different roots
 // NONE: smt error: the module has no root none
 
 !O = !isa.enum<"Outcome", ["Retired"]>

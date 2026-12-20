@@ -33,7 +33,8 @@ Lean proof.
 | Write or change a configuration | [using/Configuration.md](using/Configuration.md) |
 | Understand a generated Lean model, including models of ELF functions | [using/Lean.md](using/Lean.md) |
 | Structure and write proofs about machine code | [using/Proofs.md](using/Proofs.md) |
-| Build and run a C simulator, or use the SMT-LIB output | [using/Simulation.md](using/Simulation.md) |
+| Build and run a C simulator | [using/Simulation.md](using/Simulation.md) |
+| Use the SMT-LIB output, including relations of ELF functions | [using/SMT.md](using/SMT.md) |
 
 ## Developing ISAKit
 
