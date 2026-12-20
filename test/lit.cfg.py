@@ -127,18 +127,21 @@ if os.path.exists(os.path.join(intel_sdm, "data", "versions.json")):
     config.substitutions.append(("%intel_sdm", intel_sdm))
 
 # Generated C models compile with a compiler that supports C23 bit-precise
-# integers.
+# integers. Clang limits them to 128 bits on AArch64 without the flag.
 cc = shutil.which("clang")
+cc_flags = ["-std=c23"]
+if platform.machine() in ("aarch64", "arm64"):
+    cc_flags += ["-Xclang", "-fexperimental-max-bitint-width=8388608"]
 if cc:
     probe = subprocess.run(
-        [cc, "-std=c23", "-fsyntax-only", "-x", "c", "-"],
-        input=b"unsigned _BitInt(100) x;\n",
+        [cc, *cc_flags, "-fsyntax-only", "-x", "c", "-"],
+        input=b"unsigned _BitInt(512) x;\n",
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     if probe.returncode == 0:
         config.available_features.add("c-compiler")
-        config.substitutions.append(("%cc", cc + " -std=c23"))
+        config.substitutions.append(("%cc", " ".join([cc, *cc_flags])))
 
 # The x86-64 user-mode runtime runs programs that clang builds for x86-64
 # Linux and lld links.
