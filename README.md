@@ -51,7 +51,7 @@ optimize large ISA specifications at practical speeds.
 
 # Examples
 
-## AWS-LC Lean Proofs and QBE-TV
+## AWS-LC Lean Proofs and QBE Equivalence
 
 Beyond some simple examples listed below, we also have some larger demos:
     
@@ -61,7 +61,7 @@ Lean proofs of the correctness of various routines from the
 displays ISAKit on production-grade software, providing real-world formal
 verification.
 
-2. [isakit/qbe-tv](https://github.com/isakit/qbe-tv): Example SMT proofs that
+2. [isakit/qbe-equiv](https://github.com/isakit/qbe-equiv): Example SMT proofs that
 perform cross-ISA equivalence checks on QBE code generation. This demo uses an
 SMT solver to prove that the x86-64, AArch64, and RISC-V instructions generated
 by QBE for various functions are all equivalent.
