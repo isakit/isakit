@@ -1,0 +1,73 @@
+; --inst and --asm select instructions given in hexadecimal or as assembly
+; text, in place of the selections of the configuration, which is the
+; linux-user configuration of the target unless --config names another. A
+; root takes the name of its encoding, or the name of its instruction when an
+; earlier root has the encoding.
+; REQUIRES: aslref, arm-asl
+; RUN: rm -rf %t && mkdir -p %t/root/aarch64/configs
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t/root/aarch64/aarch64-2026-06.msgpack %arm_files
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 \
+; RUN:   %t/root/aarch64/aarch64-2026-06-encodings.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: cp %isakit_src/spec/aarch64/el0.yaml \
+; RUN:   %isakit_src/spec/aarch64/linux-user.yaml %t/root/aarch64/configs
+; RUN: cd %t
+;
+; RUN: isakit --sysroot=root --target=aarch64 --asm='add x3, x2, #5' \
+; RUN:   | FileCheck %s --check-prefix=ADD
+; RUN: isakit --sysroot=root --target=aarch64 --inst=0x91001443 \
+; RUN:   | FileCheck %s --check-prefix=ADD
+; RUN: isakit --sysroot=root --target=aarch64 --inst=91001443 --emit=c \
+; RUN:   | FileCheck %s --check-prefix=C
+; RUN: isakit --sysroot=root --target=aarch64 --inst='9100 1443' --emit=smt \
+; RUN:   | FileCheck %s --check-prefix=SMT
+; RUN: isakit --sysroot=root --target=aarch64 --list \
+; RUN:   --asm='ldr x0, [x1]; add x3, x2, #5' --inst=91001443 --inst=91001444 \
+; RUN:   | FileCheck %s --check-prefix=LIST
+; RUN: isakit --sysroot=root --target=aarch64 --list \
+; RUN:   --config=root/aarch64/configs/el0.yaml --asm='ldr z0, [x0]' \
+; RUN:   | FileCheck %s --check-prefix=CONFIG
+;
+; RUN: not isakit --sysroot=root --target=aarch64 --asm='ldr z0, [x0]' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=LEFT-OUT
+; RUN: not isakit --sysroot=root --target=aarch64 --asm='frob x0' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=MNEMONIC
+; RUN: not isakit --sysroot=root --target=aarch64 --asm='nop; b foo' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SYMBOL
+; RUN: not isakit --sysroot=root --target=aarch64 --asm='.word 5' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=DATA
+; RUN: not isakit --sysroot=root --target=aarch64 --asm='' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=EMPTY
+; RUN: not isakit --sysroot=root --target=aarch64 --inst=zz 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=HEX
+; RUN: not isakit --sysroot=root --target=aarch64 --inst=123456789 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=WIDE
+; RUN: not isakit --sysroot=root --target=aarch64 --inst=0 \
+; RUN:   --select=ADD_64_addsub_imm 2>&1 | FileCheck %s --check-prefix=SELECT
+; RUN: not isakit --sysroot=root --target=aarch64 --inst=0 --encodings-of=ADD \
+; RUN:   2>&1 | FileCheck %s --check-prefix=ENCODINGS-OF
+
+; ADD:      def ADD_64_addsub_imm
+; ADD-NEXT:   let x0 : BitVec 64 := s.R (2#5)
+; ADD-NEXT:   let x1 : BitVec 64 := x0 + (5#64)
+; ADD:        if instr == 0x91001443#32 then Model.ADD_64_addsub_imm s e instr else
+; C:     #define ISAKIT_MODEL_H
+; C-NOT: #include "
+; C:     isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr) {
+; SMT: (assert (= (bvand enc0 #xffffffff) #x91001443))
+; LIST:      ADD_64_addsub_imm 10010001000000000001010001000011
+; LIST-NEXT: w91001444 10010001000000000001010001000100
+; LIST-NEXT: LDR_64_ldst_pos 11111001010000000000000000100000
+; CONFIG: ldr_z_bi_ 10000101100000000100000000000000
+; LEFT-OUT: error: the word 0x85804000 is left out by the configuration
+; MNEMONIC: --asm:1:1: error: unrecognized instruction mnemonic
+; MNEMONIC: error: cannot assemble --asm
+; SYMBOL: error: instruction 2 of --asm refers to the address of a symbol
+; DATA: error: --asm emits data, which is not an instruction
+; EMPTY: error: --asm has no instruction
+; HEX: error: --inst zz: not a hexadecimal number
+; WIDE: error: --inst 123456789: larger than 32 bits
+; SELECT: error: --inst and --asm take no input, --select, --program, --run, or -###
+; ENCODINGS-OF: error: --encodings-of takes no input, --spec, --config, --inst, or --asm

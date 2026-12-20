@@ -1,8 +1,9 @@
 //===- isakit-c.cpp - Emit a C model of the static IR ---------------------===//
 //
 // Reads the static IR that isakit-spec prints and writes a C source file and
-// its header. With --checks, it also writes a program that compares the
-// compiled model with the static IR on random inputs.
+// its header, or to standard output a single source that holds the header.
+// With --checks, it also writes a program that compares the compiled model
+// with the static IR on random inputs.
 //
 //===----------------------------------------------------------------------===//
 
@@ -106,14 +107,25 @@ int main(int argc, char **argv) {
     checksPath += "-checks.c";
   }
 
+  // A model written to standard output is one file with the header inline.
+  bool toStdout = outputFilename == "-";
+  if (toStdout && (!headerFilename.empty() || !checksFilename.empty())) {
+    WithColor::error(errs(), "isakit-c")
+        << "a model written to standard output takes no --header or "
+           "--checks-file\n";
+    return 1;
+  }
   isakit::c::EmitOptions options;
   options.header = sys::path::filename(header).str();
+  options.inlineHeader = toStdout;
   options.parts = parts;
   options.checks = checks;
   options.seed = seed;
   isakit::c::Files files;
   if (failed(isakit::c::emit(*module, options, files, errs())))
     return 1;
+  if (toStdout)
+    return write("-", files.sources.front()) ? 0 : 1;
   if (!write(header, files.header))
     return 1;
   for (auto [i, source] : llvm::enumerate(files.sources)) {

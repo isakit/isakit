@@ -19,6 +19,10 @@ namespace isakit::c {
 struct EmitOptions {
   /// The name under which the source and the checks include the header.
   std::string header = "model.h";
+  /// Whether the source holds the text of the header in place of including
+  /// it, which makes the model a single file. Such a model has one part and
+  /// no checks.
+  bool inlineHeader = false;
   /// The number of files that hold the roots. With more than one, the first
   /// file defines step and the others the roots, which lets the files
   /// compile in parallel.

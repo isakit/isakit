@@ -55,7 +55,10 @@ control flow.
 
 * `model.h` declares the types (`_BitInt` for bitvectors), the state struct,
   the outcomes, the cuts, and the roots. `model.c` holds `isakit_step` and the
-  decoder, and `model-N.c` holds the roots when `--parts` is given.
+  decoder, and `model-N.c` holds the roots when `--parts` is given. With
+  `EmitOptions::inlineHeader`, which `-o -` sets, the source starts with the
+  text of the header in place of including it, so the model is one file with
+  one part and no checks.
 * Each root is `isakit_root_<name>(struct isakit_state *s, W instr)`, where `W`
   is the type of the instruction window, and returns its outcome. Blocks are
   labels in reverse post-order, block arguments are locals assigned before each `goto`, and arrays of the state
