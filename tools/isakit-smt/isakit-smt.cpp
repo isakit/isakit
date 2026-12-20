@@ -42,6 +42,11 @@ static cl::opt<unsigned> steps("steps",
                                cl::desc("The number of steps of the relation"),
                                cl::init(1));
 
+static cl::opt<std::string>
+    prefix("prefix",
+           cl::desc("A prefix of every symbol of the relation"),
+           cl::init(""));
+
 static cl::opt<bool> flatMemory(
     "flat-memory",
     cl::desc("Make the environment a flat memory of bytes that the memory "
@@ -74,6 +79,7 @@ int main(int argc, char **argv) {
   options.root = root;
   options.steps = steps;
   options.flatMemory = flatMemory;
+  options.prefix = prefix;
   if (failed(isakit::smtlib::emit(*module, options, output.os(), errs())))
     return 1;
   output.keep();

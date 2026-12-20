@@ -227,7 +227,7 @@ SmallVector<Value> Emitter::declare(Type type, const std::string &name) {
 
 Value Emitter::declareSort(Type sort, const std::string &name) {
   return smt::DeclareFunOp::create(*builder, loc, sort,
-                                   builder->getStringAttr(name));
+                                   builder->getStringAttr(options.prefix + name));
 }
 
 Value Emitter::constant(const APInt &value) {
@@ -311,9 +311,10 @@ void Emitter::nameSymbols() {
         if (inserted)
           for (unsigned k = 1; !used.insert(it->second).second; ++k)
             it->second = base + "_" + std::to_string(k);
-        symbol = "cut." + it->second;
+        symbol = options.prefix + "cut." + it->second;
       } else if (isa<ISA::ArbitraryOp>(op)) {
-        symbol = "arb0." + symbolPart(root.getSymName()) + "." +
+        symbol = options.prefix + "arb0." + symbolPart(root.getSymName()) +
+                 "." +
                  std::to_string(choices++);
       } else {
         return;
@@ -453,7 +454,8 @@ FailureOr<StepValues> Emitter::applyRoot(func::FuncOp root,
 
   // Every occurrence of a cut declares its functions, and the scope declares
   // each once. The constants of the choices take the step in their names.
-  std::string prefix = "arb" + std::to_string(step) + ".";
+  std::string prefix = options.prefix + "arb" + std::to_string(step) + ".";
+  std::string first = options.prefix + "arb0.";
   auto *ret = body.getTerminator();
   for (Operation &op : body.without_terminator()) {
     auto declaration = dyn_cast<smt::DeclareFunOp>(op);
@@ -473,7 +475,7 @@ FailureOr<StepValues> Emitter::applyRoot(func::FuncOp root,
     Operation *clone = b.clone(op, mapping);
     if (declaration && declaration.getNamePrefix())
       if (StringRef name = *declaration.getNamePrefix();
-          name.consume_front("arb0."))
+          name.consume_front(first))
         cast<smt::DeclareFunOp>(clone).setNamePrefixAttr(
             b.getStringAttr(prefix + name));
   }
@@ -669,14 +671,18 @@ void Emitter::emitHeader(Operation *solver, llvm::raw_ostream &os) {
             "range in\n; " << llvm::join(fixed, ", ")
          << ", so it holds for that choice only.\n";
   }
-  os << "(set-logic QF_" << (arrays ? "A" : "") << (functions ? "UF" : "")
-     << "BV)\n";
+  // A relation with a prefix sets no logic, so that it can be concatenated
+  // with others.
+  if (options.prefix.empty())
+    os << "(set-logic QF_" << (arrays ? "A" : "") << (functions ? "UF" : "")
+       << "BV)\n";
   for (ISA::EnumType type : enums) {
     unsigned width = converter->enumWidth(type);
     for (auto [i, label] : llvm::enumerate(converter->labels(type))) {
       SmallString<32> bits;
       APInt(width, i).toStringUnsigned(bits, 2);
-      os << "(define-fun " << symbolPart(type.getName().getValue()) << "."
+      os << "(define-fun " << options.prefix
+         << symbolPart(type.getName().getValue()) << "."
          << symbolPart(label) << " () (_ BitVec " << width << ") #b"
          << std::string(width - bits.size(), '0') << bits << ")\n";
     }
@@ -684,6 +690,16 @@ void Emitter::emitHeader(Operation *solver, llvm::raw_ostream &os) {
 }
 
 LogicalResult Emitter::run(llvm::raw_ostream &os) {
+  // The prefix keeps every symbol a simple symbol of SMT-LIB that does not
+  // start with a digit.
+  StringRef prefix = options.prefix;
+  if (!prefix.empty() &&
+      (llvm::isDigit(prefix.front()) ||
+       !llvm::all_of(prefix, [](char c) {
+         return llvm::isAlnum(c) || StringRef("~!@$%^&*_-+=<>.?/").contains(c);
+       })))
+    return fail(module.getLoc(), "the prefix " + prefix +
+                                     " is not the start of a simple symbol");
   if (failed(selectRoots()))
     return failure();
   expandClmul(module);
@@ -766,7 +782,8 @@ LogicalResult Emitter::run(llvm::raw_ostream &os) {
     };
     envType = smt::ArrayType::get(module.getContext(), bv(64), bv(8));
   } else {
-    envType = smt::SortType::get(module.getContext(), "Env");
+    envType =
+        smt::SortType::get(module.getContext(), options.prefix + "Env");
   }
   for (func::FuncOp root : roots) {
     bool hasCuts =

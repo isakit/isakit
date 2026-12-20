@@ -52,6 +52,7 @@ The backend is chosen with `--emit=mlir|lean|smt|c` or from the extension of
 | `-o FILE.smt2`, `--root=NAME` | SMT-LIB relation of one root, or of the step of every root without `--root` (see [SMT.md](SMT.md)) |
 | `--steps=N` | SMT-LIB step relation over N steps |
 | `--flat-memory` | SMT-LIB relation whose environment is a flat memory of bytes |
+| `--smt-prefix=P` | SMT-LIB relation whose symbols start with `P` and that sets no logic, for concatenating relations |
 | `-o FILE.c`, `--c-parts=N` | C model, with roots spread over N files |
 | `--c-project=DIR` | C model, the user-mode runtime, and a Makefile that builds `isakit-user` |
 | `--c-checks=N` | program that checks the C model against the interpreter |

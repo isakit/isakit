@@ -1,0 +1,15 @@
+; Two relations with different prefixes share one solver context, and the
+; same instructions from the same state end in the same state in both.
+(assert (= a.s0.A b.s0.A))
+(assert (= a.s0.B b.s0.B))
+(assert (= a.s0.PC b.s0.PC))
+(assert (= a.s0.Branchtypetaken b.s0.Branchtypetaken))
+(assert (= a.e0 b.e0))
+(assert (= a.enc0 b.enc0))
+(assert (= a.enc1 b.enc1))
+(push 1)
+(assert (not (and (= a.outcome2 b.outcome2) (= a.s2.A b.s2.A)
+                  (= a.s2.PC b.s2.PC) (= a.e2 b.e2))))
+(check-sat)
+(pop 1)
+(check-sat)

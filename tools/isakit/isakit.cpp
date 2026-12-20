@@ -137,6 +137,11 @@ static cl::opt<bool> flatMemory(
              "bytes that the memory accesses read and write"),
     cl::cat(category));
 
+static cl::opt<std::string>
+    smtPrefix("smt-prefix",
+              cl::desc("Prefix of every symbol of the SMT-LIB relation"),
+              cl::init(""), cl::cat(category));
+
 static cl::list<std::string>
     selections("select",
                cl::desc("Select the encodings of a pattern or a name, besides "
@@ -928,6 +933,8 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
       args.insert(args.end(), {"--steps", std::to_string(smtSteps)});
     if (flatMemory)
       args.push_back("--flat-memory");
+    if (!smtPrefix.empty())
+      args.insert(args.end(), {"--prefix", smtPrefix});
     args.insert(args.end(), {"-o", std::string(outputFilename)});
     print("isakit-smt", args);
     return;
@@ -1308,11 +1315,11 @@ static std::optional<EmitKind> validate() {
     if (!configFilename.empty() || !selections.empty() ||
         !programFilename.empty() || emit != EmitKind::Default ||
         !leanProject.empty() || !cProject.empty() || !smtRoot.empty() ||
-        smtSteps.getNumOccurrences() || flatMemory ||
+        smtSteps.getNumOccurrences() || flatMemory || !smtPrefix.empty() ||
         outputFilename != "-") {
       error("--run takes no --config, --select, --program, --emit, "
             "--lean-project, --c-project, --root, --steps, --flat-memory, "
-            "or -o");
+            "--smt-prefix, or -o");
       return std::nullopt;
     }
     return EmitKind::Default;
@@ -1357,8 +1364,8 @@ static std::optional<EmitKind> validate() {
       error("--root selects the root of an SMT-LIB relation");
       return std::nullopt;
     }
-    if (smtSteps.getNumOccurrences() || flatMemory) {
-      error("--steps and --flat-memory require the SMT backend");
+    if (smtSteps.getNumOccurrences() || flatMemory || !smtPrefix.empty()) {
+      error("--steps, --flat-memory, and --smt-prefix require the SMT backend");
       return std::nullopt;
     }
     return EmitKind::C;
@@ -1386,8 +1393,8 @@ static std::optional<EmitKind> validate() {
       error("--root selects the root of an SMT-LIB relation");
       return std::nullopt;
     }
-    if (smtSteps.getNumOccurrences() || flatMemory) {
-      error("--steps and --flat-memory require the SMT backend");
+    if (smtSteps.getNumOccurrences() || flatMemory || !smtPrefix.empty()) {
+      error("--steps, --flat-memory, and --smt-prefix require the SMT backend");
       return std::nullopt;
     }
     return EmitKind::Lean;
@@ -1416,8 +1423,9 @@ static std::optional<EmitKind> validate() {
     error("--root selects the root of an SMT-LIB relation");
     return std::nullopt;
   }
-  if ((smtSteps.getNumOccurrences() || flatMemory) && kind != EmitKind::SMT) {
-    error("--steps and --flat-memory require the SMT backend");
+  if ((smtSteps.getNumOccurrences() || flatMemory || !smtPrefix.empty()) &&
+      kind != EmitKind::SMT) {
+    error("--steps, --flat-memory, and --smt-prefix require the SMT backend");
     return std::nullopt;
   }
   if (kind == EmitKind::MLIR && !inputFilename.empty()) {
@@ -1584,6 +1592,7 @@ int main(int argc, char **argv) {
     options.root = smtRoot;
     options.steps = smtSteps;
     options.flatMemory = flatMemory;
+    options.prefix = smtPrefix;
     if (!programFilename.empty()) {
       options.symbols.assign(programSymbols.begin(), programSymbols.end());
       options.instructions = std::move(instructions);

@@ -98,6 +98,13 @@ load after a store sees the store only through the environment terms.
 The logic is the smallest of `QF_BV`, `QF_UFBV`, `QF_ABV`, and `QF_AUFBV`
 that covers the file.
 
+`--smt-prefix=P` (`--prefix` of `isakit-smt`) puts `P` before every symbol
+that the file declares or defines, including the labels, the sort `Env`, and
+the functions of cuts, so `s0.PC` becomes `P` followed by `s0.PC`. A relation
+with a prefix sets no logic, so that the relations of several models, each
+with its own prefix, can be concatenated into one solver context. The prefix
+must be the start of a simple symbol, such as `aarch64.`.
+
 ## Writing goals
 
 A goal about a function states the state at entry, including the

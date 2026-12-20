@@ -1,7 +1,9 @@
 ; Z3 confirms the relations of the roots of ops.mlir on fixed inputs and the
 ; order of their cuts, and rejects inputs outside the encodings, ranges, and
 ; labels of the roots. It confirms the step relation of steps.mlir on fixed
-; programs over a flat memory.
+; programs over a flat memory, two of these relations with different prefixes
+; in one solver context, the hold of a model without the outcome Retired, and
+; that the relation of a PC of 32 bits is well sorted.
 ; REQUIRES: z3
 ; RUN: isakit-smt %S/ops.mlir --root bits -o %t.bits.smt2
 ; RUN: cat %t.bits.smt2 %S/Inputs/bits.smt2 | %z3 -in \
@@ -27,6 +29,12 @@
 ; RUN: isakit-smt %S/steps.mlir --steps 4 --flat-memory -o %t.steps.smt2
 ; RUN: cat %t.steps.smt2 %S/Inputs/steps.smt2 | %z3 -in \
 ; RUN:   | FileCheck %s --check-prefix=STEPS --match-full-lines
+; RUN: isakit-smt %S/steps.mlir --steps 2 --flat-memory --prefix a. \
+; RUN:   -o %t.prefix-a.smt2
+; RUN: isakit-smt %S/steps.mlir --steps 2 --flat-memory --prefix b. \
+; RUN:   -o %t.prefix-b.smt2
+; RUN: cat %t.prefix-a.smt2 %t.prefix-b.smt2 %S/Inputs/prefix.smt2 | %z3 -in \
+; RUN:   | FileCheck %s --check-prefix=PREFIX --match-full-lines
 ; RUN: isakit-smt %S/Inputs/no-retired.mlir --steps 2 -o %t.no-retired.smt2
 ; RUN: cat %t.no-retired.smt2 %S/Inputs/no-retired.smt2 | %z3 -in \
 ; RUN:   | FileCheck %s --check-prefix=NO-RETIRED --match-full-lines
@@ -76,3 +84,5 @@
 ; NO-RETIRED: unsat
 ; NO-RETIRED-NEXT: sat
 ; PC32: sat
+; PREFIX: unsat
+; PREFIX-NEXT: sat

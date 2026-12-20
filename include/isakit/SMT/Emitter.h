@@ -28,6 +28,9 @@ struct EmitOptions {
   /// Whether the environment is a flat memory of bytes, which the memory
   /// accesses among the cuts read and write.
   bool flatMemory = false;
+  /// A prefix of every symbol that the relation declares or defines, so that
+  /// the relations of several models share one solver context.
+  std::string prefix;
   /// The functions of a program whose instructions the steps fetch at the
   /// PC, with offsets from the first. Empty for a relation without a
   /// program.

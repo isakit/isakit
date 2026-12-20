@@ -49,6 +49,8 @@
 ; RUN:   | FileCheck %s --check-prefix=STEPS
 ; RUN: not isakit a.mlir --c-project=p --flat-memory 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=STEPS
+; RUN: not isakit a.mlir --smt-prefix=a. -o x.lean 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=STEPS
 ; RUN: not isakit a.mlir --list 2>&1 | FileCheck %s --check-prefix=LIST-INPUT
 ; RUN: not isakit --list 2>&1 | FileCheck %s --check-prefix=LIST-CONFIG
 ; RUN: not isakit --list --select ADD 2>&1 \
@@ -80,7 +82,7 @@
 ; CHECK-OPT: error: --check requires --spec or --target
 ; MLIR: error: the input is already static IR
 ; NO-CONFIG: error: --spec requires --config, --select, or --program
-; RUN-OPT: error: --run takes no --config, --select, --program, --emit, --lean-project, --c-project, --root, --steps, --flat-memory, or -o
+; RUN-OPT: error: --run takes no --config, --select, --program, --emit, --lean-project, --c-project, --root, --steps, --flat-memory, --smt-prefix, or -o
 ; PROJECT: error: --lean-project writes a Lean model and takes no -o
 ; ROOT: error: --root selects the root of an SMT-LIB relation
 ; PROJECT-NS: error: --lean-project requires --namespace to be an identifier other than Isakit
@@ -97,7 +99,7 @@
 ; SELECT-STATIC: error: --select requires --spec or --target
 ; PROGRAM-STATIC: error: --program requires --spec or --target
 ; PROGRAM-LEAN: error: --program requires the Lean or SMT backend
-; STEPS: error: --steps and --flat-memory require the SMT backend
+; STEPS: error: --steps, --flat-memory, and --smt-prefix require the SMT backend
 ; PROGRAM-COMMANDS: error: -### does not support --program
 ; PROGRAM-SYMBOL: error: --program requires --symbol
 ; SYMBOL: error: --symbol requires --program

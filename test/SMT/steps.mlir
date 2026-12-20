@@ -1,7 +1,8 @@
 // The step relation of a module of several roots decodes the instruction of
 // each step, advances the PC past an instruction that retires without
 // branching, retires a NOP that ends early, and keeps the state after a step
-// that does not retire. semantics.test checks these relations with Z3.
+// that does not retire. semantics.test checks these relations with Z3,
+// including two relations with different prefixes in one solver context.
 // RUN: isakit-smt %s --steps 4 --flat-memory -o %t.flat.smt2
 // RUN: FileCheck %s --check-prefix=FLAT < %t.flat.smt2
 // RUN: not grep declare-fun %t.flat.smt2
@@ -10,6 +11,12 @@
 // RUN: not isakit-smt %s --steps 0 2>&1 | FileCheck %s --check-prefix=ZERO
 // RUN: not isakit-smt %s --root adda --steps 2 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=ROOT
+// RUN: isakit-smt %s --steps 2 --prefix a. | FileCheck %s \
+// RUN:   --check-prefix=PREFIX --implicit-check-not="(declare-const s" \
+// RUN:   --implicit-check-not="(define-fun Outcome" \
+// RUN:   --implicit-check-not=set-logic
+// RUN: not isakit-smt %s --prefix 1x 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=BAD-PREFIX
 // RUN: isakit-smt %S/Inputs/pc32.mlir --steps 2 \
 // RUN:   | FileCheck %s --check-prefix=PC32
 // RUN: not isakit-smt %S/Inputs/no-outcome.mlir --steps 2 2>&1 \
@@ -42,6 +49,19 @@
 
 // ZERO: smt error: the relation needs at least one step
 // ROOT: smt error: a relation of one root has one step and no program
+
+// A prefix starts every symbol that the relation declares or defines, and
+// the relation sets no logic.
+// PREFIX: (define-fun a.Outcome.Retired () (_ BitVec 2) #b10)
+// PREFIX: (declare-sort a.Env 0)
+// PREFIX-DAG: (declare-const a.s0.PC (_ BitVec 64))
+// PREFIX-DAG: (declare-const a.enc1 (_ BitVec 32))
+// PREFIX-DAG: (declare-const a.e2 a.Env)
+// PREFIX-DAG: (declare-const a.outcome2 (_ BitVec 2))
+// PREFIX-DAG: (declare-const a.payload2.Undef.code (_ BitVec 8))
+// PREFIX-DAG: (declare-fun a.cut.Mem_64 (a.Env (_ BitVec 64) (_ BitVec 1)) (_ BitVec 64))
+
+// BAD-PREFIX: smt error: the prefix 1x is not the start of a simple symbol
 
 // The step adds 4 to the PC at its width.
 // PC32: (bvadd s1.PC #x00000004)
