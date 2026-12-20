@@ -52,14 +52,21 @@ tools.
 
 # Examples
 
-## AWS-LC Lean Proofs
+## AWS-LC Lean Proofs and QBE-TV
 
-Beyond some simple examples listed below, we also have example proofs of the
-correctness of various routines from the AWS-LC cryptography library at
-[isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs). This demo
-displays ISAKit on production-grade software, and shows that ISAKit can get
-you farther than comparable efforts to build hand-written Lean semantics for
-these types of proofs.
+Beyond some simple examples listed below, we also have some larger demos:
+    
+1. [isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs): Example
+Lean proofs of the correctness of various routines from the
+[AWS-LC](https://github.com/aws/aws-lc) cryptography library. This demo
+displays ISAKit on production-grade software, and shows that ISAKit can get you
+farther than comparable efforts to build hand-written Lean semantics for these
+types of proofs.
+
+2. [isakit/qbe-tv](https://github.com/isakit/qbe-tv): Example SMT proofs that
+perform cross-ISA equivalence checks on QBE code generation. This demo uses an
+SMT solver to prove that the x86-64, AArch64, and RISC-V instructions generated
+by QBE for various functions are all equivalent.
 
 ## Lean Proof about Arm ADD
 
@@ -135,7 +142,7 @@ theorem add_x3_x2_spec {E : Type} [Env E] (s : State) (e : E) (n : BitVec 12) :
 ## Simulation
 
 ISAKit can also generate a C simulator from the specification. This takes 1m15s
-on my desktop and generates ~2.7M lines of C.
+on my desktop and generates ~3.5M lines of C.
 
 ```
 isakit --target=aarch64 \
@@ -148,7 +155,7 @@ Building the simulator requires clang 18 or newer for `_BitInt` support (on
 AArch64 hosts, with `-Xclang -fexperimental-max-bitint-width=8388608`). The
 result is a single executable, `a64-sim/isakit-user`.
 
-Now you can compile a hello world program as a static AArch64 executable:
+Now you can compile and run a hello world program as a static AArch64 executable:
 
 ```c
 #include <stdio.h>
@@ -169,7 +176,8 @@ This should print `Hello, world!`.
 Generated simulators have been tested on the GCC torture suite and a subset of
 the LLVM test suite (programs that don't run too long), as well as Coremark.
 See [isakit/isakit-test-suite](https://github.com/isakit/isakit-test-suite) for
-details.
+details. Once full-system simulation is implemented and tested it will also be
+possible to generate a full-system simulator that boots Linux.
 
 # Specifications
 
@@ -193,8 +201,8 @@ official tooling. We provide a supplement to the x86-64 specification (see
 implementation of the floating point core. Hopefully Intel will release more in
 the future, allowing us to delete that code.
 
-Support for RISC-V is not as extensive due to lack of demand (but we are not
-opposed to adding more support).
+Support for RISC-V is has not been tested as extensively due to lack of demand
+(but we are not opposed to adding more support).
 
 | | AArch64 | x86-64 | RISC-V |
 |---|---|---|---|
@@ -202,7 +210,14 @@ opposed to adding more support).
 | Language | [Arm ASL](https://developer.arm.com/Architectures/Architecture%20Specification%20Language) | [Intel ISL](https://intel.github.io/SDM/chapter/ISA_LRM.html) | [Sail](https://rems-project.github.io/sail/) |
 | Size | 199K lines | 229K lines + 1.7K supplement | 27K lines |
 | Frontend | [`aslref`](https://github.com/herd/herdtools7) | [`iii`](https://github.com/IntelLabs/isa-tools) | [Sail](https://github.com/rems-project/sail) |
-| Floating point | In the spec | External | External |
+| Core FP semantics | In the spec | External | External |
+
+The x86-64 and RISC-V specifications do not provide a specification of the core
+floating point semantics used to implement floating point instructions. When
+generating simulators, ISAKit connects the functionality to an external
+SoftFloat library. For Lean/SMT support we would likely need to extend the
+specifications with FP semantics or wait for vendors to do this (as Arm has
+already done).
 
 # Setup
 
@@ -224,6 +239,13 @@ mv isakit-0.1.0-sysroot isakit-0.1.0-linux-x86_64/share/isakit/sysroot
 
 You can check where `isakit` looks for the sysroot with `isakit
 --print-sysroot`.
+
+To build the sysroot from source and add it to a prebuilt toolchain,
+run
+
+```
+dist/sysroot.sh isakit-0.1.0-linux-x86_64/share/isakit/sysroot
+```
 
 ## Building from source
 
