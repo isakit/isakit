@@ -120,8 +120,10 @@ You can mark any bit symbolic. If you mark all bits as symbolic, you'll end up
 with a [full ISA simulator](#simulation). However, by default `--select` uses
 no configuration for setting implementation-defined values from the spec,
 causing the specializer to produce errors for certain instructions, and for the
-fully general model. We currently support user-level cuts of the ISA, see
-the [AArch64 configs](spec/aarch64) for examples.
+fully general model. We currently support user-level cuts of the ISA (see
+the [AArch64 configs](spec/aarch64)), so for example to get a full user-level
+ISA simulator you can use the [linux-user](spec/aarch64/linux-user.yaml) config, which sets the encoding
+to all `xxx`, but also specifies implementation-defined values and features.
 
 ## Lean Proof about Arm ADD
 
