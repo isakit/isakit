@@ -76,6 +76,8 @@ state, and some helper functions for decoding/execution.
 
 ```
 $ isakit --target=aarch64 --asm='add x3, x2, #5' --emit=c
+```
+```c
 // ...
 isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr) {
   isakit_b64 a0 = s->R.e[2];
@@ -98,6 +100,8 @@ You can ask for the semantics with certain bits in the encoding marked as symbol
 
 ```
 $ isakit --target=aarch64 --select='1 0 0 100010 0 xxxxxxxxxxxx 00010 00011' --emit=c
+```
+```c
 // ...
 isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr) {
   isakit_b12 a0 = ((isakit_b12)(instr >> 10));
@@ -113,7 +117,11 @@ isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t in
 ```
 
 You can mark any bit symbolic. If you mark all bits as symbolic, you'll end up
-with a full ISA simulator, discussed more below.
+with a [full ISA simulator](#simulation). However, by default `--select` uses
+no configuration for setting implementation-defined values from the spec,
+causing the specializer to produce errors for certain instructions, and for the
+fully general model. We currently support user-level cuts of the ISA, see
+the [AArch64 configs](spec/aarch64) for examples.
 
 ## Lean Proof about Arm ADD
 
