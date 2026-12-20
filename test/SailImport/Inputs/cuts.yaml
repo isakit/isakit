@@ -5,6 +5,7 @@ cuts:
   - sample
   - halt
   - fetch_wide
+  - read_bytes
 functions:
   - name: loads
     function: loads
@@ -26,3 +27,5 @@ functions:
     function: joins
   - name: ranges
     function: ranges
+  - name: parts
+    function: parts
