@@ -13,6 +13,7 @@ pinned:
   PSTATE.SP: '0'
 cuts:
   - Mem
+  - MemNF
   - MemAtomic
   - MemAtomicRCW
   - MemLoad64B

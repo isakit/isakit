@@ -1,0 +1,18 @@
+# A non-fault and a first-fault load of SVE at EL0 with vectors of 128 bits.
+include: ../../../../spec/aarch64/el0.yaml
+features:
+  FEAT_FP: true
+  FEAT_AdvSIMD: true
+  FEAT_SVE: true
+impdef:
+  "Max implemented VL": 128
+pinned:
+  _CPACR_EL1: '0000000000000000000000000000000000000000001100110000000000000000'
+  _ZCR_EL1: '0000000000000000000000000000000000000000000000000000000000000000'
+functions:
+  - name: ldnf1d
+    function: instr_ldnf1d_z_p_bi
+    encoding: '101001011111xxxx101xxxxxxxxxxxxx'
+  - name: ldff1d
+    function: instr_ldff1d_z_p_br
+    encoding: '10100101111xxxxx011xxxxxxxxxxxxx'

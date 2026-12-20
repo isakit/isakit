@@ -18,10 +18,10 @@ element at static indices, such as `MSR (immediate)` resetting the SME array
 `ZA`, carries every element through its control flow, which exhausts the Lean
 elaborator.
 
-**The memory interface.** Memory is cut at `Mem`, and atomics at `MemAtomic`,
-`MemAtomicRCW`, and the exclusive monitors, so a model's environment performs
-the whole read-modify-write of an atomic. A finer interface would let proofs
-reason about the parts.
+**The memory interface.** Memory is cut at `Mem`, non-fault reads at `MemNF`,
+and atomics at `MemAtomic`, `MemAtomicRCW`, and the exclusive monitors, so a
+model's environment performs the whole read-modify-write of an atomic. A finer
+interface would let proofs reason about the parts.
 
 **Refinement through short-circuit conditions.** `a && b` imports as control
 flow joining in a block argument, so a branch on it refines neither operand.
