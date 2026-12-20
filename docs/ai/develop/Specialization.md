@@ -51,11 +51,14 @@ An unread value stands for the initial content of a global and becomes an input
 of the residual function when it is needed.
 
 **Splits.** When an operation needs a static integer, such as a slice width, an
-array length, an exponent, or a cut parameter, and the integer is dynamic with
-a small range, the path is split on its values, or on the few function argument
-bits it depends on. Each copy re-evaluates the values its assignment determines,
-and a copy whose assignment contradicts a branch condition, a known range, or
-a fact ends with `isa.unreachable`. An integer without a bounded range, or an
+array length, an exponent, a cut parameter, or the width of a cut result, and
+the integer is dynamic with a small range, the path is split on its values, or
+on the few function argument bits it depends on. Each copy re-evaluates the
+values its assignment determines, and a copy whose assignment contradicts a
+branch condition, a known range, or a fact ends with `isa.unreachable`. The
+copies merge where they leave the frame of the split or reach the point the
+path stops at, except for copies whose live values have different widths,
+which continue separately until those values are no longer live. An integer without a bounded range, or an
 operation with no residual form, is an error, and the message lists the
 unfolded calls of the path.
 

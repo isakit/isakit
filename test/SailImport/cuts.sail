@@ -150,6 +150,30 @@ register E : option(range(3, 31)) = None()
 val ranges : unit -> unit
 function ranges() = if S == 0x00 then E = Some(4)
 
+// A cut whose result width depends on a dynamic integer splits on it. The
+// copies stay apart from each other until their results are extended to one
+// width, although each may merge with the error path, whose payload is
+// unspecified.
+val read_bytes : forall 'n, 'n in {1, 2, 4}. int('n) -> bits(8 * 'n)
+
+val read_part : forall 'n, 'n in {1, 2, 4}. int('n) -> result(bits(8 * 'n), unit)
+function read_part(n) = if S[7] == bitone then Err(()) else Ok(read_bytes(n))
+
+// CHECK-LABEL: func.func @parts(
+// CHECK-DAG: isa.cut @read_bytes({{.*}}) -> i8
+// CHECK-DAG: isa.cut @read_bytes({{.*}}) -> i16
+// CHECK-DAG: isa.cut @read_bytes({{.*}}) -> i32
+// CHECK: return
+val parts : unit -> unit
+function parts() = {
+  let n : {1, 2, 4} =
+    if S[0] == bitone then 1 else if S[1] == bitone then 2 else 4;
+  match read_part(n) {
+    Ok(v) => T = sail_zero_extend(v, 32)[15 .. 8],
+    Err(_) => T = 0x00,
+  }
+}
+
 // The definition that traps where it uses the register L is reported.
 // WARN: cuts.sail:{{.*}}: error: a use of the register L, whose type cannot be lowered
 // WARN: warning: 1 definitions could not be imported in full

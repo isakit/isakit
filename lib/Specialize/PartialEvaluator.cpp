@@ -826,6 +826,8 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
     for (Value r : noreturn ? ValueRange() : ValueRange(op.getResults())) {
       Type t = cutResultType(p, r, r.getType(), &op, ranges);
       if (!t) {
+        if (splitRequest && !failed)
+          return Step::Split;
         if (!failed)
           fail(op.getLoc(), "the result of a cut has no static type");
         return Step::Failed;
@@ -1923,6 +1925,27 @@ bool Specializer::compatible(const PValue &a, const PValue &b, Type type) {
   return llvm::isa<ap::IntType, ISA::EnumType>(type) || type.isInteger(1);
 }
 
+/// Returns whether a runtime value is unspecified or has an unspecified
+/// element.
+static bool hasUnspecified(const RuntimeValue &v) {
+  if (v.isUnspecified())
+    return true;
+  return v.getKind() == RuntimeValue::Kind::Aggregate &&
+         llvm::any_of(v.getElements(),
+                      [](const RuntimeValue &e) { return hasUnspecified(e); });
+}
+
+/// Returns whether a value is unspecified or has an unspecified element. An
+/// unspecified value is static, so only static values and the elements of
+/// aggregates are searched.
+static bool hasUnspecified(const PValue &v) {
+  if (v.isStatic())
+    return hasUnspecified(v.value);
+  return v.kind == PValue::Kind::Aggregate &&
+         llvm::any_of(*v.elements,
+                      [](const PValue &e) { return hasUnspecified(e); });
+}
+
 unsigned Specializer::orderOf(Value v) {
   if (positions.empty())
     module.walk([&](Operation *op) {
@@ -1952,64 +1975,100 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
       if (auto arg = dyn_cast<BlockArgument>(br.getCondition()))
         if (arg.getOwner() == br->getBlock())
           threaded = arg;
-    SmallVector<SmallVector<Path *>> clusters;
-    for (size_t i : members) {
-      Path &q = paths[i];
-      bool placed = false;
-      for (SmallVector<Path *> &cluster : clusters) {
-        Path &rep = *cluster.front();
-        bool ok = true;
-        if (threaded) {
-          auto &ra = rep.frames.back()->values, &qa = q.frames.back()->values;
-          auto x = ra.find(threaded), y = qa.find(threaded);
-          if (x == ra.end() || y == qa.end() || !same(x->second, y->second))
-            ok = false;
-        }
-        for (size_t level = 0; ok && level < rep.frames.size(); ++level) {
-          Frame &a = *rep.frames[level], &b = *q.frames[level];
-          if (&a == &b)
-            continue;
-          Operation *position = positionOf(a);
-          for (auto &[v, pv] : a.values) {
-            auto it = b.values.find(v);
-            if (it != b.values.end() &&
-                !compatible(pv, it->second, v.getType()) &&
-                isLive(v, position)) {
-              ok = false;
-              break;
-            }
-          }
-        }
-        if (ok) {
-          for (auto &[name, value] : q.globals) {
-            auto global = module.lookupSymbol<var::GlobalOp>(name);
-            PValue other = readGlobal(rep, name);
-            if (!compatible(value, other, global.getType())) {
-              ok = false;
-              break;
-            }
-          }
-        }
-        if (ok) {
-          cluster.push_back(&q);
-          placed = true;
-          break;
+    // Compatibility is not transitive, since an unspecified value is
+    // compatible with values of any width. A copy that is compatible with the
+    // first member of a cluster is also compared with the other members on
+    // the values that the first member leaves unspecified.
+    struct Cluster {
+      SmallVector<Path *> members;
+      SmallVector<std::pair<size_t, Value>> loose;
+      SmallVector<StringAttr> looseGlobals;
+      bool scanned = false;
+    };
+    auto fitsFirst = [&](Path &a, Path &b) {
+      if (threaded) {
+        auto &xa = a.frames.back()->values, &xb = b.frames.back()->values;
+        auto x = xa.find(threaded), y = xb.find(threaded);
+        if (x == xa.end() || y == xb.end() || !same(x->second, y->second))
+          return false;
+      }
+      for (size_t level = 0; level < a.frames.size(); ++level) {
+        Frame &fa = *a.frames[level], &fb = *b.frames[level];
+        if (&fa == &fb)
+          continue;
+        Operation *position = positionOf(fa);
+        for (auto &[v, pv] : fa.values) {
+          auto it = fb.values.find(v);
+          if (it != fb.values.end() &&
+              !compatible(pv, it->second, v.getType()) && isLive(v, position))
+            return false;
         }
       }
-      if (!placed)
-        clusters.push_back({&q});
+      for (auto &[name, value] : b.globals) {
+        auto global = module.lookupSymbol<var::GlobalOp>(name);
+        if (!compatible(value, readGlobal(a, name), global.getType()))
+          return false;
+      }
+      return true;
+    };
+    auto scan = [&](Cluster &c) {
+      Path &first = *c.members.front();
+      for (size_t level = 0; level < first.frames.size(); ++level)
+        for (auto &[v, pv] : first.frames[level]->values)
+          if (hasUnspecified(pv))
+            c.loose.push_back({level, v});
+      for (auto &[name, value] : first.globals)
+        if (hasUnspecified(value))
+          c.looseGlobals.push_back(name);
+      c.scanned = true;
+    };
+    auto fitsLoose = [&](Cluster &c, Path &a, Path &b) {
+      for (auto [level, v] : c.loose) {
+        Frame &fa = *a.frames[level], &fb = *b.frames[level];
+        if (&fa == &fb)
+          continue;
+        auto x = fa.values.find(v), y = fb.values.find(v);
+        if (x != fa.values.end() && y != fb.values.end() &&
+            !compatible(x->second, y->second, v.getType()) &&
+            isLive(v, positionOf(fa)))
+          return false;
+      }
+      for (StringAttr name : c.looseGlobals) {
+        auto global = module.lookupSymbol<var::GlobalOp>(name);
+        if (!compatible(readGlobal(a, name), readGlobal(b, name),
+                        global.getType()))
+          return false;
+      }
+      return true;
+    };
+    SmallVector<Cluster> clusters;
+    for (size_t i : members) {
+      Path &q = paths[i];
+      auto cluster = llvm::find_if(clusters, [&](Cluster &c) {
+        if (!fitsFirst(*c.members.front(), q))
+          return false;
+        if (c.members.size() > 1 && !c.scanned)
+          scan(c);
+        return llvm::all_of(llvm::drop_begin(c.members), [&](Path *member) {
+          return fitsLoose(c, *member, q);
+        });
+      });
+      if (cluster == clusters.end())
+        cluster = &clusters.emplace_back();
+      cluster->members.push_back(&q);
     }
     if (clusters.size() > 128) {
       fail(key.second->getLoc(),
            "too many copies of a continuation with different widths");
       return {};
     }
-    for (SmallVector<Path *> &cluster : clusters) {
-      if (cluster.size() == 1) {
-        result.push_back(*cluster.front());
+    for (Cluster &cluster : clusters) {
+      if (cluster.members.size() == 1) {
+        result.push_back(*cluster.members.front());
         continue;
       }
-      std::optional<Path> merged = mergeCluster(cluster, key.second->getLoc());
+      std::optional<Path> merged =
+          mergeCluster(cluster.members, key.second->getLoc());
       if (!merged)
         return {};
       result.push_back(std::move(*merged));
@@ -3223,7 +3282,8 @@ static size_t scalarsOf(Type type) {
 /// Returns the residual type of a result of a cut, which the facts the
 /// importer attaches to the result determine, or null when they do not, and
 /// appends the range of each scalar of the result in order, or nothing for a
-/// scalar that is not an integer.
+/// scalar that is not an integer. Returns null with a split request when a
+/// width is dynamic with few values and no fact gives a static type.
 Type Specializer::cutResultType(
     Path &p, Value result, Type type, Operation *call,
     SmallVectorImpl<std::optional<Interval>> &ranges) {
@@ -3246,7 +3306,7 @@ Type Specializer::cutResultType(
       if (!read && (t = fixedResidualType(field.type)))
         ranges.append(scalarsOf(t), std::nullopt);
       if (!t) {
-        if (!failed)
+        if (!failed && !splitRequest)
           fail(call->getLoc(),
                "the field " + field.name.getValue() +
                    " of the result of a cut has no static type");
@@ -3260,12 +3320,18 @@ Type Specializer::cutResultType(
     ranges.push_back(std::nullopt);
     return type;
   }
+  std::optional<PValue> dynamicWidth;
   for (Operation *user : result.getUsers()) {
     // An asserted fact does not hold for every result of the cut.
     if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user);
         assume && !assume.getAsserted()) {
       std::optional<RuntimeValue> width =
           lookahead(p, assume.getWidth(), call, 0);
+      if (!width && !dynamicWidth) {
+        auto it = top(p).values.find(assume.getWidth());
+        if (it != top(p).values.end() && !it->second.isStatic())
+          dynamicWidth = it->second;
+      }
       if (width && width->getKind() == RuntimeValue::Kind::Int &&
           !width->getInt().isNegative() && !width->getInt().isZero()) {
         ranges.push_back(std::nullopt);
@@ -3286,6 +3352,17 @@ Type Specializer::cutResultType(
         return builder.getIntegerType(widthOf(span(bounds)));
       }
     }
+  }
+  // A dynamic width of few values is split on, like a cut parameter.
+  if (dynamicWidth) {
+    if (dynamicWidth->fixed) {
+      fail(call->getLoc(), "the width of the result of a cut depends on an "
+                           "ARBITRARY integer without a range");
+      return {};
+    }
+    if (std::optional<Interval> r = rangeOf(*dynamicWidth);
+        r && fewValues(*dynamicWidth, *r))
+      splitRequest = {*dynamicWidth, *r};
   }
   return {};
 }
