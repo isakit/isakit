@@ -2,7 +2,9 @@
 # assembles them with the files that isakit-sysroot uses to generate the
 # AArch64 and x86-64 specifications using dist/frontend.sh. The frontends are
 # uploaded as frontend.tar in the artifact frontend-PLATFORM, since artifacts
-# do not keep the modes of files.
+# do not keep the modes of files. The tarball is cached by the runner, the
+# platform, and the files that pin or make up the frontends, so that a run with
+# the same inputs skips the build.
 name: Frontends
 
 on:
@@ -23,25 +25,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: frontend.tar
+          key: frontend-${{ inputs.platform }}-${{ inputs.runs-on }}-${{ hashFiles('.github/workflows/frontend.yml', 'setup-aslref.sh', 'setup-intel.sh', 'dist/frontend.sh', 'dist/isakit-sysroot', 'dist/CMakeLists.txt', 'spec/aarch64/**', 'spec/x86_64/**', 'LICENSE') }}
+
       - name: Install patchelf
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y patchelf
 
-      - uses: ocaml/setup-ocaml@v3
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: '5.4'
 
       # setup-intel.sh installs the dependencies of isa-tools into the switch
       # of setup-ocaml.
       - name: Build the frontends
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           opam install -y dune menhir zarith msgpck
           opam exec -- ./setup-aslref.sh tools
           ISAKIT_INTEL_SWITCH="$(opam switch show)" ./setup-intel.sh tools
 
       - name: Assemble the frontends
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           dist/frontend.sh "$RUNNER_TEMP/frontend"
           tar -C "$RUNNER_TEMP" -cf frontend.tar frontend
