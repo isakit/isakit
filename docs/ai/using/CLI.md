@@ -54,6 +54,7 @@ The backend is chosen with `--emit=mlir|lean|smt|c` or from the extension of
 | `--flat-memory` | SMT-LIB relation whose environment is a flat memory of bytes |
 | `--smt-prefix=P` | SMT-LIB relation whose symbols start with `P` and that sets no logic, for concatenating relations |
 | `-o FILE.c`, `--c-parts=N` | C model, with roots spread over N files |
+| `--emit=c` without `-o` | C model on standard output, as one source with the header inline |
 | `--c-project=DIR` | C model, the user-mode runtime, and a Makefile that builds `isakit-user` |
 | `--c-checks=N` | program that checks the C model against the interpreter |
 | `-o FILE.mlir` | static IR |
@@ -78,6 +79,40 @@ with selection.
 
 Marking many encoding bits free gives a larger model. Fix the bits you do not
 need to vary.
+
+## Single instructions
+
+`--inst` and `--asm` select instructions of `--target` in place of the
+selections of the configuration, so that one command prints the semantics of
+an instruction.
+
+```
+isakit --target=aarch64 --asm='add x3, x2, #5'
+isakit --target=riscv64 --inst=00558513 --emit=smt
+isakit --target=x86_64 --inst='48 01 d8' --list
+```
+
+* `--inst=HEX` is the value of the instruction word for AArch64 and RISC-V,
+  where a RISC-V value whose two lowest bits are not both set is a compressed
+  instruction of 16 bits, or the bytes in memory order for x86-64. Spaces and
+  underscores are ignored.
+* `--asm=TEXT` is assembled by the LLVM assembler of the architecture, and
+  each instruction it produces is selected. Statements are separated by `;`
+  or newlines. AArch64 accepts every extension LLVM knows, RISC-V accepts the
+  extensions of RVA23U64 and keeps each instruction in the form written, and
+  x86-64 takes Intel syntax unless the text contains `%`, which marks AT&T
+  syntax. An instruction that refers to a symbol is an error, so a branch
+  takes its offset as a number.
+
+Both options may be repeated, and `--inst` values come before `--asm` ones.
+The configuration is `<sysroot>/<arch>/configs/linux-user.yaml` unless
+`--config` names another, and only its machine description is used: its
+classes and exclusions still apply, so an instruction they leave out, such as
+an SVE instruction under the AArch64 linux-user configuration, is an error.
+Pass a configuration such as `el0.yaml` to include it. A root takes the name
+of its encoding, or the name of its word or bytes when an earlier root has
+that encoding. `--list` prints the encoding that each instruction decodes to
+without specializing.
 
 ## Checking and debugging
 

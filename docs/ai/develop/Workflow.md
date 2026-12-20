@@ -4,6 +4,9 @@
 
 The root `README.md` gives the full commands. In short, LLVM with MLIR is built
 into `build/llvm`, CIRCT into `build/circt`, and ISAKit into `build/isakit`.
+LLVM needs `-DLLVM_TARGETS_TO_BUILD="AArch64;RISCV;X86"`, since `isakit --asm`
+links the assemblers of the three architectures. With fewer targets ISAKit
+still builds, and `--asm` reports the missing target.
 
 ```
 cmake --build build/isakit
@@ -74,8 +77,8 @@ builds and stages ISAKit against it, and `package` writes the toolchain tarball
 and the sysroot tarball, each with a checksum. The sysroot is distributed only
 in its own tarball because the specifications have their own licenses.
 `dist/smoke-test.sh TARBALL SYSROOT_TARBALL` unpacks both tarballs in an
-empty directory and checks that the driver produces a Lean project for each
-architecture. GitHub workflows in
+empty directory and checks that the driver assembles an instruction and
+produces a Lean project for each architecture. GitHub workflows in
 `.github/workflows` run CI (`ci.yml`), build the specifications (`spec.yml`,
 `riscv-spec.yml`, `x86-spec.yml`) and the toolchain, and publish releases.
 

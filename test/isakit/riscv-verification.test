@@ -2,6 +2,7 @@
 ; proofs about single instructions, and --program runs the functions of a
 ; RISC-V ELF file, with compressed and full instructions, in a Lean model and
 ; an SMT relation over a flat memory that support proofs about the functions.
+; --asm and --inst select RISC-V instructions in the form they are written.
 ; REQUIRES: sail, sail-riscv, z3, lean, riscv-cc
 ; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
 ; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
@@ -57,6 +58,16 @@
 ; RUN:   --symbol=add_far --namespace=Far -o %t.far.lean
 ; RUN: cat %t.far.lean %S/Inputs/riscv_add_far.lean > %t.far.full.lean
 ; RUN: cd %isakit_lean && %lean %t.far.full.lean
+; RUN: rm -rf %t.root && mkdir -p %t.root/riscv64
+; RUN: cp %t.msgpack %t.root/riscv64/riscv64-1.msgpack
+; RUN: cp %t.json %t.root/riscv64/riscv64-1-encodings.json
+; RUN: isakit --sysroot=%t.root --target=riscv64 --list \
+; RUN:   --config=%isakit_src/spec/riscv/user.yaml --inst=4505 \
+; RUN:   --asm='addi a0, a1, 5; c.addi a0, 1; li a0, 0x12345678' \
+; RUN:   | FileCheck %s --check-prefix=ASM-LIST
+; RUN: isakit --sysroot=%t.root --target=riscv64 \
+; RUN:   --config=%isakit_src/spec/riscv/user.yaml --asm='addi a0, a1, 5' \
+; RUN:   2> /dev/null | FileCheck %s --check-prefix=ASM
 
 ; The relation of ADDI has a constant for each general register, and z3
 ; proves that ADDI adds its immediate and writes no other register, that BEQ
@@ -107,3 +118,11 @@
 ; PROG-SMT-DAG: (declare-const e0 (Array (_ BitVec 64) (_ BitVec 8)))
 ; PROG-Z3: unsat
 ; PROG-Z3-NEXT: sat
+; ASM-LIST:      C_LI xxxxxxxxxxxxxxxx0100010100000101
+; ASM-LIST-NEXT: ADDI 00000000010101011000010100010011
+; ASM-LIST-NEXT: C_ADDI xxxxxxxxxxxxxxxx0000010100000101
+; ASM-LIST-NEXT: LUI 00010010001101000101010100110111
+; ASM-LIST-NEXT: w67850513 01100111100001010000010100010011
+; ASM:      def ADDI
+; ASM:        let x1 : BitVec 64 := s.x11 + (5#64)
+; ASM-NEXT:   { outcome := Outcome.Retired, state := { s with PC := x0, nextPC := x0, x10 := x1 }, env := e }

@@ -38,6 +38,6 @@
 ; REPEATED-NEXT: MODE_1  1111xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 ; NO-TREE: error: --encodings-of requires --encodings
-; SPEC: error: --encodings-of takes no input, --spec, or --config
+; SPEC: error: --encodings-of takes no input, --spec, --config, --inst, or --asm
 ; UNKNOWN: error: the tree has no encoding, class, or group named nope
 ; NONE: error: the pattern 0011xxxxxxxxxxxxxxxxxxxxxxx1111x selects no encoding of the tree

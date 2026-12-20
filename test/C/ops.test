@@ -7,6 +7,14 @@
 ; RUN: FileCheck %s --check-prefix=SOURCE < %t/ops.c
 ; RUN: %cc -O1 %t/ops.c %t/ops-checks.c -o %t/checks
 ; RUN: %t/checks | FileCheck %s --check-prefix=RESULT
+;
+; A model written to standard output is one source that holds the header.
+; RUN: isakit-c %S/../Lean/ops.mlir -o - > %t/single.c
+; RUN: isakit %S/../Lean/ops.mlir --emit=c | diff %t/single.c -
+; RUN: FileCheck %s --check-prefix=SINGLE < %t/single.c
+; RUN: %cc -O1 -c %t/single.c -o %t/single.o
+; RUN: not isakit-c %S/../Lean/ops.mlir -o - --checks 3 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SINGLE-CHECKS
 
 ; HEADER: typedef unsigned _BitInt(1) isakit_b1;
 ; HEADER: static inline isakit_b128 isakit_clmul_64_64_128(isakit_b64 a, isakit_b64 b) {
@@ -41,3 +49,7 @@
 ; SOURCE-NEXT: return root ? root(s, instr) : ISAKIT_OUTCOME_Undecoded;
 
 ; RESULT: 300 of 300 checks passed
+; SINGLE:     #define ISAKIT_MODEL_H
+; SINGLE-NOT: #include "
+; SINGLE:     isakit_outcome isakit_step(
+; SINGLE-CHECKS: error: a C model with an inline header has one part and no checks

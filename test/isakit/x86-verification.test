@@ -3,7 +3,8 @@
 ; of an x86-64 ELF file, split at the lengths of their instructions, in a Lean
 ; model and an SMT relation over a flat memory that support proofs about the
 ; functions, with the instructions that no form of the encoding tree holds
-; decoded by the SDM.
+; decoded by the SDM. --asm and --inst select x86-64 instructions given in
+; Intel or AT&T syntax or as bytes.
 ; REQUIRES: iii-serialize, intel-sdm, z3, lean, x86_64-cc
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
@@ -87,6 +88,18 @@
 ; RUN: not isakit --encodings=%S/Inputs/window-32.json \
 ; RUN:   --program=%t/program.o --symbol=sum_pair --list 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=WINDOW
+; RUN: mkdir -p %t/root/x86_64
+; RUN: cp %t/x86.msgpack %t/root/x86_64/x86_64-1.msgpack
+; RUN: cp %t/tree.json %t/root/x86_64/x86_64-1-encodings.json
+; RUN: isakit --sysroot=%t/root --target=x86_64 --list \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --inst='48 01 d8' \
+; RUN:   --inst=90 --asm='add rax, rbx' --asm='addq %%rbx, %%rax' \
+; RUN:   | FileCheck %s --check-prefix=ASM-LIST
+; RUN: isakit --sysroot=%t/root --target=x86_64 \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --asm='add rax, rbx' \
+; RUN:   2> /dev/null | FileCheck %s --check-prefix=ASM
+; RUN: not isakit --sysroot=%t/root --target=x86_64 --inst='48 01 d8 90' \
+; RUN:   2>&1 | FileCheck %s --check-prefix=ASM-LENGTH
 
 ; The relation of ADD takes the window of 15 bytes and the registers as an
 ; array, and z3 proves that ADD writes the sum and no other register, that JZ
@@ -168,3 +181,10 @@
 ; PROG-SMT-DAG: (declare-const e0 (Array (_ BitVec 64) (_ BitVec 8)))
 ; PROG-Z3: unsat
 ; PROG-Z3-NEXT: sat
+; ASM-LIST:      ADD_GPRv_GPRv_01__REX {{x+}}110110000000000101001000
+; ASM-LIST-NEXT: NOP_90 {{x+}}10010000
+; ASM-LIST-NOT:  ADD
+; ASM:      def ADD_GPRv_GPRv_01__REX
+; ASM:        let x1 : BitVec 64 := s.GPR (0#5)
+; ASM-NEXT:   let x2 : BitVec 64 := s.GPR (3#5)
+; ASM-LENGTH: error: the bytes 48 01 d8 90 hold an instruction of 3 bytes

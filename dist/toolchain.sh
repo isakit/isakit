@@ -45,11 +45,11 @@ fi
 
 # The toolchain leaves out tools, tests, and optional system libraries, so
 # that it builds quickly and the isakit executables depend only on the C
-# library.
+# library. The targets are those whose assemblers isakit uses for --asm.
 cmake -S "$CIRCT_SOURCE_DIR/llvm/llvm" -B "$WORK_DIR/llvm" \
     "${common_options[@]}" \
     -DLLVM_ENABLE_PROJECTS=mlir \
-    -DLLVM_TARGETS_TO_BUILD=host \
+    "-DLLVM_TARGETS_TO_BUILD=AArch64;RISCV;X86" \
     -DLLVM_BUILD_TOOLS=OFF \
     -DLLVM_INSTALL_UTILS=ON \
     -DLLVM_INCLUDE_TESTS=OFF \

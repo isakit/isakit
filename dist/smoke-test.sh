@@ -51,6 +51,9 @@ for arch in aarch64 riscv64 x86_64; do
         exit 1
     fi
 done
+"$isakit" --sysroot="$sysroot" --target=aarch64 --asm='add x3, x2, #5' > /dev/null
+"$isakit" --sysroot="$sysroot" --target=riscv64 --asm='addi a0, a1, 5' > /dev/null
+"$isakit" --sysroot="$sysroot" --target=x86_64 --asm='add rax, rbx' > /dev/null
 "$isakit" --sysroot="$sysroot" --target=aarch64 \
     --config="$sysroot/aarch64/configs/integer.yaml" \
     --namespace=A64 --lean-tests=10 --lean-project=a64 -v

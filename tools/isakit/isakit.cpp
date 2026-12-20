@@ -5,8 +5,9 @@
 // module of dynamic IR, and is specialized under the configuration given with
 // --config. A specification given with --target is found in the sysroot
 // together with its encoding tree. An input given without a flag is a module
-// of static IR. The backend is chosen with --emit or from the extension of the
-// output.
+// of static IR. Instructions given with --inst or --asm are specialized under
+// the linux-user configuration of the target unless --config names another.
+// The backend is chosen with --emit or from the extension of the output.
 //
 //===----------------------------------------------------------------------===//
 
@@ -29,6 +30,7 @@
 #include "isakit/Specialize/PartialEvaluator.h"
 #include "isakit/Support/Version.h"
 
+#include "Assembler.h"
 #include "X86Length.h"
 
 #include "circt/Dialect/Comb/CombDialect.h"
@@ -147,6 +149,19 @@ static cl::list<std::string>
                cl::desc("Select the encodings of a pattern or a name, besides "
                         "those of the configuration"),
                cl::value_desc("pattern or name"), cl::cat(category));
+
+static cl::list<std::string> instOption(
+    "inst",
+    cl::desc("Select an instruction in hexadecimal, as the value of its word "
+             "for AArch64 and RISC-V or as its bytes in memory order for "
+             "x86-64, in place of the selections of the configuration"),
+    cl::value_desc("hex"), cl::cat(category));
+
+static cl::list<std::string>
+    asmOption("asm",
+              cl::desc("Select the instructions of assembly text, in place "
+                       "of the selections of the configuration"),
+              cl::value_desc("text"), cl::cat(category));
 
 static cl::opt<bool>
     listRoots("list",
@@ -607,6 +622,81 @@ static bool matchesPattern(StringRef pattern, const APInt &window) {
   return true;
 }
 
+/// Returns the pattern of the instruction window that fixes the bits an
+/// instruction occupies.
+static std::string instructionPattern(const isakit::lean::Instruction &inst) {
+  unsigned width = inst.window.getBitWidth();
+  std::string pattern;
+  for (int bit = width - 1; bit >= 0; --bit)
+    pattern += unsigned(bit) >= inst.bits ? 'x'
+               : inst.window[bit]         ? '1'
+                                          : '0';
+  return pattern;
+}
+
+/// Returns the function of every encoding of a tree of variable-length
+/// instructions, or an empty string when the instructions are words of 32
+/// bits or the functions differ.
+static Expected<std::string>
+treeDecoder(const isakit::spec::EncodingTree &tree) {
+  Expected<std::vector<const isakit::spec::TreeEncoding *>> all =
+      isakit::spec::lookupEncodings(tree, std::string(tree.window, 'x'));
+  if (!all)
+    return all.takeError();
+  if (tree.window == 32 || all->empty())
+    return std::string();
+  for (const isakit::spec::TreeEncoding *e : *all)
+    if (e->function != all->front()->function)
+      return std::string();
+  return all->front()->function;
+}
+
+/// Adds a selection of an instruction, under the classes and exclusions of a
+/// configuration, as a root named `name`, and returns the name of the
+/// encoding it selects. In a tree of variable-length instructions whose
+/// encodings all have the function `decoder`, an instruction that selects no
+/// encoding and that no excluded pattern of the configuration matches has a
+/// root of that function instead, which runs the decode of the
+/// specification on its bytes, and the name returned is that of the
+/// function. An instruction with no root returns nothing and sets `reason`.
+static std::optional<std::string>
+selectInstruction(isakit::spec::Config &config,
+                  const isakit::spec::EncodingTree &tree, StringRef decoder,
+                  const isakit::lean::Instruction &inst, StringRef name,
+                  std::string &reason) {
+  std::string pattern = instructionPattern(inst);
+  isakit::spec::Config alone;
+  alone.classes = config.classes;
+  alone.excluded = config.excluded;
+  alone.excludeUnimplemented = config.excludeUnimplemented;
+  alone.features = config.features;
+  alone.defaultFeature = config.defaultFeature;
+  alone.pinned = config.pinned;
+  alone.selections.push_back({pattern, name.str()});
+  if (Error e = isakit::spec::expandRoots(alone, tree)) {
+    consumeError(std::move(e));
+    Expected<std::vector<const isakit::spec::TreeEncoding *>> found =
+        isakit::spec::lookupEncodings(tree, pattern);
+    bool allocated = found && !found->empty();
+    if (!found)
+      consumeError(found.takeError());
+    bool excluded = llvm::any_of(config.excluded, [&](StringRef x) {
+      std::string compact = x.str();
+      llvm::erase(compact, ' ');
+      return matchesPattern(compact, inst.window);
+    });
+    if (!allocated && !excluded && !decoder.empty()) {
+      config.roots.push_back({name.str(), decoder.str(), pattern, {}, {}, ""});
+      return decoder.str();
+    }
+    reason = allocated ? "is left out by the configuration"
+                       : "is not an allocated encoding";
+    return std::nullopt;
+  }
+  config.selections.push_back({pattern, name.str()});
+  return alone.roots.front().encodingName;
+}
+
 /// Reads the functions of --program and adds a selection of each distinct
 /// instruction to the configuration. The functions share a section, and the
 /// offset of an instruction is from the address of the first function given.
@@ -664,29 +754,15 @@ static bool addProgram(isakit::spec::Config &config,
   isakit::spec::Config existing = config;
   if (Error e = isakit::spec::expandRoots(existing, *tree))
     return fail(toString(std::move(e)));
-  // The function of every encoding of a tree of variable-length
-  // instructions, or empty when they differ.
-  std::string decoder;
-  Expected<std::vector<const isakit::spec::TreeEncoding *>> all =
-      isakit::spec::lookupEncodings(*tree, std::string(width, 'x'));
-  if (!all)
-    return fail(toString(all.takeError()));
-  for (const isakit::spec::TreeEncoding *e : *all) {
-    if (width == 32 || e->function != all->front()->function)
-      break;
-    if (e == all->back())
-      decoder = e->function;
-  }
+  Expected<std::string> decoder = treeDecoder(*tree);
+  if (!decoder)
+    return fail(toString(decoder.takeError()));
   StringMap<std::string> comments;
   // Returns the description of an instruction for the listing, adding a
   // selection of an instruction that no root decodes yet.
   auto describe = [&](const Function &f,
                       const isakit::lean::Instruction &inst) -> std::string {
-    std::string pattern;
-    for (int bit = width - 1; bit >= 0; --bit)
-      pattern += unsigned(bit) >= inst.bits ? 'x'
-                 : inst.window[bit]         ? '1'
-                                            : '0';
+    std::string pattern = instructionPattern(inst);
     auto known = comments.find(pattern);
     if (known != comments.end())
       return known->second;
@@ -699,43 +775,17 @@ static bool addProgram(isakit::spec::Config &config,
           }))
         return comment =
                    root.encodingName.empty() ? root.name : root.encodingName;
-    // The selection of the word alone, under the classes and exclusions of
-    // the configuration.
-    isakit::spec::Config alone;
-    alone.classes = config.classes;
-    alone.excluded = config.excluded;
-    alone.excludeUnimplemented = config.excludeUnimplemented;
-    alone.features = config.features;
-    alone.defaultFeature = config.defaultFeature;
-    alone.pinned = config.pinned;
-    alone.selections.push_back({pattern, instructionRootName(inst)});
-    if (Error e = isakit::spec::expandRoots(alone, *tree)) {
-      consumeError(std::move(e));
-      Expected<std::vector<const isakit::spec::TreeEncoding *>> found =
-          isakit::spec::lookupEncodings(*tree, pattern);
-      bool allocated = found && !found->empty();
-      if (!found)
-        consumeError(found.takeError());
-      bool excluded = llvm::any_of(config.excluded, [&](StringRef x) {
-        std::string compact = x.str();
-        llvm::erase(compact, ' ');
-        return matchesPattern(compact, inst.window);
-      });
-      if (!allocated && !excluded && !decoder.empty()) {
-        config.roots.push_back(
-            {instructionRootName(inst), decoder, pattern, {}, {}, ""});
-        return comment = decoder;
-      }
+    std::string reason;
+    std::optional<std::string> selected = selectInstruction(
+        config, *tree, *decoder, inst, instructionRootName(inst), reason);
+    if (!selected) {
       WithColor::warning(errs(), "isakit")
           << describeInstruction(inst) << " at offset 0x"
-          << utohexstr(inst.offset, true) << " of " << f.name << " "
-          << (allocated ? "is left out by the configuration"
-                        : "is not an allocated encoding")
+          << utohexstr(inst.offset, true) << " of " << f.name << " " << reason
           << "\n";
       return comment;
     }
-    config.selections.push_back({pattern, instructionRootName(inst)});
-    return comment = alone.roots.front().encodingName;
+    return comment = *selected;
   };
   instructions.clear();
   for (const Function &f : functions)
@@ -751,6 +801,135 @@ static bool addProgram(isakit::spec::Config &config,
       inst.offset += f.address - base;
       instructions.push_back(std::move(inst));
     }
+  return true;
+}
+
+/// Returns whether --inst or --asm gives instructions.
+static bool hasInstructions() {
+  return !instOption.empty() || !asmOption.empty();
+}
+
+/// Returns the bytes in memory order of an instruction of --inst, which is
+/// the value of a word for AArch64 and RISC-V, of 16 bits for a compressed
+/// RISC-V instruction, or the bytes in memory order for x86-64.
+static Expected<std::vector<uint8_t>> parseInst(StringRef arch,
+                                                StringRef text) {
+  auto error = [&](const Twine &message) {
+    return createStringError(inconvertibleErrorCode(),
+                             "--inst " + text + ": " + message);
+  };
+  std::string digits;
+  for (char c : text)
+    if (!isSpace(c) && c != '_')
+      digits += c;
+  StringRef hex(digits);
+  hex.consume_front("0x") || hex.consume_front("0X");
+  if (hex.empty() || !llvm::all_of(hex, isHexDigit))
+    return error("not a hexadecimal number");
+  std::vector<uint8_t> bytes;
+  if (arch == "x86_64") {
+    if (hex.size() % 2)
+      return error("not a sequence of whole bytes");
+    for (size_t i = 0; i < hex.size(); i += 2)
+      bytes.push_back(hexFromNibbles(hex[i], hex[i + 1]));
+    return bytes;
+  }
+  uint64_t word;
+  if (hex.getAsInteger(16, word) || word > 0xffffffff)
+    return error("larger than 32 bits");
+  bool compressed = arch == "riscv64" && (word & 3) != 3;
+  if (compressed && word > 0xffff)
+    return error("a compressed instruction, whose two lowest bits are not "
+                 "both set, has 16 bits");
+  for (unsigned i = 0; i < (compressed ? 2 : 4); ++i)
+    bytes.push_back(word >> (8 * i));
+  return bytes;
+}
+
+/// Returns the instruction of its bytes in memory order, in the window of the
+/// architecture as readFunction reads it.
+static Expected<isakit::lean::Instruction>
+makeInstruction(StringRef arch, ArrayRef<uint8_t> bytes) {
+  auto error = [&](const Twine &message) {
+    std::string text;
+    for (uint8_t b : bytes)
+      text += (text.empty() ? "" : " ") + utohexstr(b, true, 2);
+    return createStringError(inconvertibleErrorCode(),
+                             "the bytes " + text + " " + message);
+  };
+  unsigned width = arch == "x86_64" ? 120 : 32;
+  if (arch == "x86_64") {
+    std::optional<unsigned> length = isakit::x86InstructionLength(bytes);
+    if (!length)
+      return error("are not a complete instruction");
+    if (*length != bytes.size())
+      return error("hold an instruction of " + Twine(*length) + " bytes");
+  } else if (arch == "riscv64") {
+    bool compressed = (bytes[0] & 3) != 3;
+    if ((bytes[0] & 0x1f) == 0x1f)
+      return error("are an instruction longer than 32 bits");
+    if (bytes.size() != (compressed ? 2u : 4u))
+      return error("are not one instruction");
+  } else if (bytes.size() != 4) {
+    return error("are not one instruction");
+  }
+  APInt window(width, 0);
+  for (unsigned i = 0; i < bytes.size(); ++i)
+    window.insertBits(bytes[i], 8 * i, 8);
+  return isakit::lean::Instruction{0, window, unsigned(8 * bytes.size()), "",
+                                   ""};
+}
+
+/// Replaces the selections and roots of the configuration with a selection
+/// of each distinct instruction of --inst and --asm. A root takes the name of
+/// its encoding unless an earlier root has it, and then the name of its
+/// instruction.
+static bool addInstructions(isakit::spec::Config &config) {
+  StringRef arch = StringRef(target).split('-').first;
+  std::vector<std::vector<uint8_t>> all;
+  for (const std::string &text : instOption) {
+    Expected<std::vector<uint8_t>> bytes = parseInst(arch, text);
+    if (!bytes)
+      return fail(toString(bytes.takeError()));
+    all.push_back(std::move(*bytes));
+  }
+  for (const std::string &text : asmOption) {
+    Expected<std::vector<std::vector<uint8_t>>> assembled =
+        isakit::assemble(arch, text, "--asm");
+    if (!assembled)
+      return fail(toString(assembled.takeError()));
+    llvm::append_range(all, *assembled);
+  }
+  if (encodingsFilename.empty())
+    return fail("the target " + target + " has no encoding tree");
+  Expected<isakit::spec::EncodingTree> tree =
+      isakit::spec::readEncodings(encodingsFilename);
+  if (!tree)
+    return fail(toString(tree.takeError()));
+  if (config.windowDeclared && config.window != tree->window)
+    return fail("the configuration has an instruction window of " +
+                Twine(config.window) + " bits and the tree one of " +
+                Twine(tree->window) + " bits");
+  Expected<std::string> decoder = treeDecoder(*tree);
+  if (!decoder)
+    return fail(toString(decoder.takeError()));
+  config.selections.clear();
+  config.roots.clear();
+  StringSet<> patterns, names;
+  for (ArrayRef<uint8_t> bytes : all) {
+    Expected<isakit::lean::Instruction> inst = makeInstruction(arch, bytes);
+    if (!inst)
+      return fail(toString(inst.takeError()));
+    if (!patterns.insert(instructionPattern(*inst)).second)
+      continue;
+    std::string reason;
+    std::optional<std::string> selected = selectInstruction(
+        config, *tree, *decoder, *inst, instructionRootName(*inst), reason);
+    if (!selected)
+      return fail(describeInstruction(*inst) + " " + reason);
+    if (*selected != *decoder && names.insert(*selected).second)
+      config.selections.back().name.clear();
+  }
   return true;
 }
 
@@ -797,8 +976,9 @@ static int printEncodings() {
                      ? "--encodings-of requires --encodings"
                      : "the target " + target + " has no encoding tree");
   if (!inputFilename.empty() || !specFilename.empty() ||
-      !configFilename.empty())
-    return error("--encodings-of takes no input, --spec, or --config");
+      !configFilename.empty() || hasInstructions())
+    return error(
+        "--encodings-of takes no input, --spec, --config, --inst, or --asm");
   Expected<isakit::spec::EncodingTree> tree =
       isakit::spec::readEncodings(encodingsFilename);
   if (!tree)
@@ -821,8 +1001,10 @@ static int printEncodings() {
 static int printList() {
   if (!inputFilename.empty() || !specFilename.empty())
     return error("--list takes no input or --spec");
-  if (configFilename.empty() && selections.empty() && programFilename.empty())
-    return error("--list requires --config, --select, or --program");
+  if (configFilename.empty() && selections.empty() &&
+      programFilename.empty() && !hasInstructions())
+    return error(
+        "--list requires --config, --select, --program, --inst, or --asm");
   isakit::spec::Config config;
   if (!configFilename.empty()) {
     Expected<isakit::spec::Config> read =
@@ -837,6 +1019,8 @@ static int printList() {
     return error("--symbol requires --program");
   std::vector<isakit::lean::Instruction> instructions;
   if (!programFilename.empty() && !addProgram(config, instructions))
+    return 1;
+  if (hasInstructions() && !addInstructions(config))
     return 1;
   std::optional<isakit::spec::EncodingTree> tree;
   if (isakit::spec::needsEncodings(config)) {
@@ -1159,7 +1343,8 @@ static bool writeLeanProject(StringRef resourceDir) {
 }
 
 /// Writes the files of a C model, with each further part of the source named
-/// after the source with its number.
+/// after the source with its number, or the single source of a model with an
+/// inline header to standard output.
 static bool writeCModel(const isakit::c::Files &files,
                         SmallVectorImpl<std::string> &sources) {
   auto write = [](StringRef path, StringRef text) {
@@ -1171,6 +1356,8 @@ static bool writeCModel(const isakit::c::Files &files,
     output.keep();
     return true;
   };
+  if (cSource() == "-")
+    return write("-", files.sources.front());
   if (!write(cPath(".h"), files.header))
     return false;
   for (auto [i, text] : llvm::enumerate(files.sources)) {
@@ -1325,8 +1512,9 @@ static std::optional<EmitKind> validate() {
     return EmitKind::Default;
   }
   if (!specFilename.empty() && configFilename.empty() && selections.empty() &&
-      programFilename.empty()) {
-    error(specFlag() + " requires --config, --select, or --program");
+      programFilename.empty() && !hasInstructions()) {
+    error(specFlag() + " requires --config, --select, --program, --inst, or "
+                       "--asm");
     return std::nullopt;
   }
   if (!programSymbols.empty() && programFilename.empty()) {
@@ -1410,9 +1598,16 @@ static std::optional<EmitKind> validate() {
     error("--program requires the Lean or SMT backend");
     return std::nullopt;
   }
-  if (kind == EmitKind::C && !isCFile(outputFilename)) {
-    error("the C backend writes several files and requires -o with a .c "
-          "file");
+  if (kind == EmitKind::C && outputFilename != "-" &&
+      !isCFile(outputFilename)) {
+    error("the C backend requires -o with a .c file, or writes to standard "
+          "output");
+    return std::nullopt;
+  }
+  if (kind == EmitKind::C && outputFilename == "-" &&
+      (cChecks || cParts > 1)) {
+    error("the C backend writes one file to standard output, without "
+          "--c-parts or --c-checks");
     return std::nullopt;
   }
   if ((cChecks || cParts.getNumOccurrences()) && kind != EmitKind::C) {
@@ -1467,6 +1662,19 @@ int main(int argc, char **argv) {
     return error("pass either --encodings-of or --list, not both");
   if (!encodingsOf.empty())
     return printEncodings();
+  if (hasInstructions()) {
+    if (target.empty())
+      return error("--inst and --asm require --target");
+    if (!inputFilename.empty() || !selections.empty() ||
+        !programFilename.empty() || run || printCommands)
+      return error("--inst and --asm take no input, --select, --program, "
+                   "--run, or -###");
+    SmallString<256> path(sysroot);
+    sys::path::append(path, StringRef(target).split('-').first, "configs",
+                      "linux-user.yaml");
+    if (configFilename.empty() && sys::fs::exists(path))
+      configFilename = std::string(path);
+  }
   if (listRoots)
     return printList();
 
@@ -1483,13 +1691,16 @@ int main(int argc, char **argv) {
     if (!read)
       return error(toString(read.takeError()));
     config = std::move(*read);
-  } else if (!selections.empty() || !programFilename.empty()) {
+  } else if (!selections.empty() || !programFilename.empty() ||
+             hasInstructions()) {
     config.emplace();
   }
   for (const std::string &selector : selections)
     config->selections.push_back({selector, ""});
   std::vector<isakit::lean::Instruction> instructions;
   if (!programFilename.empty() && !addProgram(*config, instructions))
+    return 1;
+  if (hasInstructions() && !addInstructions(*config))
     return 1;
   bool needsTree = config && isakit::spec::needsEncodings(*config);
   if (needsTree && encodingsFilename.empty()) {
@@ -1614,6 +1825,7 @@ int main(int argc, char **argv) {
     StageTimer timer("emit c");
     isakit::c::EmitOptions options;
     options.header = std::string(sys::path::filename(cPath(".h")));
+    options.inlineHeader = cSource() == "-";
     options.parts = cPartCount();
     options.checks = cChecks;
     options.seed = seed;
