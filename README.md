@@ -296,12 +296,12 @@ specifications. The sysroot must be in `share/isakit/sysroot` in the downloaded
 toolchain directory (or otherwise specified via `--sysroot` or
 `ISAKIT_SYSROOT`).
 
-Since the x86-64 and AArch64 specifications don't seem to allow
-redistribution, we provide prebuilt tools to process them into the ISAKit
-serialized format instead of the format itself (it would be great to get a
-license from Arm/Intel allowing redistribution like the one given to Sail!).
-The `isakit-sysroot` binary can automatically download the specifications from
-the vendor and process them into the ISAKit format.
+Since the x86-64 and AArch64 specifications don't seem to allow redistribution,
+we provide prebuilt tools to process them into the ISAKit serialized format
+instead of the format itself (it would be great to get a license from Arm/Intel
+allowing redistribution of certain specification snapshots, like Sail appears
+to have). The `isakit-sysroot` binary can automatically download the
+specifications from the vendor and process them into the ISAKit format.
 
 
 ```sh
@@ -395,8 +395,8 @@ cmake --build build/isakit
 
 Sail is a language for writing ISA specs and a compiler toolchain for that
 language. Sail pioneered the space of formal ISA specification languages and
-ISAKit is compiler infrastructure to make use of such languages that are used
-by major ISAs, namely Arm ASL, Intel ISL, and Sail for RISC-V.
+ISAKit is compiler infrastructure to make use of such languages, namely Arm
+ASL, Intel ISL, and Sail.
 
 Sail is overall designed to produce whole-model outputs, where the entire
 specification is converted to Lean/Rocq/Isabelle as monadic definitions, though
