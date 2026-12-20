@@ -32,15 +32,17 @@
 #   ISAKIT_AARCH64_NOTICES, ISAKIT_RISCV64_NOTICES, ISAKIT_X86_64_NOTICES
 #                   directories of the notices of each specification to
 #                   bundle, external/notices/ARCH by default
-#   PLATFORM        name of the platform in the archive name, linux-x86_64 by
-#                   default
+#   PLATFORM        name of the platform in the archive name, linux or macos
+#                   followed by the machine name of the host by default
 #   RELEASE         version in the archive names, the version of the CMake
 #                   project by default
 #   JOBS            number of parallel jobs, the number of processors by
 #                   default
 #   LINK_FLAGS      linker flags for the isakit executables, which link the
-#                   C++ runtime statically by default
+#                   C++ runtime statically by default on Linux
 #   CC, CXX         compilers, as CMake reads them
+#   MACOSX_DEPLOYMENT_TARGET  oldest macOS release the executables support,
+#                   13.0 by default on macOS
 #
 # The toolchain step also reads the environment of dist/toolchain.sh.
 
@@ -50,9 +52,22 @@ SOURCE_DIR=$(cd "$(dirname "$0")/.." && pwd)
 WORK_DIR=$(mkdir -p "${WORK_DIR:-$SOURCE_DIR/build/release}" &&
     cd "${WORK_DIR:-$SOURCE_DIR/build/release}" && pwd)
 TOOLCHAIN_DIR=${TOOLCHAIN_DIR:-$WORK_DIR/toolchain}
-PLATFORM=${PLATFORM:-linux-x86_64}
-JOBS=${JOBS:-$(nproc)}
-LINK_FLAGS=${LINK_FLAGS--static-libstdc++ -static-libgcc}
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
+if [ "$(uname -s)" = Darwin ]; then
+    PLATFORM=${PLATFORM:-macos-$(uname -m)}
+    LINK_FLAGS=${LINK_FLAGS-}
+    export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.0}
+    # Keeps the tar of macOS from adding AppleDouble files to the archives.
+    export COPYFILE_DISABLE=1
+else
+    PLATFORM=${PLATFORM:-linux-$(uname -m)}
+    LINK_FLAGS=${LINK_FLAGS--static-libstdc++ -static-libgcc}
+fi
+if command -v sha256sum > /dev/null; then
+    SHA256=(sha256sum)
+else
+    SHA256=(shasum -a 256)
+fi
 ISAKIT_AARCH64_AST=${ISAKIT_AARCH64_AST:-$SOURCE_DIR/external/aarch64.msgpack}
 ISAKIT_AARCH64_ENCODINGS=${ISAKIT_AARCH64_ENCODINGS:-$SOURCE_DIR/external/aarch64-encodings.json}
 ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
@@ -135,7 +150,7 @@ package() {
     tar -C "$WORK_DIR/sysroot" -cJf "$WORK_DIR/dist/$SYSROOT_NAME.tar.xz" \
         "$SYSROOT_NAME"
     for archive in "$NAME.tar.xz" "$SYSROOT_NAME.tar.xz"; do
-        (cd "$WORK_DIR/dist" && sha256sum "$archive" > "$archive.sha256")
+        (cd "$WORK_DIR/dist" && "${SHA256[@]}" "$archive" > "$archive.sha256")
         echo "$WORK_DIR/dist/$archive"
     done
 }

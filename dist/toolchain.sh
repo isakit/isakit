@@ -14,6 +14,8 @@
 #   JOBS            number of parallel jobs, the number of processors by
 #                   default
 #   CC, CXX         compilers, as CMake reads them
+#   MACOSX_DEPLOYMENT_TARGET  oldest macOS release the toolchain supports,
+#                   13.0 by default on macOS
 
 set -euo pipefail
 
@@ -23,7 +25,10 @@ WORK_DIR=$(mkdir -p "${WORK_DIR:-$SOURCE_DIR/build/release}" &&
 TOOLCHAIN_DIR=${TOOLCHAIN_DIR:-$WORK_DIR/toolchain}
 CIRCT_SOURCE_DIR=${CIRCT_SOURCE_DIR:-$SOURCE_DIR/circt}
 ASSERTIONS=${ASSERTIONS:-ON}
-JOBS=${JOBS:-$(nproc)}
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
+if [ "$(uname -s)" = Darwin ]; then
+    export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.0}
+fi
 
 common_options=(
     -G Ninja
