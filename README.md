@@ -138,8 +138,8 @@ encodings:
     name: add_x3_x2
 ```
 
-Be careful, if you mark too much as symbolic you will get a very large amount
-of semantics, which may become impractical.
+Be careful, if you mark too much as symbolic you will get a full AArch64 ISA
+simulator in Lean, which may be overkill for your use-case.
 
 ```
 isakit --target=aarch64 --config=add.yaml --namespace=A64 -o A64.lean
