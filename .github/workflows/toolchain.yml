@@ -1,11 +1,18 @@
 # Builds LLVM, MLIR, and CIRCT from the circt submodule with dist/toolchain.sh
-# and the clang of the install-clang action, and caches the installation by
-# the CIRCT revision, the script, and the action. Callers restore the cache
-# under the key this workflow outputs.
+# on the given runner, and caches the installation by the runner, the CIRCT
+# revision, and the script. Linux runners build with the clang of the
+# install-clang action, whose hash is also part of their key, and macOS
+# runners build with the clang of Xcode. Callers restore the cache under the
+# key this workflow outputs.
 name: Toolchain
 
 on:
   workflow_call:
+    inputs:
+      runs-on:
+        description: Runner that builds the toolchain
+        type: string
+        default: ubuntu-22.04
     outputs:
       key:
         description: Cache key of the toolchain
@@ -13,7 +20,7 @@ on:
 
 jobs:
   toolchain:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 360
     outputs:
       key: ${{ steps.revision.outputs.key }}
@@ -24,7 +31,7 @@ jobs:
         id: revision
         run: |
           circt=$(git rev-parse HEAD:circt)
-          echo "key=toolchain-ubuntu-22.04-$circt-${{ hashFiles('dist/toolchain.sh', '.github/actions/install-clang/action.yml') }}" >> "$GITHUB_OUTPUT"
+          echo "key=toolchain-${{ inputs.runs-on }}-$circt-${{ runner.os == 'Linux' && hashFiles('dist/toolchain.sh', '.github/actions/install-clang/action.yml') || hashFiles('dist/toolchain.sh') }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@v4
         id: cache
@@ -33,7 +40,7 @@ jobs:
           key: ${{ steps.revision.outputs.key }}
           lookup-only: true
 
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
         uses: ./.github/actions/install-clang
 
       - name: Install build tools

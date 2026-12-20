@@ -1,14 +1,16 @@
-# Builds the release tarball and the sysroot tarball, checks them in an empty
-# directory, and uploads them as the artifacts isakit-linux-x86_64 and
-# isakit-sysroot. A tag must name the version of the CMake project, as in
-# v0.1.0. A manual run names its tarballs after the version and the commit,
-# as in 0.1.0-dev.0123456789ab. Every run creates a draft GitHub release with
-# both tarballs, whose notes are written by hand. The release of a manual run
-# is a prerelease whose tag, as in v0.1.0-dev.0123456789ab, is created at the
-# commit when the draft is published and does not start another run. The
-# release tarball does not contain the sysroot, so the sysroot can be
-# withdrawn by deleting its asset alone. The tarball runs on systems with the
-# glibc of the runner or newer.
+# Builds the release tarballs for Linux and macOS and the sysroot tarball,
+# checks them in an empty directory, and uploads them as the artifacts
+# isakit-linux-x86_64, isakit-macos-arm64, and isakit-sysroot. A tag must name
+# the version of the CMake project, as in v0.1.0. A manual run names its
+# tarballs after the version and the commit, as in 0.1.0-dev.0123456789ab.
+# Every run creates a draft GitHub release with the tarballs, whose notes are
+# written by hand. The release of a manual run is a prerelease whose tag, as
+# in v0.1.0-dev.0123456789ab, is created at the commit when the draft is
+# published and does not start another run. The release tarballs do not
+# contain the sysroot, so the sysroot can be withdrawn by deleting its asset
+# alone. The Linux tarball runs on systems with the glibc of the runner or
+# newer, and the macOS tarball on Apple silicon with the macOS release that
+# dist/release.sh targets or newer.
 name: Release
 
 on:
@@ -54,15 +56,33 @@ jobs:
     needs: version
     uses: ./.github/workflows/toolchain.yml
 
+  toolchain-macos:
+    needs: version
+    uses: ./.github/workflows/toolchain.yml
+    with:
+      runs-on: macos-15
+
   build:
-    needs: [version, spec, riscv-spec, x86-spec, toolchain]
-    runs-on: ubuntu-22.04
+    needs: [version, spec, riscv-spec, x86-spec, toolchain, toolchain-macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            toolchain: ${{ needs.toolchain.outputs.key }}
+          - platform: macos-arm64
+            runner: macos-15
+            toolchain: ${{ needs.toolchain-macos.outputs.key }}
+    runs-on: ${{ matrix.runner }}
     env:
       RELEASE: ${{ needs.version.outputs.release }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/install-clang
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/install-clang
 
       - name: Install build tools
         run: |
@@ -73,7 +93,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: toolchain
-          key: ${{ needs.toolchain.outputs.key }}
+          key: ${{ matrix.toolchain }}
           fail-on-cache-miss: true
 
       - uses: actions/download-artifact@v4
@@ -110,15 +130,18 @@ jobs:
 
       - name: Check the release
         run: |
-          dist/smoke-test.sh "build/release/dist/isakit-$RELEASE-linux-x86_64.tar.xz" \
+          dist/smoke-test.sh "build/release/dist/isakit-$RELEASE-$PLATFORM.tar.xz" \
             "build/release/dist/isakit-$RELEASE-sysroot.tar.xz"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: isakit-linux-x86_64
-          path: build/release/dist/isakit-${{ env.RELEASE }}-linux-x86_64.tar.xz*
+          name: isakit-${{ matrix.platform }}
+          path: build/release/dist/isakit-${{ env.RELEASE }}-${{ matrix.platform }}.tar.xz*
 
-      - uses: actions/upload-artifact@v4
+      # The sysroot does not depend on the platform, so only the Linux build
+      # uploads it.
+      - if: matrix.platform == 'linux-x86_64'
+        uses: actions/upload-artifact@v4
         with:
           name: isakit-sysroot
           path: build/release/dist/isakit-${{ env.RELEASE }}-sysroot.tar.xz*
