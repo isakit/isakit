@@ -47,8 +47,7 @@ subset of the specification's semantics.
 * Fast compilation (within reason). Generating individual instruction semantics
 from the Arm specification takes ~1s. Generating a user-level ISA simulator
 from the AArch64 spec takes a minute or two. In general, ISAKit can process and
-optimize large ISA specifications much faster than comparable state-of-the-art
-tools.
+optimize large ISA specifications at practical speeds.
 
 # Examples
 
@@ -323,12 +322,12 @@ language. Sail pioneered the space of formal ISA specification languages and
 ISAKit is compiler infrastructure to make use of such languages that are used
 by major ISAs, namely Arm ASL, Intel ISL, and Sail for RISC-V.
 
-Sail is designed to produce whole-model outputs, where the entire specification
-is converted to Lean/Rocq/Isabelle as monadic definitions, though extensions to
-Sail such as Isla can be used to symbolically evaluate instructions and produce
-semantic traces. ISAKit strongly emphasizes partial evaluation and specializes
-generated code based on the encodings and pinned state that you select or leave
-symbolic.
+Sail is overall designed to produce whole-model outputs, where the entire
+specification is converted to Lean/Rocq/Isabelle as monadic definitions, though
+extensions to Sail such as Isla can be used to symbolically evaluate
+instructions and produce semantic traces. ISAKit emphasizes partial evaluation
+as a first-class component and specializes generated code based on the
+encodings and pinned state that you select or leave symbolic.
 
 Sail uses its own compiler and IR, while ISAKit is built on shared
 LLVM/MLIR/CIRCT optimization infrastructure. This infrastructure, combined with
