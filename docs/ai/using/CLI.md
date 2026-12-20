@@ -39,6 +39,15 @@ the sysroot is `build/isakit/share/isakit/sysroot`. The resource directory
 (`--print-resource-dir`) also holds the Lean support library and the C runtime
 that `--lean-project` and `--c-project` copy.
 
+A release installs `isakit-sysroot`, which generates the AArch64 and x86-64
+specifications instead of shipping them. It downloads the Arm XML release from
+developer.arm.com and fetches the Intel SDM from GitHub at the revisions the
+release pins, runs the bundled frontends (`libexec/isakit/aslref` and
+`libexec/isakit/iii-serialize`), and replaces the directory of each
+architecture in the sysroot. `isakit-sysroot [--sysroot=DIR] [aarch64|x86_64...]`
+writes to the sysroot that `isakit --print-sysroot` reports unless `--sysroot`
+names another, and needs curl, git, make, python3, and tar.
+
 ## Outputs
 
 The backend is chosen with `--emit=mlir|lean|smt|c` or from the extension of

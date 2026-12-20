@@ -2,12 +2,13 @@
 # Checks out the Intel SDM and isa-tools at the commits below, installs the
 # dependencies of isa-tools into a dedicated opam switch, builds iii-serialize
 # and the iii interpreter of isa-tools with spec/x86_64/serialize/build.sh,
-# and extracts the x86-64 specification from the SDM with the scripts of
-# spec/x86_64. It writes the specification, type-checked and serialized
-# together with the supplement, to external/x86_64.msgpack and its encoding
-# tree to external/x86_64-encodings.json. It writes the notices of the SDM
-# and the license of the supplement to external/notices/x86_64. The ia-spec
-# release of the SDM commit names the specification in dist/CMakeLists.txt.
+# and generates the x86-64 specification in external with
+# spec/x86_64/generate.sh. That writes the specification, type-checked and
+# serialized together with the supplement, to external/x86_64.msgpack, its
+# encoding tree to external/x86_64-encodings.json, and the notices of the SDM
+# and the license of the supplement to external/notices/x86_64. With the
+# argument tools, it stops after building iii-serialize. The ia-spec release
+# of the SDM commit names the specification in dist/CMakeLists.txt.
 # ISAKIT_INTEL_SWITCH names an existing opam switch to use instead.
 
 set -e
@@ -46,16 +47,10 @@ opam install --switch="$SWITCH" -y dune menhir zarith yojson ocolor \
 opam exec --switch="$SWITCH" -- \
     sh spec/x86_64/serialize/build.sh external/isa-tools > /dev/null
 
-WORK=build/x86_64-spec
-rm -rf "$WORK"
-python3 spec/x86_64/extract.py external/SDM "$WORK" > /dev/null
-python3 spec/x86_64/decoder.py "$WORK"
-python3 spec/x86_64/encodings.py "$WORK" external/x86_64-encodings.json \
-    --sdm external/SDM
+if [ "${1-}" = tools ]; then
+    exit
+fi
+
 III_SERIALIZE="$ROOT/build/iii-serialize/_build/default/serialize/iii_serialize.exe" \
     ISA_PATH="$ROOT/external/isa-tools" \
-    sh spec/x86_64/serialize.sh "$WORK" external/x86_64.msgpack
-
-mkdir -p external/notices/x86_64
-cp external/SDM/License.md external/notices/x86_64/SDM-License.md
-cp LICENSE external/notices/x86_64/supplement-LICENSE
+    sh spec/x86_64/generate.sh external/SDM external

@@ -291,24 +291,31 @@ already done).
 ## Prebuilt release
 
 A prebuilt release of the ISAKit tool is available for download from the GitHub
-releases. The releases page also provides a prebuilt sysroot containing
-serialized forms of the ISA specifications that ISAKit supports, so you will
-also want to download that. If you move the downloaded sysroot to
-`share/isakit/sysroot/` in the downloaded toolchain directory, the `isakit`
-binary will automatically find it (otherwise you can specify the path with
-`--sysroot` or the `ISAKIT_SYSROOT` environment variable).
+releases. ISAKit uses a sysroot location to store the serialized
+specifications. The sysroot must be in `share/isakit/sysroot` in the downloaded
+toolchain directory (or otherwise specified via `--sysroot` or
+`ISAKIT_SYSROOT`).
 
-```
+Since the x86-64 and AArch64 specifications don't seem to allow
+redistribution, we provide prebuilt tools to process them into the ISAKit
+serialized format instead of the format itself (it would be great to get a
+license from Arm/Intel allowing redistribution like the one given to Sail!).
+The `isakit-sysroot` binary can automatically download the specifications from
+the vendor and process them into the ISAKit format.
+
+
+```sh
 tar -xJf isakit-0.1.0-linux-x86_64.tar.xz
-tar -xJf isakit-0.1.0-sysroot.tar.xz
+tar -xJf isakit-0.1.0-sysroot.tar.xz # contains the RISC-V spec
 mv isakit-0.1.0-sysroot isakit-0.1.0-linux-x86_64/share/isakit/sysroot
+isakit-0.1.0-linux-x86_64/bin/isakit-sysroot # builds the AArch64 and x86-64 specs
 ```
 
 You can check where `isakit` looks for the sysroot with `isakit
 --print-sysroot`.
 
-To build the sysroot from source and add it to a prebuilt toolchain,
-run
+To build the specification processing tools and the sysroot from source and add
+it to a prebuilt toolchain, run
 
 ```
 dist/sysroot.sh isakit-0.1.0-linux-x86_64/share/isakit/sysroot

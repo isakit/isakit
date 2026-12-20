@@ -1,11 +1,12 @@
 #!/bin/bash
 # Builds the default sysroot without building isakit. The setup step runs
-# setup-aslref.sh, setup-sail.sh, and setup-intel.sh, which check out the
-# specifications and their frontends at pinned commits and write the
-# serialized specifications, their encoding trees, and their notices to
-# external. The assemble step copies those files and the configurations of
-# spec into a sysroot with the layout and names of share/isakit/sysroot in an
-# installation, replacing the directory of each architecture in it. isakit
+# setup-aslref.sh, setup-sail.sh, and setup-intel.sh for the architectures of
+# ARCHS, which check out the specifications and their frontends at pinned
+# commits and write the serialized specifications, their encoding trees, and
+# their notices to external. The assemble step copies those files and the
+# configurations of spec into a sysroot with the layout and names of
+# share/isakit/sysroot in an installation, replacing the directory of each
+# architecture of ARCHS in it. isakit
 # finds the sysroot at share/isakit/sysroot of its installation, or with
 # --sysroot or ISAKIT_SYSROOT.
 #
@@ -14,6 +15,8 @@
 # STEP is setup or assemble, and both run when none is given.
 #
 # Environment:
+#   ARCHS           architectures of the sysroot, a list of aarch64, riscv64,
+#                   and x86_64, all three by default
 #   ISAKIT_AARCH64_AST, ISAKIT_AARCH64_ENCODINGS, ISAKIT_AARCH64_NOTICES,
 #   ISAKIT_RISCV64_AST, ISAKIT_RISCV64_ENCODINGS, ISAKIT_RISCV64_NOTICES,
 #   ISAKIT_X86_64_AST, ISAKIT_X86_64_ENCODINGS, ISAKIT_X86_64_NOTICES
@@ -37,6 +40,7 @@ ISAKIT_X86_64_ENCODINGS=${ISAKIT_X86_64_ENCODINGS:-$SOURCE_DIR/external/x86_64-e
 ISAKIT_AARCH64_NOTICES=${ISAKIT_AARCH64_NOTICES:-$SOURCE_DIR/external/notices/aarch64}
 ISAKIT_RISCV64_NOTICES=${ISAKIT_RISCV64_NOTICES:-$SOURCE_DIR/external/notices/riscv64}
 ISAKIT_X86_64_NOTICES=${ISAKIT_X86_64_NOTICES:-$SOURCE_DIR/external/notices/x86_64}
+ARCHS=${ARCHS:-aarch64 riscv64 x86_64}
 
 if [ $# -eq 0 ]; then
     echo "usage: $0 DIR [setup|assemble...]" >&2
@@ -55,9 +59,18 @@ release() {
 }
 
 setup() {
-    "$SOURCE_DIR/setup-aslref.sh"
-    "$SOURCE_DIR/setup-sail.sh"
-    "$SOURCE_DIR/setup-intel.sh"
+    local arch
+    for arch in $ARCHS; do
+        case $arch in
+        aarch64) "$SOURCE_DIR/setup-aslref.sh" ;;
+        riscv64) "$SOURCE_DIR/setup-sail.sh" ;;
+        x86_64) "$SOURCE_DIR/setup-intel.sh" ;;
+        *)
+            echo "error: unknown architecture $arch" >&2
+            exit 1
+            ;;
+        esac
+    done
 }
 
 # Installs the specification of an architecture, its encoding tree, its
@@ -83,15 +96,30 @@ install_arch() {
 }
 
 assemble() {
-    install_arch aarch64 "$(release ISAKIT_AARCH64_RELEASE)" \
-        "$ISAKIT_AARCH64_AST" "$ISAKIT_AARCH64_ENCODINGS" \
-        "$ISAKIT_AARCH64_NOTICES" aarch64
-    install_arch riscv64 "$(release ISAKIT_RISCV64_RELEASE)" \
-        "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS" \
-        "$ISAKIT_RISCV64_NOTICES" riscv
-    install_arch x86_64 "$(release ISAKIT_X86_64_RELEASE)" \
-        "$ISAKIT_X86_64_AST" "$ISAKIT_X86_64_ENCODINGS" \
-        "$ISAKIT_X86_64_NOTICES" x86_64
+    local arch
+    for arch in $ARCHS; do
+        case $arch in
+        aarch64)
+            install_arch aarch64 "$(release ISAKIT_AARCH64_RELEASE)" \
+                "$ISAKIT_AARCH64_AST" "$ISAKIT_AARCH64_ENCODINGS" \
+                "$ISAKIT_AARCH64_NOTICES" aarch64
+            ;;
+        riscv64)
+            install_arch riscv64 "$(release ISAKIT_RISCV64_RELEASE)" \
+                "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS" \
+                "$ISAKIT_RISCV64_NOTICES" riscv
+            ;;
+        x86_64)
+            install_arch x86_64 "$(release ISAKIT_X86_64_RELEASE)" \
+                "$ISAKIT_X86_64_AST" "$ISAKIT_X86_64_ENCODINGS" \
+                "$ISAKIT_X86_64_NOTICES" x86_64
+            ;;
+        *)
+            echo "error: unknown architecture $arch" >&2
+            exit 1
+            ;;
+        esac
+    done
     echo "$DIR"
 }
 

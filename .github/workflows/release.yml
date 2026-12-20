@@ -8,8 +8,11 @@
 # in v0.1.0-dev.0123456789ab, is created at the commit when the draft is
 # published and does not start another run. The release tarballs do not
 # contain the sysroot, so the sysroot can be withdrawn by deleting its asset
-# alone. The Linux tarball runs on systems with the glibc of the runner or
-# newer, and the macOS tarball on Apple silicon with the macOS release that
+# alone. The sysroot holds only the RISC-V specification. The release tarballs
+# contain the frontends of the platform, with which isakit-sysroot generates
+# the AArch64 and x86-64 specifications from the vendor releases.
+# The Linux tarball runs on systems with the glibc of the runner or newer, and
+# the macOS tarball on Apple silicon with the macOS release that
 # dist/release.sh targets or newer.
 name: Release
 
@@ -40,17 +43,9 @@ jobs:
             echo "release=$version-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
           fi
 
-  spec:
-    needs: version
-    uses: ./.github/workflows/spec.yml
-
   riscv-spec:
     needs: version
     uses: ./.github/workflows/riscv-spec.yml
-
-  x86-spec:
-    needs: version
-    uses: ./.github/workflows/x86-spec.yml
 
   toolchain:
     needs: version
@@ -62,8 +57,20 @@ jobs:
     with:
       runs-on: macos-15
 
+  frontend:
+    needs: version
+    uses: ./.github/workflows/frontend.yml
+
+  frontend-macos:
+    needs: version
+    uses: ./.github/workflows/frontend.yml
+    with:
+      runs-on: macos-15
+      platform: macos-arm64
+
   build:
-    needs: [version, spec, riscv-spec, x86-spec, toolchain, toolchain-macos]
+    needs: [version, riscv-spec, toolchain, toolchain-macos, frontend,
+            frontend-macos]
     strategy:
       fail-fast: false
       matrix:
@@ -98,28 +105,22 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: aarch64-spec
-
-      - uses: actions/download-artifact@v4
-        with:
           name: riscv64-spec
 
       - uses: actions/download-artifact@v4
         with:
-          name: x86_64-spec
+          name: frontend-${{ matrix.platform }}
+
+      - name: Unpack the frontends
+        run: tar -C "$RUNNER_TEMP" -xf frontend.tar
 
       - name: Build the release
         run: |
           WORK_DIR="$PWD/build/release" TOOLCHAIN_DIR="$PWD/toolchain" \
-            ISAKIT_AARCH64_AST="$PWD/aarch64.msgpack" \
-            ISAKIT_AARCH64_ENCODINGS="$PWD/aarch64-encodings.json" \
+            FRONTEND_DIR="$RUNNER_TEMP/frontend" \
             ISAKIT_RISCV64_AST="$PWD/sail-riscv.msgpack" \
             ISAKIT_RISCV64_ENCODINGS="$PWD/sail-riscv-encodings.json" \
-            ISAKIT_X86_64_AST="$PWD/x86_64.msgpack" \
-            ISAKIT_X86_64_ENCODINGS="$PWD/x86_64-encodings.json" \
-            ISAKIT_AARCH64_NOTICES="$PWD/notices/aarch64" \
             ISAKIT_RISCV64_NOTICES="$PWD/notices/riscv64" \
-            ISAKIT_X86_64_NOTICES="$PWD/notices/x86_64" \
             dist/release.sh isakit package
 
       - name: Install Lean

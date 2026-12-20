@@ -2,36 +2,34 @@
 # Builds a release of isakit. The toolchain step runs dist/toolchain.sh, which
 # builds LLVM, MLIR, and CIRCT and installs them into a prefix. The isakit step
 # builds isakit against that prefix and installs its distribution components
-# into a staging directory. The package step archives the staging directory
-# without its sysroot as a tarball, and the sysroot that dist/sysroot.sh
-# assembles from the same specifications as a second tarball, each with its
-# checksum. The sysroot holds specifications under their own licenses
-# and is distributed only in its own tarball. The version step prints the
-# version of the CMake project.
+# into a staging directory. The frontend step runs dist/frontend.sh, which
+# assembles isakit-sysroot and the frontends it uses to generate the AArch64
+# and x86-64 specifications. The package step adds the frontends to the
+# staging directory and archives it without its sysroot as a tarball, and a
+# sysroot that dist/sysroot.sh assembles with the RISC-V specification alone
+# as a second tarball, each with its checksum. The sysroot holds a
+# specification under its own license and is distributed only in its own
+# tarball. The AArch64 and x86-64 specifications are not distributed, since
+# isakit-sysroot generates them from the releases of their vendors. The
+# version step prints the version of the CMake project.
 #
 # Usage: dist/release.sh STEP...
 #
-# STEP is toolchain, isakit, package, all, or version.
+# STEP is toolchain, isakit, frontend, package, all, or version.
 #
 # Environment:
 #   WORK_DIR        directory for builds and staging, build/release by default
 #   TOOLCHAIN_DIR   install prefix of LLVM, MLIR, and CIRCT,
 #                   WORK_DIR/toolchain by default
-#   ISAKIT_AARCH64_AST  serialized AArch64 specification to bundle,
-#                   external/aarch64.msgpack by default
-#   ISAKIT_AARCH64_ENCODINGS  encoding tree of the AArch64 specification to
-#                   bundle, external/aarch64-encodings.json by default
+#   FRONTEND_DIR    frontends that dist/frontend.sh assembles,
+#                   WORK_DIR/frontend by default
 #   ISAKIT_RISCV64_AST  serialized RISC-V specification to bundle,
 #                   external/sail-riscv.msgpack by default
 #   ISAKIT_RISCV64_ENCODINGS  encoding tree of the RISC-V specification to
 #                   bundle, external/sail-riscv-encodings.json by default
-#   ISAKIT_X86_64_AST  serialized x86-64 specification to bundle,
-#                   external/x86_64.msgpack by default
-#   ISAKIT_X86_64_ENCODINGS  encoding tree of the x86-64 specification to
-#                   bundle, external/x86_64-encodings.json by default
-#   ISAKIT_AARCH64_NOTICES, ISAKIT_RISCV64_NOTICES, ISAKIT_X86_64_NOTICES
-#                   directories of the notices of each specification to
-#                   bundle, external/notices/ARCH by default
+#   ISAKIT_RISCV64_NOTICES  directory of the notices of the RISC-V
+#                   specification to bundle, external/notices/riscv64 by
+#                   default
 #   PLATFORM        name of the platform in the archive name, linux or macos
 #                   followed by the machine name of the host by default
 #   RELEASE         version in the archive names, the version of the CMake
@@ -52,6 +50,7 @@ SOURCE_DIR=$(cd "$(dirname "$0")/.." && pwd)
 WORK_DIR=$(mkdir -p "${WORK_DIR:-$SOURCE_DIR/build/release}" &&
     cd "${WORK_DIR:-$SOURCE_DIR/build/release}" && pwd)
 TOOLCHAIN_DIR=${TOOLCHAIN_DIR:-$WORK_DIR/toolchain}
+FRONTEND_DIR=${FRONTEND_DIR:-$WORK_DIR/frontend}
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 if [ "$(uname -s)" = Darwin ]; then
     PLATFORM=${PLATFORM:-macos-$(uname -m)}
@@ -68,12 +67,8 @@ if command -v sha256sum > /dev/null; then
 else
     SHA256=(shasum -a 256)
 fi
-ISAKIT_AARCH64_AST=${ISAKIT_AARCH64_AST:-$SOURCE_DIR/external/aarch64.msgpack}
-ISAKIT_AARCH64_ENCODINGS=${ISAKIT_AARCH64_ENCODINGS:-$SOURCE_DIR/external/aarch64-encodings.json}
 ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
 ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
-ISAKIT_X86_64_AST=${ISAKIT_X86_64_AST:-$SOURCE_DIR/external/x86_64.msgpack}
-ISAKIT_X86_64_ENCODINGS=${ISAKIT_X86_64_ENCODINGS:-$SOURCE_DIR/external/x86_64-encodings.json}
 
 VERSION=$(sed -n 's/^project(isakit VERSION \([0-9.]*\).*/\1/p' \
     "$SOURCE_DIR/CMakeLists.txt")
@@ -88,24 +83,10 @@ build_toolchain() {
 }
 
 build_isakit() {
-    for file in "$ISAKIT_AARCH64_AST" "$ISAKIT_AARCH64_ENCODINGS"; do
-        if [ ! -f "$file" ]; then
-            echo "error: $file does not exist, run setup-aslref.sh or set" \
-                "ISAKIT_AARCH64_AST and ISAKIT_AARCH64_ENCODINGS" >&2
-            exit 1
-        fi
-    done
     for file in "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS"; do
         if [ ! -f "$file" ]; then
             echo "error: $file does not exist, run setup-sail.sh or set" \
                 "ISAKIT_RISCV64_AST and ISAKIT_RISCV64_ENCODINGS" >&2
-            exit 1
-        fi
-    done
-    for file in "$ISAKIT_X86_64_AST" "$ISAKIT_X86_64_ENCODINGS"; do
-        if [ ! -f "$file" ]; then
-            echo "error: $file does not exist, run setup-intel.sh or set" \
-                "ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS" >&2
             exit 1
         fi
     done
@@ -117,14 +98,14 @@ build_isakit() {
         -DCMAKE_EXE_LINKER_FLAGS="$LINK_FLAGS" \
         -DMLIR_DIR="$TOOLCHAIN_DIR/lib/cmake/mlir" \
         -DCIRCT_DIR="$TOOLCHAIN_DIR/lib/cmake/circt" \
-        -DISAKIT_AARCH64_AST="$ISAKIT_AARCH64_AST" \
-        -DISAKIT_AARCH64_ENCODINGS="$ISAKIT_AARCH64_ENCODINGS" \
         -DISAKIT_RISCV64_AST="$ISAKIT_RISCV64_AST" \
-        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS" \
-        -DISAKIT_X86_64_AST="$ISAKIT_X86_64_AST" \
-        -DISAKIT_X86_64_ENCODINGS="$ISAKIT_X86_64_ENCODINGS"
+        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS"
     cmake --build "$WORK_DIR/isakit" --target install-distribution-stripped \
         -j "$JOBS"
+}
+
+build_frontend() {
+    "$SOURCE_DIR/dist/frontend.sh" "$FRONTEND_DIR"
 }
 
 package() {
@@ -132,19 +113,19 @@ package() {
         echo "error: $STAGE_DIR has no isakit, run the isakit step" >&2
         exit 1
     fi
+    if [ ! -x "$FRONTEND_DIR/bin/isakit-sysroot" ]; then
+        echo "error: $FRONTEND_DIR has no frontends, run the frontend step" >&2
+        exit 1
+    fi
+    cp -R "$FRONTEND_DIR"/. "$STAGE_DIR"
     mkdir -p "$WORK_DIR/dist"
     tar -C "$WORK_DIR/stage" -cJf "$WORK_DIR/dist/$NAME.tar.xz" \
         --exclude="$NAME/share/isakit/sysroot" "$NAME"
     rm -rf "$WORK_DIR/sysroot"
-    ISAKIT_AARCH64_AST=$ISAKIT_AARCH64_AST \
-        ISAKIT_AARCH64_ENCODINGS=$ISAKIT_AARCH64_ENCODINGS \
+    ARCHS=riscv64 \
         ISAKIT_RISCV64_AST=$ISAKIT_RISCV64_AST \
         ISAKIT_RISCV64_ENCODINGS=$ISAKIT_RISCV64_ENCODINGS \
-        ISAKIT_X86_64_AST=$ISAKIT_X86_64_AST \
-        ISAKIT_X86_64_ENCODINGS=$ISAKIT_X86_64_ENCODINGS \
-        ISAKIT_AARCH64_NOTICES=${ISAKIT_AARCH64_NOTICES:-} \
         ISAKIT_RISCV64_NOTICES=${ISAKIT_RISCV64_NOTICES:-} \
-        ISAKIT_X86_64_NOTICES=${ISAKIT_X86_64_NOTICES:-} \
         "$SOURCE_DIR/dist/sysroot.sh" "$WORK_DIR/sysroot/$SYSROOT_NAME" \
         assemble > /dev/null
     tar -C "$WORK_DIR/sysroot" -cJf "$WORK_DIR/dist/$SYSROOT_NAME.tar.xz" \
@@ -156,15 +137,16 @@ package() {
 }
 
 if [ $# -eq 0 ]; then
-    echo "usage: $0 toolchain|isakit|package|all|version..." >&2
+    echo "usage: $0 toolchain|isakit|frontend|package|all|version..." >&2
     exit 1
 fi
 for step in "$@"; do
     case $step in
     toolchain) build_toolchain ;;
     isakit) build_isakit ;;
+    frontend) build_frontend ;;
     package) package ;;
-    all) build_toolchain && build_isakit && package ;;
+    all) build_toolchain && build_isakit && build_frontend && package ;;
     version) echo "$VERSION" ;;
     *)
         echo "error: unknown step $step" >&2

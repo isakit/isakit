@@ -1,0 +1,103 @@
+#!/bin/sh
+# Generates the AArch64 and x86-64 specifications from the releases of their
+# vendors and installs them into a sysroot of isakit. The Arm XML release is
+# downloaded from developer.arm.com and the Intel SDM is fetched from GitHub at
+# the revisions that this installation pins, and the frontends of the
+# installation type-check and serialize them. Each generated architecture
+# replaces its directory in the sysroot.
+#
+# Usage: isakit-sysroot [--sysroot=DIR] [ARCH...]
+#
+# ARCH is aarch64 or x86_64, and both are generated when none is given. The
+# sysroot is the one that isakit uses, as isakit --print-sysroot prints it,
+# unless --sysroot names another. Generating needs curl, git, make, python3,
+# and tar.
+
+set -eu
+
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+frontend=$prefix/share/isakit/frontend
+libexec=$prefix/libexec/isakit
+
+usage() {
+    echo "usage: isakit-sysroot [--sysroot=DIR] [aarch64|x86_64...]"
+}
+
+sysroot=
+archs=
+for arg in "$@"; do
+    case $arg in
+    --sysroot=*) sysroot=${arg#--sysroot=} ;;
+    aarch64 | x86_64) archs="$archs $arg" ;;
+    -h | --help)
+        usage
+        exit 0
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+    esac
+done
+archs=${archs:-aarch64 x86_64}
+if [ -z "$sysroot" ]; then
+    sysroot=$("$prefix/bin/isakit" --print-sysroot)
+fi
+for tool in curl git make python3 tar; do
+    if ! command -v "$tool" > /dev/null; then
+        echo "isakit-sysroot: $tool is not on the PATH" >&2
+        exit 1
+    fi
+done
+
+# Defines AARCH64_RELEASE, X86_64_RELEASE, and SDM_COMMIT.
+. "$frontend/manifest"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/isakit-sysroot.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+generate_aarch64() {
+    cp -R "$frontend/asl-pseudocode" "$work/asl-pseudocode"
+    ASLREF=$libexec/aslref sh "$frontend/spec/aarch64/generate.sh" \
+        "$work/asl-pseudocode" "$work/aarch64"
+}
+
+generate_x86_64() {
+    git init -q "$work/SDM"
+    git -C "$work/SDM" fetch -q --depth 1 https://github.com/intel/SDM \
+        "$SDM_COMMIT"
+    git -C "$work/SDM" checkout -q "$SDM_COMMIT"
+    III_SERIALIZE=$libexec/iii-serialize ISA_PATH=$frontend/isa-tools \
+        sh "$frontend/spec/x86_64/generate.sh" "$work/SDM" "$work/x86_64"
+}
+
+# Installs the generated specification of an architecture, its encoding tree,
+# its notices, and its configurations into the sysroot.
+install_arch() {
+    arch=$1
+    release=$2
+    out=$work/$arch
+    dir=$sysroot/$arch
+    rm -rf "$dir"
+    mkdir -p "$dir/configs" "$dir/notices"
+    cp "$out/$arch.msgpack" "$dir/$arch-$release.msgpack"
+    cp "$out/$arch-encodings.json" "$dir/$arch-$release-encodings.json"
+    cp "$out/notices/$arch"/* "$dir/notices"
+    cp "$frontend/spec/$arch"/*.yaml "$dir/configs"
+    echo "Installed $dir"
+}
+
+for arch in $archs; do
+    case $arch in
+    aarch64)
+        echo "Generating the AArch64 specification $AARCH64_RELEASE"
+        generate_aarch64
+        install_arch aarch64 "$AARCH64_RELEASE"
+        ;;
+    x86_64)
+        echo "Generating the x86-64 specification $X86_64_RELEASE"
+        generate_x86_64
+        install_arch x86_64 "$X86_64_RELEASE"
+        ;;
+    esac
+done

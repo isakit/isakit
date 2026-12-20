@@ -58,29 +58,41 @@ first, then the whole suite with every available feature.
 `setup-aslref.sh`, `setup-intel.sh`, and `setup-sail.sh` check out each
 frontend and specification at pinned commits into `external/`, build the
 frontend, and write the serialized specification, its encoding tree, and its
-notices there. `setup-intel.sh` and `setup-sail.sh` create their own opam
-switches, and `setup-aslref.sh` uses the current opam environment, which needs
-dune, menhir, zarith, msgpck, and logs. Sail needs `z3` on the PATH. See
+notices there. The AArch64 and x86-64 steps after the frontend build are
+`spec/aarch64/generate.sh` and `spec/x86_64/generate.sh`, which
+`isakit-sysroot` also runs, and `setup-aslref.sh tools` and
+`setup-intel.sh tools` stop after building the frontend. `setup-intel.sh` and
+`setup-sail.sh` create their own opam switches, and `setup-aslref.sh` uses the
+current opam environment, which needs dune, menhir, zarith, msgpck, and logs. Sail needs `z3` on the PATH. See
 [Frontends.md](Frontends.md).
 
 CMake copies the serialized specifications into the build tree's sysroot.
 `dist/sysroot.sh DIR [setup|assemble]` builds a standalone sysroot without
-building ISAKit. `setup` runs the three setup scripts, `assemble` copies the
-results from `external/` and the configurations from `spec/`, and both run
-when no step is given.
+building ISAKit. `setup` runs the setup scripts, `assemble` copies the results
+from `external/` and the configurations from `spec/`, and both run when no step
+is given. `ARCHS` limits both to some of `aarch64`, `riscv64`, and `x86_64`.
 
 ## Releases
 
 `dist/release.sh STEP...` builds a release. `toolchain` runs
 `dist/toolchain.sh` to build LLVM, MLIR, and CIRCT into a prefix, `isakit`
-builds and stages ISAKit against it, and `package` writes the toolchain tarball
-and the sysroot tarball, each with a checksum. The sysroot is distributed only
-in its own tarball because the specifications have their own licenses.
-`dist/smoke-test.sh TARBALL SYSROOT_TARBALL` unpacks both tarballs in an
-empty directory and checks that the driver assembles an instruction and
-produces a Lean project for each architecture. GitHub workflows in
-`.github/workflows` run CI (`ci.yml`), build the specifications (`spec.yml`,
-`riscv-spec.yml`, `x86-spec.yml`) and the toolchain, and publish releases.
+builds and stages ISAKit against it, `frontend` runs `dist/frontend.sh`, and
+`package` adds the frontends to the staging directory and writes the toolchain
+tarball and the sysroot tarball, each with a checksum. The sysroot tarball
+holds only the RISC-V specification, because the Arm and Intel licenses do not
+allow redistributing theirs, and it is separate from the toolchain because the
+specification has its own license. `dist/frontend.sh DIR` collects `aslref` and `iii-serialize`, which
+the setup scripts build, with their non-system shared libraries, together with
+`isakit-sysroot` and the scripts and committed herdtools7 files it uses, so
+that a release generates the AArch64 and x86-64 specifications instead of
+shipping them. `dist/smoke-test.sh TARBALL SYSROOT_TARBALL` unpacks both
+tarballs in an empty directory, checks that the frontends depend only on
+bundled and system libraries and that the sysroot tarball has no AArch64 or
+x86-64 specification, runs `isakit-sysroot`, and checks that the driver
+assembles an instruction and produces a Lean project for each architecture.
+GitHub workflows in `.github/workflows` run CI (`ci.yml`), build the AArch64
+specification for CI (`spec.yml`), the RISC-V specification (`riscv-spec.yml`),
+the frontends (`frontend.yml`), and the toolchain, and publish releases.
 
 ## Conventions
 

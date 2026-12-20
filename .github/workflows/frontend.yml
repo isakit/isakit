@@ -1,0 +1,53 @@
+# Builds aslref and iii-serialize with setup-aslref.sh and setup-intel.sh and
+# assembles them with the files that isakit-sysroot uses to generate the
+# AArch64 and x86-64 specifications using dist/frontend.sh. The frontends are
+# uploaded as frontend.tar in the artifact frontend-PLATFORM, since artifacts
+# do not keep the modes of files.
+name: Frontends
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-22.04
+      platform:
+        type: string
+        default: linux-x86_64
+
+jobs:
+  frontend:
+    runs-on: ${{ inputs.runs-on }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install patchelf
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf
+
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5.4'
+
+      # setup-intel.sh installs the dependencies of isa-tools into the switch
+      # of setup-ocaml.
+      - name: Build the frontends
+        run: |
+          opam install -y dune menhir zarith msgpck
+          opam exec -- ./setup-aslref.sh tools
+          ISAKIT_INTEL_SWITCH="$(opam switch show)" ./setup-intel.sh tools
+
+      - name: Assemble the frontends
+        run: |
+          dist/frontend.sh "$RUNNER_TEMP/frontend"
+          tar -C "$RUNNER_TEMP" -cf frontend.tar frontend
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-${{ inputs.platform }}
+          if-no-files-found: error
+          path: frontend.tar

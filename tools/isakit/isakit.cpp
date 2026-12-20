@@ -1650,8 +1650,19 @@ int main(int argc, char **argv) {
     if (!specFilename.empty())
       return error("pass either --spec or --target, not both");
     targetFiles = findTarget(sysroot);
-    if (!targetFiles)
+    if (!targetFiles) {
+      // An installation with frontends generates the AArch64 and x86-64
+      // specifications with isakit-sysroot.
+      StringRef arch = StringRef(target).split('-').first;
+      SmallString<256> frontend(resourceDir);
+      sys::path::append(frontend, "frontend");
+      if ((arch == "aarch64" || arch == "x86_64") &&
+          sys::fs::is_directory(frontend))
+        WithColor::note(errs(), "isakit")
+            << "run isakit-sysroot " << arch
+            << " to generate the specification from the vendor release\n";
       return 1;
+    }
     if (encodingsFilename.empty())
       encodingsFilename = targetFiles->tree;
     if (encodingsOf.empty() && !listRoots)
