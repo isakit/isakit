@@ -17,6 +17,18 @@ functions:
   - name: throws
     function: instr_throws
     encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: conjunctions
+    function: instr_conjunctions
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: inner
+    function: instr_inner
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: counted
+    function: instr_counted
+    encoding: '0000 0000 0000 0000 0000 00xx xxxx xxxx'
+  - name: countedrepeat
+    function: instr_countedrepeat
+    encoding: '0000 0000 0000 0000 0000 00xx xxxx xxxx'
   - name: search
     function: instr_search
-    encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

@@ -139,6 +139,7 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
         failHere("branch on an ARBITRARY integer without a range");
         return {};
       }
+      recordLoopTest(p, branch, c.isStatic());
       if (c.isStatic()) {
         if (c.value.isUnspecified()) {
           failHere("branch on an unspecified value");
@@ -155,8 +156,11 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
       std::pair<size_t, Operation *> key{p.frames.size(), &op};
       // A loop that keeps a dynamic condition is split on an integer of few
       // values that the condition depends on, so that the copies can decide
-      // the condition.
-      if (llvm::count(activeBranches, key) == 8 &&
+      // the condition. A loop whose own test is static most likely ends without
+      // a split, which is left until the nesting limit.
+      CFGLoop *loop = loopOf(op.getBlock());
+      bool counted = loop && top(p).countedLoops.contains(loop->getHeader());
+      if (llvm::count(activeBranches, key) == (counted ? kMaxLoopNesting : 8) &&
           !llvm::is_contained(p.loopSplits, key))
         if (std::optional<PValue> v =
                 loopKey(p, branch.getCondition(), op.getBlock())) {
@@ -166,7 +170,7 @@ SmallVector<Path> Specializer::runPath(Path p, Operation *stop, size_t depth) {
             done.push_back(std::move(q));
           return done;
         }
-      if (llvm::count(activeBranches, key) > 300) {
+      if (llvm::count(activeBranches, key) > kMaxLoopNesting) {
         fail(op.getLoc(), "loop with a dynamic condition");
         return {};
       }
@@ -254,6 +258,31 @@ CFGLoop *Specializer::loopOf(Block *block) {
 bool Specializer::inLoopOf(Block *block, Block *of) {
   CFGLoop *loop = loopOf(of);
   return loop && loop->contains(block);
+}
+
+/// Records whether the test of a loop, the branch that leaves the loop from its
+/// header or from a block that branches back to the header, is static. A
+/// constant condition never ends the loop and is not a test.
+void Specializer::recordLoopTest(Path &p, cf::CondBranchOp branch,
+                                 bool isStatic) {
+  Block *block = branch->getBlock();
+  CFGLoop *loop = loopOf(block);
+  if (!loop)
+    return;
+  Block *header = loop->getHeader();
+  if ((block != header &&
+       !llvm::is_contained(block->getSuccessors(), header)) ||
+      llvm::all_of(block->getSuccessors(),
+                   [&](Block *next) { return loop->contains(next); }))
+    return;
+  bool counted =
+      isStatic && !branch.getCondition().getDefiningOp<arith::ConstantOp>();
+  if (p.frames.back()->countedLoops.contains(header) == counted)
+    return;
+  if (counted)
+    top(p).countedLoops.insert(header);
+  else
+    top(p).countedLoops.erase(header);
 }
 
 /// Returns the nearest block that every path from a block in a loop reaches
@@ -1746,8 +1775,6 @@ SmallVector<Path> Specializer::continueMerged(SmallVector<Path> arrived,
     Operation *next = at->getNextNode();
     bool inLoop = false;
     if (!next || at->hasTrait<OpTrait::IsTerminator>()) {
-      if (d == depth && stop)
-        break;
       // Copies at a branch on an argument of its own block, which merging
       // keeps apart, run to the postdominator of the block or to the join of
       // the iteration, where they may merge. Other copies run to the end of
@@ -1765,6 +1792,8 @@ SmallVector<Path> Specializer::continueMerged(SmallVector<Path> arrived,
               inLoop = true;
             }
           }
+      if (!next && d == depth && stop)
+        break;
     }
     // The branch stays active during the later iterations of the loop, so
     // that they nest within it.

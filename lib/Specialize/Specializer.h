@@ -19,6 +19,7 @@
 #include "mlir/Analysis/CFGLoopInfo.h"
 #include "mlir/Analysis/Liveness.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/SymbolTable.h"
@@ -415,12 +416,17 @@ inline unsigned bitsWidth(const Dyn &d) {
 // Paths
 //===----------------------------------------------------------------------===//
 
+/// The most times a dynamic branch of a loop nests within itself.
+inline constexpr unsigned kMaxLoopNesting = 300;
+
 struct Frame {
   func::FuncOp func;
   DenseMap<Value, PValue> values;
   Block::iterator ip;
   /// The call or invoke waiting for the frame above.
   Operation *pending = nullptr;
+  /// The headers of the loops whose last test was static.
+  DenseSet<Block *> countedLoops;
 };
 
 struct Path {
@@ -606,6 +612,7 @@ private:
   DenseMap<Region *, Loops> loops;
   CFGLoop *loopOf(Block *block);
   bool inLoopOf(Block *block, Block *of);
+  void recordLoopTest(Path &p, cf::CondBranchOp branch, bool isStatic);
   /// The results of iterationJoin.
   DenseMap<Block *, Block *> iterationJoins;
   Block *iterationJoin(Block *block);

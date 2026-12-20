@@ -52,8 +52,31 @@
 // CHECK-NOT: cf.cond_br
 // CHECK: return
 
-// A loop that a path may return from is split on an integer that decides its
-// condition.
+// The copies of a branch on a conjunction merge within the copies of an
+// enclosing branch that a path may return from.
+// CHECK-LABEL: func.func @conjunctions(
+// CHECK-COUNT-36: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+
+// CHECK-LABEL: func.func @inner(
+// CHECK-COUNT-66: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+
+// A loop with a static number of iterations is not split on an integer that a
+// branch in it depends on, whether its test comes before or after its body.
+// CHECK-LABEL: func.func @counted(
+// CHECK-COUNT-64: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+// CHECK-LABEL: func.func @countedrepeat(
+// CHECK-COUNT-64: cf.cond_br
+// CHECK-NOT: cf.cond_br
+// CHECK: return
+
+// A loop with a dynamic condition that a path may return from is split on an
+// integer that decides the condition.
 // CHECK-LABEL: func.func @search(
 // CHECK: return
 
@@ -163,11 +186,79 @@ begin
   R = Ones{8};
 end;
 
-func Search(a : integer, x : bits(8)) => integer
+func instr_conjunctions(instruction: bits(32))
+begin
+  var a : bits(8) = Zeros{8};
+  for i = 0 to 1 do
+    if M[30+i] == '1' then
+      if D[30+i] == '1' then return; end;
+      if M[0] == '1' && D[0] == '1' then a = a XOR 1[7:0]; end;
+      if M[1] == '1' && D[1] == '1' then a = a XOR 2[7:0]; end;
+      if M[2] == '1' && D[2] == '1' then a = a XOR 3[7:0]; end;
+      if M[3] == '1' && D[3] == '1' then a = a XOR 4[7:0]; end;
+      if M[4] == '1' && D[4] == '1' then a = a XOR 5[7:0]; end;
+      if M[5] == '1' && D[5] == '1' then a = a XOR 6[7:0]; end;
+      if M[6] == '1' && D[6] == '1' then a = a XOR 7[7:0]; end;
+      if M[7] == '1' && D[7] == '1' then a = a XOR 8[7:0]; end;
+    end;
+  end;
+  R = a;
+end;
+
+func Inner(m : bits(32), d : bits(32)) => integer
+begin
+  for i = 0 to 1 do
+    if m[30+i] == '1' then
+      for e = 0 to 15 do
+        if m[e] == '1' && d[e] == '1' then return e; end;
+      end;
+    end;
+  end;
+  return 99;
+end;
+
+func instr_inner(instruction: bits(32))
+begin
+  R = Inner(M, D)[7:0];
+end;
+
+func Counted(n : integer, m : bits(32)) => integer
+begin
+  for i = 0 to 31 do
+    if n > 1 then
+      if m[i] == '1' then return i; end;
+    end;
+  end;
+  return 99;
+end;
+
+func instr_counted(instruction: bits(32))
+begin
+  R = Counted(UInt(instruction[9:0]), M)[7:0];
+end;
+
+func CountedRepeat(n : integer, m : bits(32)) => integer
+begin
+  var i : integer = 0;
+  repeat
+    if n > 1 then
+      if m[i] == '1' then return i; end;
+    end;
+    i = i + 1;
+  until i == 32;
+  return 99;
+end;
+
+func instr_countedrepeat(instruction: bits(32))
+begin
+  R = CountedRepeat(UInt(instruction[9:0]), M)[7:0];
+end;
+
+func Search(a : integer, x : bits(32)) => integer
 begin
   var b : integer = 0;
-  while x != '00000000' && 3 * b < a do
-    if x == '00000001' then return 0; end;
+  while (a + b) MOD 16 != 0 do
+    if x[(b MOD 32) as integer {0..31}] == '1' then return 99; end;
     b = b + 1;
   end;
   return b;
@@ -175,7 +266,7 @@ end;
 
 func instr_search(instruction: bits(32))
 begin
-  R = Search(UInt(instruction[7:0]), M[7:0])[7:0];
+  R = Search(UInt(instruction[4:0]), M)[7:0];
 end;
 
 func instr_dynamic(instruction: bits(32))
