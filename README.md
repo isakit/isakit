@@ -68,13 +68,14 @@ by QBE for various functions are all equivalent.
 
 ## Simple Queries
 
-You can make simple queries with the `isakit` tool to get familiar with it.
-As an example, here are the C semantics of a concrete `add` instruction. The
-output shown here has been slightly abbreviated, the full output defines
-some types for the machine state, and some other helper functions.
+You can make simple queries with the `isakit` tool to get familiar with it. As
+an example, we'll generate the C semantics of a concrete `add` instruction (use
+`--emit=smt` or `--emit=lean` for other backends). The output shown here has
+been slightly abbreviated, the full output defines some types for the machine
+state, and some helper functions for decoding/execution.
 
 ```
-$ isakit --target=aarch64 --asm='add x3, x2, #5' --emit=smt
+$ isakit --target=aarch64 --asm='add x3, x2, #5' --emit=c
 // ...
 isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr) {
   isakit_b64 a0 = s->R.e[2];
