@@ -1,7 +1,5 @@
 (executable
  (name iii_serialize)
  (modes exe)
- (flags
-  (:standard -cclib -lstdc++))
- (link_flags (-cclib -lstdc++ -linkall))
+ (link_flags (-linkall))
  (libraries isa-tools.libISA msgpck zarith))
