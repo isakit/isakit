@@ -66,10 +66,61 @@ perform cross-ISA equivalence checks on QBE code generation. This demo uses an
 SMT solver to prove that the x86-64, AArch64, and RISC-V instructions generated
 by QBE for various functions are all equivalent.
 
+## Simple Queries
+
+You can make simple queries with the `isakit` tool to get familiar with it.
+As an example, here are the C semantics of a concrete `add` instruction. The
+output shown here has been slightly abbreviated, the full output defines
+some types for the machine state, and some other helper functions.
+
+```
+$ isakit --target=aarch64 --asm='add x3, x2, #5' --emit=smt
+// ...
+isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr) {
+  isakit_b64 a0 = s->R.e[2];
+  isakit_b64 v0;
+  v0 = (a0 + ((isakit_b64)0x5ULL));
+  s->R.e[3] = v0;
+  return ISAKIT_OUTCOME_Retired;
+}
+// ...
+```
+
+You can ask for the binary encoding (and additional information):
+
+```
+$ isakit --target=aarch64 --asm='add x3, x2, #5' --list
+ADD_64_addsub_imm  10010001000000000001010001000011  ADD (immediate), 64-bit  ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}
+```
+
+You can ask for the semantics with certain bits in the encoding marked as symbolic:
+
+```
+$ isakit --target=aarch64 --select='1 0 0 100010 0 xxxxxxxxxxxx 00010 00011' --emit=c
+// ...
+isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t instr) {
+  isakit_b12 a0 = ((isakit_b12)(instr >> 10));
+  isakit_b64 a1 = s->R.e[2];
+  isakit_b64 v0;
+  isakit_b64 v1;
+  v0 = ((((isakit_b64)(((isakit_b52)0))) << 12) | ((isakit_b64)(a0)));
+  v1 = (a1 + v0);
+  s->R.e[3] = v1;
+  return ISAKIT_OUTCOME_Retired;
+}
+// ...
+```
+
+You can mark any bit symbolic. If you mark all bits as symbolic, you'll end up
+with a full ISA simulator, discussed more below.
+
 ## Lean Proof about Arm ADD
 
 Here is how you would prove that `ADD X3, X2, #n` results in a machine state of
 `X3 = X2 + n`.
+
+<details>
+<summary>Show example</summary>
 
 First you start by making a configuration that identifies the specification
 state you are interested in.
@@ -137,10 +188,15 @@ theorem add_x3_x2_spec {E : Type} [Env E] (s : State) (e : E) (n : BitVec 12) :
   · intro i h; simp [h]
 ```
 
+</details>
+
 ## Simulation
 
 ISAKit can also generate a C simulator from the specification. This takes 1m15s
 on my desktop and generates ~3.5M lines of C.
+
+<details>
+<summary>Show example</summary>
 
 ```
 isakit --target=aarch64 \
@@ -170,6 +226,8 @@ aarch64-linux-gnu-gcc -static -O2 hello.c -o hello
 ```
 
 This should print `Hello, world!`.
+
+</details>
 
 Generated simulators have been tested on the GCC torture suite and a subset of
 the LLVM test suite (programs that don't run too long), as well as Coremark.
