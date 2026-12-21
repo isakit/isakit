@@ -24,7 +24,7 @@ built on top of [MLIR](https://mlir.llvm.org/) and
 Now that formal verification of machine code is becoming more widespread thanks
 to AI agents, we should be using a standardized set of ISA semantics for our
 proofs that are derived from official vendor sources via optimized
-tools. The goal of ISAKit is to deliver such tools.
+tools, and the goal of ISAKit is to provide those tools.
 
 For example, ISAKit's generated Lean semantics of the AArch64 ISA can be used
 to prove that a snippet of AArch64 assembly code in a cryptography library
