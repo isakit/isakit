@@ -266,12 +266,13 @@ encoding trees for AArch64, x86-64 and RISC-V.
 The AArch64 specification is ISAKit's most mature and best-supported
 specification.
 
-Support for x86-64 is limited by incomplete parts in Intel's
-official release (it is in preview), which does not type-check even with the
-official tooling. We provide a supplement to the x86-64 specification (see
-`spec/x86_64/supplement`) to make it work, although we do not provide an Intel ISL
-implementation of the floating point core. Hopefully Intel will release more in
-the future, allowing us to delete that code.
+Support for x86-64 is limited by incomplete parts in Intel's official release
+(it is in preview), which does not type-check even with the official tooling.
+We provide a supplement to the x86-64 specification (see
+`spec/x86_64/supplement`) to make the base ISA and several extensions work (up
+to most of x86-64-v3), although we do not provide an Intel ISL implementation of the
+floating point core, and there are still missing extensions. Hopefully Intel
+will release more in the future, allowing us to delete that code.
 
 Support for RISC-V has not been tested as extensively due to lack of demand
 (but we are not opposed to adding more support).
@@ -433,12 +434,12 @@ When you write a Lean proof with ISAKit-derived semantics, your TCB includes:
 the Lean kernel, the official specification for the ISA, the official frontend
 (with ISAKit serialization support added) used to process the specification,
 the ISAKit compiler, parts of MLIR/CIRCT, and the supplement for x86-64.
-Compared to hand-rolling your own Lean semantics, this is a larger TCB.
+Compared to hand-writing your own Lean semantics, this is a larger TCB.
 However, with ISAKit you are putting more of your trust in widely-used
 industry-standard sources rather than yourself by relying primarily on the ISA
 vendor for semantics, and MLIR for compiler infrastructure. The generated
 semantics are also typically small enough that you can hand-inspect them if you
-were going to hand-roll them anyway, bringing you back to the same TCB size.
+were going to hand-write them anyway, bringing you back to the same TCB size.
 
 We also put significant effort into validating the correctness of ISAKit.
 Internal tests compare specialized code against the interpreted spec, and our
@@ -447,15 +448,16 @@ project on the roadmap to formally verify ISAKit itself.
 
 # Future Work
 
-* Expand partial evaluation to efficiently handle extensions like SVE/SVE2,
-RVV, AVX, FEAT_MOPS, etc...
+* Expand partial evaluation to efficiently handle more extensions like
+RVV, FEAT_MOPS, and more. Note that AVX (x86-64) and SVE/SVE2 (AArch64)
+already work reasonably well.
 
 * Full system support, for AArch64 and RISC-V, and possibly x86-64 (needs more
 supplemental code), so that proofs about kernels or system mode can be written.
 
 * Write a short paper about the design and implementation approach. If you write
-a paper about a project that uses ISAKit, please check back here for citation
-instructions in the future.
+a paper about a project that uses ISAKit, please check back here in the future
+for the paper PDF and citation instructions.
 
 * Formal verification of the ISAKit compiler via translation-validation or
 other approaches.
