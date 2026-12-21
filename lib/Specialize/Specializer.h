@@ -458,6 +458,9 @@ struct InputInfo {
   /// The bits of a bitvector that the configuration pins, which reads of the
   /// input see as constants.
   std::optional<BitPattern> pattern;
+  /// The labels of an enumeration that the configuration allows, which reads
+  /// of the input may hold.
+  std::optional<SmallVector<unsigned>> labels;
   Value argument;
   DenseMap<unsigned, unsigned> children;
   /// The input this input is an element of.
@@ -473,6 +476,12 @@ struct Pinned {
 struct PartialPin {
   StatePath where;
   BitPattern pattern;
+};
+
+/// An enumeration leaf that the configuration pins to one of several labels.
+struct LabelPin {
+  StatePath where;
+  SmallVector<unsigned> labels;
 };
 
 enum class Step { Continue, Terminated, Failed, Split };
@@ -506,7 +515,11 @@ private:
   const Path *active = nullptr;
   std::vector<Pinned> pinned;
   std::vector<PartialPin> partialPins;
+  std::vector<LabelPin> labelPins;
   std::optional<BitPattern> patternOf(const InputInfo &info);
+  std::optional<SmallVector<unsigned>> pinnedLabels(const InputInfo &info);
+  std::optional<SmallVector<unsigned>> labelsOf(ArrayRef<PValue> vals,
+                                                Type type);
   DenseMap<Operation *, std::unique_ptr<PostDominanceInfo>> postDominance;
   DenseMap<Operation *, std::unique_ptr<Liveness>> liveness;
 
@@ -515,6 +528,7 @@ private:
   Block *entry = nullptr;
   SmallVector<std::string> argNames;
   SmallVector<std::optional<Interval>> argRanges;
+  SmallVector<std::optional<SmallVector<unsigned>>> argLabels;
   std::vector<InputInfo> inputs;
   DenseMap<StringAttr, unsigned> rootInputs;
   llvm::StringMap<Value> choices;

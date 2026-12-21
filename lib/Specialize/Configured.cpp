@@ -99,6 +99,27 @@ std::optional<BitPattern> isakit::spec::parsePattern(StringRef text, Type type,
   return pattern;
 }
 
+std::optional<SmallVector<unsigned>>
+isakit::spec::parseLabels(StringRef text, Type type) {
+  auto enumType = llvm::dyn_cast<ISA::EnumType>(type);
+  if (!enumType || !text.contains('|'))
+    return std::nullopt;
+  SmallVector<StringRef> parts;
+  text.split(parts, '|');
+  SmallVector<unsigned> labels;
+  for (StringRef part : parts) {
+    std::optional<unsigned> index = enumType.getLabelIndex(part.trim());
+    if (!index)
+      return std::nullopt;
+    labels.push_back(*index);
+  }
+  llvm::sort(labels);
+  labels.erase(llvm::unique(labels), labels.end());
+  if (labels.size() < 2)
+    return std::nullopt;
+  return labels;
+}
+
 bool isakit::spec::matchesPattern(const RuntimeValue &value,
                                   const BitPattern &pattern) {
   return value.getKind() == RuntimeValue::Kind::Bits &&

@@ -2181,9 +2181,10 @@ static bool definedOnEveryPath(const Dyn &d, ArrayRef<Path *> paths) {
 
 /// Returns the labels that merged values of an enumeration may hold, or
 /// nothing when one of them may hold any label. An unspecified value may
-/// hold any of the labels of the others.
-static std::optional<SmallVector<unsigned>> labelsOf(ArrayRef<PValue> vals,
-                                                     Type type) {
+/// hold any of the labels of the others, and an unread input the labels the
+/// configuration allows for it.
+std::optional<SmallVector<unsigned>>
+Specializer::labelsOf(ArrayRef<PValue> vals, Type type) {
   if (!llvm::isa<ISA::EnumType>(type))
     return std::nullopt;
   SmallVector<unsigned> labels;
@@ -2194,6 +2195,9 @@ static std::optional<SmallVector<unsigned>> labelsOf(ArrayRef<PValue> vals,
       labels.push_back(v.value.getLabel());
     else if (v.kind == PValue::Kind::Dynamic && v.dyn->labels)
       labels.append(v.dyn->labels->begin(), v.dyn->labels->end());
+    else if (v.kind == PValue::Kind::Unread && inputs[v.input].labels)
+      labels.append(inputs[v.input].labels->begin(),
+                    inputs[v.input].labels->end());
     else
       return std::nullopt;
   }
@@ -2425,6 +2429,14 @@ std::optional<BitPattern> Specializer::patternOf(const InputInfo &info) {
   return std::nullopt;
 }
 
+std::optional<SmallVector<unsigned>>
+Specializer::pinnedLabels(const InputInfo &info) {
+  for (const LabelPin &pin : labelPins)
+    if (pin.where.global == info.global && pin.where.path == info.path)
+      return pin.labels;
+  return std::nullopt;
+}
+
 unsigned Specializer::rootInput(StringAttr global) {
   auto it = rootInputs.find(global);
   if (it != rootInputs.end())
@@ -2440,6 +2452,7 @@ unsigned Specializer::rootInput(StringAttr global) {
         info.range = Interval{range.first, range.second};
   }
   info.pattern = patternOf(info);
+  info.labels = pinnedLabels(info);
   inputs.push_back(std::move(info));
   rootInputs[global] = inputs.size() - 1;
   return inputs.size() - 1;
@@ -2468,6 +2481,7 @@ unsigned Specializer::childInput(unsigned id, unsigned index) {
         if (ArrayRef(path) == ArrayRef(child.path))
           child.range = Interval{range.first, range.second};
   child.pattern = patternOf(child);
+  child.labels = pinnedLabels(child);
   inputs.push_back(std::move(child));
   inputs[id].children[index] = inputs.size() - 1;
   return inputs.size() - 1;
@@ -2578,6 +2592,7 @@ Value Specializer::addArgument(Type type, std::string name,
                                std::optional<Interval> range, Location loc) {
   argNames.push_back(std::move(name));
   argRanges.push_back(range);
+  argLabels.push_back(std::nullopt);
   return entry->addArgument(type, loc);
 }
 
@@ -2596,6 +2611,7 @@ Value Specializer::argument(unsigned id, Location loc) {
           info.type.isInteger(1) ? Type(builder.getI1Type()) : info.type,
           "global:" + formatPath(module, {info.global, info.path, info.type}),
           std::nullopt, loc);
+      argLabels.back() = info.labels;
       return info.argument;
     }
     fail(loc, "the global " +
@@ -2636,6 +2652,7 @@ Value Specializer::argument(unsigned id, Location loc) {
       target,
       "global:" + formatPath(module, {info.global, info.path, info.type}),
       range, loc);
+  argLabels.back() = info.labels;
   return info.argument;
 }
 
@@ -3001,7 +3018,7 @@ PValue Specializer::scalar(Path &p, const PValue &v, Type type, Location loc) {
   case RuntimeValue::Kind::Int:
     return intValue(arg, *inputs[v.input].range);
   default:
-    return PValue::dynamic(Dyn{arg, {}, {}});
+    return PValue::dynamic(Dyn{arg, {}, {}, inputs[v.input].labels});
   }
 }
 
@@ -5006,6 +5023,7 @@ bool Specializer::specializeRoot(const Root &root) {
                          " arguments, expected " + Twine(expected));
   argNames.clear();
   argRanges.clear();
+  argLabels.clear();
   inputs.clear();
   rootInputs.clear();
   choices.clear();
@@ -5300,6 +5318,62 @@ bool Specializer::finalize(Location loc) {
       exits[i].path.insert = ok;
       exits.push_back(std::move(unpinned));
     }
+    for (const LabelPin &pin : labelPins) {
+      if (exits[i].outcome == "Unpinned")
+        break;
+      PValue v = leafValue(exits[i].path, pin.where);
+      auto allowed = [&](unsigned label) {
+        return llvm::is_contained(pin.labels, label);
+      };
+      if (unreadInputOf(v, pin.where) ||
+          (v.kind == PValue::Kind::Unread && inputs[v.input].labels &&
+           llvm::all_of(*inputs[v.input].labels, allowed)))
+        continue;
+      if (v.isStatic()) {
+        if (v.value.getKind() != RuntimeValue::Kind::Label ||
+            !allowed(v.value.getLabel()))
+          exits[i].outcome = "Unpinned";
+        continue;
+      }
+      // A value whose labels are all allowed keeps the pin, and the others
+      // compare with each allowed label at run time.
+      if (v.kind == PValue::Kind::Dynamic && v.dyn->labels &&
+          llvm::all_of(*v.dyn->labels, allowed))
+        continue;
+      auto enumType = llvm::cast<ISA::EnumType>(pin.where.type);
+      Value actual =
+          materialize(exits[i].path, v, pin.where.type, enumType, loc);
+      if (!actual)
+        return false;
+      // A value whose labels are known compares with those it may hold that
+      // the pin leaves out.
+      SmallVector<unsigned> outside;
+      if (v.kind == PValue::Kind::Dynamic && v.dyn->labels)
+        for (unsigned label : *v.dyn->labels)
+          if (!allowed(label))
+            outside.push_back(label);
+      OpBuilder b = at(exits[i].path);
+      Value any;
+      for (unsigned label : outside.empty() ? pin.labels : outside) {
+        Value constant = ISA::EnumConstantOp::create(
+            b, loc, enumType,
+            llvm::cast<StringAttr>(enumType.getLabels()[label]));
+        Value is = ISA::EnumEqOp::create(b, loc, actual, constant);
+        any = any ? comb::OrOp::create(b, loc, any, is).getResult() : is;
+      }
+      Block *ok = new Block(), *bad = new Block();
+      function.getBody().push_back(ok);
+      function.getBody().push_back(bad);
+      if (outside.empty())
+        cf::CondBranchOp::create(b, loc, any, ok, bad);
+      else
+        cf::CondBranchOp::create(b, loc, any, bad, ok);
+      Exit unpinned = exits[i];
+      unpinned.path.insert = bad;
+      unpinned.outcome = "Unpinned";
+      exits[i].path.insert = ok;
+      exits.push_back(std::move(unpinned));
+    }
   }
 
   // Every leaf of a global that some path wrote is an output.
@@ -5454,6 +5528,7 @@ bool Specializer::finalize(Location loc) {
     entry->eraseArgument(i);
     argNames.erase(argNames.begin() + i);
     argRanges.erase(argRanges.begin() + i);
+    argLabels.erase(argLabels.begin() + i);
   }
 
   SmallVector<Type> argTypes(entry->getArgumentTypes());
@@ -5466,6 +5541,13 @@ bool Specializer::finalize(Location loc) {
           builder.getArrayAttr(
               {ap::IntAttr::get(builder.getContext(), argRanges[i]->lo),
                ap::IntAttr::get(builder.getContext(), argRanges[i]->hi)}));
+    if (argLabels[i]) {
+      auto enumType = llvm::cast<ISA::EnumType>(argTypes[i]);
+      SmallVector<Attribute> names;
+      for (unsigned label : *argLabels[i])
+        names.push_back(enumType.getLabels()[label]);
+      function.setArgAttr(i, "isa.labels", builder.getArrayAttr(names));
+    }
   }
   for (unsigned i = 0; i < resultTypes.size(); ++i)
     function.setResultAttr(i, "isa.output",
@@ -5532,6 +5614,17 @@ OwningOpRef<ModuleOp> Specializer::run() {
     err << "specialization error: the global initializers failed\n";
     return nullptr;
   }
+  // Whether a leaf belongs to a mutable global and lies outside any array.
+  auto mutableOutsideArray = [&](const StatePath &where) {
+    auto op = module.lookupSymbol<var::GlobalOp>(where.global);
+    Type type = op.getType();
+    for (unsigned index : where.path) {
+      if (llvm::isa<ISA::ArrayType>(type))
+        return false;
+      type = llvm::cast<hw::StructType>(type).getElements()[index].type;
+    }
+    return op.getKind() == var::GlobalKind::var;
+  };
   for (auto &[path, text] : config.pinned) {
     std::optional<StatePath> where = resolvePath(module, path);
     if (!where) {
@@ -5553,24 +5646,26 @@ OwningOpRef<ModuleOp> Specializer::run() {
     // see the pinned bits of its elements.
     if (std::optional<BitPattern> pattern =
             parsePattern(text, where->type, &like)) {
-      auto op = module.lookupSymbol<var::GlobalOp>(where->global);
-      bool inArray = false;
-      Type type = op.getType();
-      for (unsigned index : where->path) {
-        if (auto array = llvm::dyn_cast<ISA::ArrayType>(type)) {
-          inArray = true;
-          type = array.getElementType();
-        } else {
-          type = llvm::cast<hw::StructType>(type).getElements()[index].type;
-        }
-      }
-      if (op.getKind() != var::GlobalKind::var || inArray ||
+      if (!mutableOutsideArray(*where) ||
           like.getKind() != RuntimeValue::Kind::Bits) {
         err << "specialization error: invalid value " << text << " for " << path
             << "\n";
         return nullptr;
       }
       partialPins.push_back({*where, *pattern});
+      continue;
+    }
+    // A value of several labels pins an enumeration input to one of them, so
+    // that reads of the input hold one of those labels. The input is an
+    // enumeration of a mutable global outside any array.
+    if (std::optional<SmallVector<unsigned>> labels =
+            parseLabels(text, where->type)) {
+      if (!mutableOutsideArray(*where)) {
+        err << "specialization error: invalid value " << text << " for " << path
+            << "\n";
+        return nullptr;
+      }
+      labelPins.push_back({*where, std::move(*labels)});
       continue;
     }
     std::optional<RuntimeValue> value = parseValue(text, where->type, &like);

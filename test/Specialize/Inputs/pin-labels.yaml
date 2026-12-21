@@ -1,0 +1,21 @@
+pinned:
+  Cur: 'Mode_User | Mode_Super | Mode_Machine'
+functions:
+  - name: read
+    function: instr_read
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: merge
+    function: instr_merge
+    encoding: '0000 0000 0000 0000 0000 0000 0000 000x'
+  - name: write_allowed
+    function: instr_write_allowed
+    encoding: '0000 0000 0000 0000 0000 0000 0000 000x'
+  - name: write_guest
+    function: instr_write_guest
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: write_any
+    function: instr_write_any
+    encoding: '0000 0000 0000 0000 0000 0000 0000 00xx'
+  - name: write_other
+    function: instr_write_other
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

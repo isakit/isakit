@@ -79,6 +79,7 @@ Attributes carry everything the backends need, so they need no configuration.
 |---|---|---|
 | `isa.input` | argument | `encoding[high:low]`, `global:<path>`, or `impdef:<string>` |
 | `isa.range` | argument | bounds of a bounded integer |
+| `isa.labels` | argument | labels an enumeration input may hold, when the configuration restricts them |
 | `isa.length` | argument or result | length of the state array it is an element of |
 | `isa.output` | result | `outcome`, `payload:<type>`, or `global:<path>` |
 | `isa.encoding`, `isa.exclude` | root | pattern of the window, and patterns it must not match |

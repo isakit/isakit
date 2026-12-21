@@ -84,6 +84,12 @@ struct BitPattern {
 std::optional<BitPattern> parsePattern(llvm::StringRef text, mlir::Type type,
                                        const RuntimeValue *like = nullptr);
 
+/// Parses a pinned value of an enumeration type that allows several labels,
+/// written as the labels separated by `|`, and returns their indices in
+/// order.
+std::optional<llvm::SmallVector<unsigned>> parseLabels(llvm::StringRef text,
+                                                       mlir::Type type);
+
 /// Returns whether a value matches the fixed bits of a pattern.
 bool matchesPattern(const RuntimeValue &value, const BitPattern &pattern);
 

@@ -1,0 +1,6 @@
+pinned:
+  Cur: 'Mode_User | Mode_Hyper'
+functions:
+  - name: read
+    function: instr_read
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

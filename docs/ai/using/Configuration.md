@@ -57,8 +57,13 @@ model (an `Env` method in Lean), so the model stays general over it.
 **Pinned state.** Bitvectors are written in binary, integers in decimal,
 booleans as `true` or `false`, and enumerations by label. A bitvector of a
 mutable global outside an array may contain `x` bits, which stay inputs while
-the pinned bits fold. A path that ends with a pinned value changed ends with
-the outcome `Unpinned`, so callers must pass states whose pinned bits match.
+the pinned bits fold. An enumeration of a mutable global outside an array may
+be pinned to several labels separated by `|`, such as
+`'User | Supervisor | Machine'`, which leaves it an input holding one of them,
+so comparisons with the other labels fold. A path that ends with a pinned
+value changed, or with an enumeration outside its labels, ends with the
+outcome `Unpinned`, so callers must pass states whose pinned bits and labels
+match.
 
 **Cuts.** A call to a cut function becomes an `isa.cut` operation, which is an
 `Env` method in Lean, an uninterpreted function in SMT-LIB, and an
