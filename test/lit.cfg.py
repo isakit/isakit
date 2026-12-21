@@ -177,9 +177,16 @@ if cc and shutil.which("ld.lld"):
             )
         )
 
-# Tests that compare a model of x86-64 with the processor run on x86-64 Linux.
+# Tests that compare a model of x86-64 with the processor run on x86-64 Linux,
+# and those of AVX-512 instructions on a processor with AVX-512F and
+# AVX-512VL.
 if platform.system() == "Linux" and platform.machine() == "x86_64":
     config.available_features.add("x86_64-linux")
+    with open("/proc/cpuinfo") as f:
+        flags = next((line.split(":", 1)[1].split() for line in f
+                      if line.startswith("flags")), [])
+    if "avx512f" in flags and "avx512vl" in flags:
+        config.available_features.add("x86_64-avx512")
 
 # The RISC-V user-mode runtime runs programs that clang builds for RV64 and
 # lld links.

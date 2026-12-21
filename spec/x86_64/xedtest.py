@@ -377,7 +377,8 @@ def synthesize(rng, it, register):
         head = [0x62, rxb << 5 | r_prime << 4 | e.map,
                 W << 7 | vvvv_field << 3 | 1 << 2 | e.pp,
                 z << 7 | L << 5 | b << 4 | v_prime << 3 | aaa]
-    return bytes(head + [e.opcode] + modrm_bytes(rng, e, register) + tail)
+    modrm = modrm_bytes(rng, e, register) if e.modrm is not None else []
+    return bytes(head + [e.opcode] + modrm + tail)
 
 
 def random_sequence(rng):

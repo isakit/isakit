@@ -184,7 +184,7 @@ def segment_prefixes(space, options):
     return out
 
 
-def vex_forms(m, opcode, options):
+def vex_forms(m, opcode, has_modrm, options):
     """Yields the VEX forms of an opcode of a map."""
     for g in segment_prefixes("vex", options):
         g.fixed(0xC4)
@@ -194,7 +194,7 @@ def vex_forms(m, opcode, options):
                       ("pp", 2, False)])
         g.constants.update(R4=0, B4=0, b=0, z=0, aaa=0, v4=0, u=0)
         g.fixed(opcode)
-        add_modrm(g, True)
+        add_modrm(g, has_modrm)
         yield g
     if m != 1:
         return
@@ -205,7 +205,7 @@ def vex_forms(m, opcode, options):
         g.constants.update(W=0, B=0, R4=0, B4=0, b=0, z=0, aaa=0, v4=0, u=0)
         g.vex2 = True
         g.fixed(opcode)
-        add_modrm(g, True)
+        add_modrm(g, has_modrm)
         yield g
 
 
@@ -699,7 +699,7 @@ def build_tree(decoding, title_of):
         if space == "legacy":
             forms = legacy_forms(m, opcode, has_modrm, options)
         elif space == "vex":
-            forms = vex_forms(m, opcode, options)
+            forms = vex_forms(m, opcode, has_modrm, options)
         else:
             forms = evex_forms(m, opcode, options)
         for f in forms:

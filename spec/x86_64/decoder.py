@@ -241,7 +241,7 @@ def parse_vex(enc, tokens):
         raise DecodeError("no opcode")
     enc.opcode = int(tokens[1], 16)
     parse_modrm(enc, tokens[2:])
-    if enc.modrm is None:
+    if enc.modrm is None and enc.space == "evex":
         raise DecodeError("no ModRM byte")
 
 

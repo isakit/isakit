@@ -1,0 +1,23 @@
+; VZEROUPPER, VZEROALL, VPRORD, and VPRORQ, which the supplement provides,
+; specialize from their instruction windows, agree with interpreter mode,
+; and give a C model that computes the vector registers of the processor that
+; runs the test.
+; REQUIRES: x86-spec, c-compiler, x86_64-avx512
+; RUN: rm -rf %t && mkdir -p %t/c
+; RUN: not isakit-import %x86_ast -o %t/x86.mlir 2> /dev/null
+; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/vector.yaml \
+; RUN:   --encodings %x86_encodings --check 30 -o %t/vector.static.mlir
+; RUN: FileCheck %s < %t/vector.static.mlir
+; RUN: isakit %t/vector.static.mlir --emit=c -o %t/c/model.c
+; RUN: %cc -O1 -w -I%t/c %t/c/model.c %S/Inputs/vector.c -o %t/c/vector
+; RUN: %t/c/vector 500 | FileCheck %s --check-prefix=RESULT
+
+; VZEROUPPER needs no cut, and the memory form of a rotate reads its source
+; through the memory cut.
+; CHECK-LABEL: func.func @VZEROUPPER(
+; CHECK-NOT: isa.cut
+; CHECK: return
+; CHECK-LABEL: func.func @VPRORQ_XMMu64_MASKmskw_MEMu64_IMM8_AVX512(
+; CHECK: isa.cut @"X86::Read_Memory"
+
+; RESULT: 8000 of 8000 cases agree

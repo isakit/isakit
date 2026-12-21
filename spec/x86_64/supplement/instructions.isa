@@ -251,3 +251,156 @@ begin
         XSAVE::Save_XMM?(segment, effective_address + 160);
     endif;
 end
+
+// VZEROUPPER and VZEROALL (SDM Vol. 2, VZEROUPPER and VZEROALL), which clear
+// the bits above the low 128, or all bits, of the vector registers 0 to 15 in
+// 64-bit mode and 0 to 7 otherwise. The bits above the low 256 are cleared
+// when XCR0 enables them, as Write_XMM clears them for a VEX encoding.
+function Supplement::VZERO?(ip : Bits(64), context : Instruction_Context, upper_only : Boolean)
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::ModeRealOrVirtual(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CR4_OSXSAVE_0(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::XCR0_AVX_0(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CR0_TS_1(context) then Report_Not_Available_Exception!(); endif;
+    Next_IP := ip;
+    let limit := if In_64Bit_Mode() then 15 else 7;
+    for i := 0 to limit do
+        if not upper_only then
+            XMM[i] := Zero(128);
+        endif;
+        ZMM[i][128 +: 128] := Zero(128);
+        if (XCR0.ZMM_Hi256 ++ XCR0.Hi16_ZMM) == 0b11 then
+            ZMM[i][256 +: 256] := Zero(256);
+        endif;
+    endfor;
+end
+
+function IForm::VZEROUPPER?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VZERO?(ip, context, True);
+end
+
+function IForm::VZEROALL?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VZERO?(ip, context, False);
+end
+
+// VPRORD and VPRORQ (SDM Vol. 2, VPROLD/VPROLVD/VPROLQ/VPROLVQ and
+// VPRORD/VPRORVD/VPRORQ/VPRORVQ), which rotate each element of the source
+// right by the immediate modulo the element size into the register of vvvv.
+// The elements that the mask leaves out keep their values in the destination,
+// or are cleared with EVEX.z, and the bits of the destination above the vector
+// length are cleared. A memory source with EVEX.b broadcasts one element.
+function Supplement::VPROR(element_size : Integer, register_size : Integer, old : Bits(register_size), k : Bits(64), src : Bits(register_size), imm8 : Bits(8), zeroing : Boolean) -> Bits(register_size)
+begin
+    let elements := register_size / element_size;
+    var result := Zero(register_size);
+    for i := 0 to elements-1 do
+        if k[i] == 0b1 then
+            result[i *: element_size] := Rotate_Right(src[i *: element_size], Unsigned(imm8));
+        elsif not zeroing then
+            result[i *: element_size] := old[i *: element_size];
+        endif;
+    endfor;
+    return result;
+end
+
+function Supplement::VPROR_Checks?(context : Instruction_Context)
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::ModeRealOrVirtual(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CR4_OSXSAVE_0(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::XCR0_AVX_0(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CR0_TS_1(context) then Report_Not_Available_Exception!(); endif;
+end
+
+function Supplement::VPROR_Register?(ip : Bits(64), context : Instruction_Context, mod : Bits(2), rm : Bits(3), element_size : Integer, register_size : Integer)
+begin
+    let dest := context.evex_v4 ++ context.vvvv;
+    let old := Read_ZMM(dest);
+    let k := Read_Mask(context.evex_aaa);
+    let src := Read_ZMM(Calculate_RM(mod, rm, context));
+    let imm8 := Mem_Fetch?(ip, 8);
+    Supplement::VPROR_Checks?(context);
+    Next_IP := ip + 1;
+    let result := Supplement::VPROR(element_size, register_size, old[0 +: register_size], k, src[0 +: register_size], imm8, context.evex_z == 0b1);
+    Write_ZMM(dest, Zero_Extend(result, 512));
+end
+
+function Supplement::VPROR_Memory?(ip : Bits(64), context : Instruction_Context, mod : Bits(2), rm : Bits(3), element_size : Integer, register_size : Integer)
+begin
+    let address_size := context.address_size;
+    let disp8n := if context.evex_b == 0b1 then element_size / 8 else register_size / 8;
+    let (ea_offset, segment, next_ip0, is_rip_relative, base_uses_rsp) := Effective_Address?(address_size, context, mod, rm, disp8n, ip);
+    let dest := context.evex_v4 ++ context.vvvv;
+    let old := Read_ZMM(dest);
+    let k := Read_Mask(context.evex_aaa);
+    let imm8 := Mem_Fetch?(next_ip0, 8);
+    let effective_address := Handle_RIP_Relative_Address(address_size, is_rip_relative, ea_offset, next_ip0 + 1);
+    Supplement::VPROR_Checks?(context);
+    let src := Masked_Vector_Mem_Read?(register_size, element_size, context.evex_b == 0b1, k, segment, effective_address, fault_suppression=>True);
+    Next_IP := next_ip0 + 1;
+    let result := Supplement::VPROR(element_size, register_size, old[0 +: register_size], k, src, imm8, context.evex_z == 0b1);
+    Write_ZMM(dest, Zero_Extend(result, 512));
+end
+
+function IForm::VPRORD_XMMu32_MASKmskw_XMMu32_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Register?(ip, context, mod, rm, 32, 128);
+end
+
+function IForm::VPRORD_XMMu32_MASKmskw_MEMu32_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Memory?(ip, context, mod, rm, 32, 128);
+end
+
+function IForm::VPRORD_YMMu32_MASKmskw_YMMu32_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Register?(ip, context, mod, rm, 32, 256);
+end
+
+function IForm::VPRORD_YMMu32_MASKmskw_MEMu32_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Memory?(ip, context, mod, rm, 32, 256);
+end
+
+function IForm::VPRORD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Register?(ip, context, mod, rm, 32, 512);
+end
+
+function IForm::VPRORD_ZMMu32_MASKmskw_MEMu32_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Memory?(ip, context, mod, rm, 32, 512);
+end
+
+function IForm::VPRORQ_XMMu64_MASKmskw_XMMu64_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Register?(ip, context, mod, rm, 64, 128);
+end
+
+function IForm::VPRORQ_XMMu64_MASKmskw_MEMu64_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Memory?(ip, context, mod, rm, 64, 128);
+end
+
+function IForm::VPRORQ_YMMu64_MASKmskw_YMMu64_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Register?(ip, context, mod, rm, 64, 256);
+end
+
+function IForm::VPRORQ_YMMu64_MASKmskw_MEMu64_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Memory?(ip, context, mod, rm, 64, 256);
+end
+
+function IForm::VPRORQ_ZMMu64_MASKmskw_ZMMu64_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Register?(ip, context, mod, rm, 64, 512);
+end
+
+function IForm::VPRORQ_ZMMu64_MASKmskw_MEMu64_IMM8_AVX512?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::VPROR_Memory?(ip, context, mod, rm, 64, 512);
+end

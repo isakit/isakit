@@ -103,10 +103,13 @@
 ; AVX: isa.cut @"X86::Float_Fma"({{.*}}) parameters [32]
 
 ; x86-64-v3 adds the legacy encodings of SSE3 and later and the VEX encodings
-; of AVX, AVX2, and FMA, with XGETBV but without XSAVE, and x86-64-v4 adds the
-; EVEX encodings of AVX-512, both without the forms that the decoder of the SDM
+; of AVX, AVX2, and FMA, with XGETBV and VZEROUPPER of the supplement but
+; without XSAVE, and x86-64-v4 adds the EVEX encodings of AVX-512, with VPRORD
+; of the supplement, both without the forms that the decoder of the SDM
 ; accepts but these processors do not have.
 ; V3-DAG: ADDSUBPD_XMMpd_XMMpd
 ; V3-DAG: VFMADD231PS_YMMqq_YMMqq_YMMqq
+; V3-DAG: VZEROUPPER__VEX2
 ; V3-DAG: XGETBV
-; V4: VFMADD231PS_ZMMf32_MASKmskw_ZMMf32_ZMMf32_AVX512_MASK_0
+; V4-DAG: VFMADD231PS_ZMMf32_MASKmskw_ZMMf32_ZMMf32_AVX512_MASK_0
+; V4-DAG: VPRORD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512

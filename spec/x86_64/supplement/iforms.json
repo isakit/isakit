@@ -842,6 +842,978 @@
    "context_fields": [
     "address_size"
    ]
+  },
+  {
+   "name": "VZEROUPPER",
+   "function": "IForm::VZEROUPPER",
+   "xed_iform": "VZEROUPPER",
+   "mnemonic": "VZEROUPPER",
+   "encoding": "VEX.L0.NP.0F.WIG 77",
+   "rm": "unused",
+   "cpuid": [
+    [
+     "AVX"
+    ]
+   ],
+   "decode_checks": [
+    "context.vvvv == 0b0000"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "vvvv"
+   ]
+  },
+  {
+   "name": "VZEROALL",
+   "function": "IForm::VZEROALL",
+   "xed_iform": "VZEROALL",
+   "mnemonic": "VZEROALL",
+   "encoding": "VEX.L1.NP.0F.WIG 77",
+   "rm": "unused",
+   "cpuid": [
+    [
+     "AVX"
+    ]
+   ],
+   "decode_checks": [
+    "context.vvvv == 0b0000"
+   ],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "vvvv"
+   ]
+  },
+  {
+   "name": "VPRORD_XMMu32_MASKmskw_XMMu32_IMM8_AVX512",
+   "function": "IForm::VPRORD_XMMu32_MASKmskw_XMMu32_IMM8_AVX512",
+   "xed_iform": "VPRORD_XMMu32_MASKmskw_XMMu32_IMM8_AVX512",
+   "mnemonic": "VPRORD",
+   "encoding": "EVEX.L0.66.0F.W0 72 /0 ib",
+   "rm": "register",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "32",
+    "register_size": "128"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "evex_prefix_present",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "xmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "xmm2"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORD_XMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "function": "IForm::VPRORD_XMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "xed_iform": "VPRORD_XMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "mnemonic": "VPRORD",
+   "encoding": "EVEX.L0.66.0F.W0 72 /0 ib",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "32",
+    "register_size": "128"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size",
+    "evex_b",
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "xmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "m128"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORD_YMMu32_MASKmskw_YMMu32_IMM8_AVX512",
+   "function": "IForm::VPRORD_YMMu32_MASKmskw_YMMu32_IMM8_AVX512",
+   "xed_iform": "VPRORD_YMMu32_MASKmskw_YMMu32_IMM8_AVX512",
+   "mnemonic": "VPRORD",
+   "encoding": "EVEX.L1.66.0F.W0 72 /0 ib",
+   "rm": "register",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "32",
+    "register_size": "256"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "evex_prefix_present",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "ymm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "ymm2"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORD_YMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "function": "IForm::VPRORD_YMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "xed_iform": "VPRORD_YMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "mnemonic": "VPRORD",
+   "encoding": "EVEX.L1.66.0F.W0 72 /0 ib",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "32",
+    "register_size": "256"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size",
+    "evex_b",
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "ymm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "m256"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512",
+   "function": "IForm::VPRORD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512",
+   "xed_iform": "VPRORD_ZMMu32_MASKmskw_ZMMu32_IMM8_AVX512",
+   "mnemonic": "VPRORD",
+   "encoding": "EVEX.L2.66.0F.W0 72 /0 ib",
+   "rm": "register",
+   "cpuid": [
+    [
+     "AVX512F"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "32",
+    "register_size": "512"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "evex_prefix_present",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "zmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "zmm2"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORD_ZMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "function": "IForm::VPRORD_ZMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "xed_iform": "VPRORD_ZMMu32_MASKmskw_MEMu32_IMM8_AVX512",
+   "mnemonic": "VPRORD",
+   "encoding": "EVEX.L2.66.0F.W0 72 /0 ib",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "AVX512F"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "32",
+    "register_size": "512"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size",
+    "evex_b",
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "zmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "m512"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORQ_XMMu64_MASKmskw_XMMu64_IMM8_AVX512",
+   "function": "IForm::VPRORQ_XMMu64_MASKmskw_XMMu64_IMM8_AVX512",
+   "xed_iform": "VPRORQ_XMMu64_MASKmskw_XMMu64_IMM8_AVX512",
+   "mnemonic": "VPRORQ",
+   "encoding": "EVEX.L0.66.0F.W1 72 /0 ib",
+   "rm": "register",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "64",
+    "register_size": "128"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "evex_prefix_present",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "xmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "xmm2"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORQ_XMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "function": "IForm::VPRORQ_XMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "xed_iform": "VPRORQ_XMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "mnemonic": "VPRORQ",
+   "encoding": "EVEX.L0.66.0F.W1 72 /0 ib",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "64",
+    "register_size": "128"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size",
+    "evex_b",
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "xmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "m128"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORQ_YMMu64_MASKmskw_YMMu64_IMM8_AVX512",
+   "function": "IForm::VPRORQ_YMMu64_MASKmskw_YMMu64_IMM8_AVX512",
+   "xed_iform": "VPRORQ_YMMu64_MASKmskw_YMMu64_IMM8_AVX512",
+   "mnemonic": "VPRORQ",
+   "encoding": "EVEX.L1.66.0F.W1 72 /0 ib",
+   "rm": "register",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "64",
+    "register_size": "256"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "evex_prefix_present",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "ymm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "ymm2"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORQ_YMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "function": "IForm::VPRORQ_YMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "xed_iform": "VPRORQ_YMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "mnemonic": "VPRORQ",
+   "encoding": "EVEX.L1.66.0F.W1 72 /0 ib",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "AVX512F",
+     "AVX512VL"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "64",
+    "register_size": "256"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size",
+    "evex_b",
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "ymm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "m256"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORQ_ZMMu64_MASKmskw_ZMMu64_IMM8_AVX512",
+   "function": "IForm::VPRORQ_ZMMu64_MASKmskw_ZMMu64_IMM8_AVX512",
+   "xed_iform": "VPRORQ_ZMMu64_MASKmskw_ZMMu64_IMM8_AVX512",
+   "mnemonic": "VPRORQ",
+   "encoding": "EVEX.L2.66.0F.W1 72 /0 ib",
+   "rm": "register",
+   "cpuid": [
+    [
+     "AVX512F"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "64",
+    "register_size": "512"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "evex_prefix_present",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "zmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "zmm2"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
+  },
+  {
+   "name": "VPRORQ_ZMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "function": "IForm::VPRORQ_ZMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "xed_iform": "VPRORQ_ZMMu64_MASKmskw_MEMu64_IMM8_AVX512",
+   "mnemonic": "VPRORQ",
+   "encoding": "EVEX.L2.66.0F.W1 72 /0 ib",
+   "rm": "memory",
+   "cpuid": [
+    [
+     "AVX512F"
+    ],
+    [
+     "AVX10.1"
+    ]
+   ],
+   "sizes": {
+    "element_size": "64",
+    "register_size": "512"
+   },
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "ModeRealOrVirtual",
+     "#UD"
+    ],
+    [
+     "CR4_OSXSAVE_0",
+     "#UD"
+    ],
+    [
+     "XCR0_AVX_0",
+     "#UD"
+    ],
+    [
+     "CR0_TS_1",
+     "#NM"
+    ]
+   ],
+   "context_fields": [
+    "address_size",
+    "evex_b",
+    "evex_aaa",
+    "evex_v4",
+    "evex_z",
+    "vvvv"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ],
+   "operands": [
+    [
+     false,
+     "vvvv",
+     "zmm1"
+    ],
+    [
+     true,
+     "ModRM:r/m",
+     "m512"
+    ],
+    [
+     true,
+     "",
+     "imm8"
+    ]
+   ]
   }
  ]
 }
