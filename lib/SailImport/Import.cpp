@@ -283,6 +283,7 @@ private:
   /// to, or an empty name.
   DenseMap<const sail::Exp *, StringRef> unlowerableRefs;
   void importFunction(PendingBody &p);
+  void importArguments(StringRef name);
   void finishConfig();
 };
 
@@ -595,7 +596,9 @@ ModuleImporter::getFunction(StringRef name,
   auto op = func::FuncOp::create(builder, loc, uniqueSymbol(mangled),
                                  FunctionType::get(ctx, inputs, {result}));
   funcs[mangled] = op;
-  bool cut = llvm::is_contained(options.cuts, name);
+  // A root that other roots cut keeps its body.
+  bool cut = llvm::is_contained(options.cuts, name) &&
+             !llvm::is_contained(options.roots, name);
   if (def && !cut) {
     pending.push_back({op, def, spec, std::move(subst)});
     return op;
@@ -1056,6 +1059,79 @@ void ModuleImporter::importFunction(PendingBody &p) {
   op.setPrivate();
 }
 
+/// Names the arguments of a root after the patterns of its clause, and gives
+/// it a function that returns an unspecified value of each argument with the
+/// shape its type gives it, which the root names in isa.arguments. A root
+/// without arguments, or whose shapes cannot be evaluated, gets neither.
+void ModuleImporter::importArguments(StringRef name) {
+  func::FuncOp op = funcs.lookup(name);
+  const sail::ValSpec *spec = valSpecs.lookup(name);
+  const sail::FunDef *def = funDefs.lookup(name);
+  if (!op || !spec || !def || def->clauses.size() != 1 ||
+      op.getNumArguments() == 0)
+    return;
+  auto unit = dyn_cast<hw::StructType>(op.getArgumentTypes().front());
+  if (op.getNumArguments() == 1 && unit && unit.getElements().empty())
+    return;
+  // The name of an argument is the identifier its pattern binds, or argN.
+  std::function<std::string(const sail::Pat *)> nameOf =
+      [&](const sail::Pat *pat) -> std::string {
+    if (auto *id = dyn_cast<sail::IdPat>(pat))
+      return idName(id->id);
+    if (auto *as = dyn_cast<sail::AsPat>(pat))
+      return idName(as->id);
+    if (auto *typ = dyn_cast<sail::TypPatNode>(pat))
+      return nameOf(typ->pat);
+    if (auto *var = dyn_cast<sail::VarPat>(pat))
+      return nameOf(var->pat);
+    return "";
+  };
+  const sail::Pat *pat = def->clauses.front()->pexp->pat;
+  while (auto *t = dyn_cast<sail::TypPatNode>(pat))
+    pat = t->pat;
+  unsigned n = op.getNumArguments();
+  SmallVector<std::string> names;
+  auto *tuple = dyn_cast<sail::ListPat>(pat);
+  if (n == 1)
+    names.push_back(nameOf(pat));
+  else if (tuple && tuple->kind == sail::Pat::Kind::Tuple &&
+           tuple->elements.size() == n)
+    for (const sail::Pat *element : tuple->elements)
+      names.push_back(nameOf(element));
+  else
+    names.resize(n);
+  llvm::StringSet<> used;
+  for (auto [i, argName] : llvm::enumerate(names))
+    if (argName.empty() || !used.insert(argName).second)
+      argName = "arg" + std::to_string(i);
+  for (auto [i, argName] : llvm::enumerate(names))
+    op.setArgAttr(i, "isa.name", StringAttr::get(ctx, argName));
+
+  OpBuilder::InsertionGuard guard(builder);
+  builder.setInsertionPointToEnd(module.getBody());
+  mlir::Location loc = op.getLoc();
+  auto shapes = func::FuncOp::create(
+      builder, loc, uniqueSymbol((name + ".arguments").str()),
+      FunctionType::get(ctx, {}, op.getArgumentTypes()));
+  shapes.setPrivate();
+  BodyImporter body(*this, shapes.getBody(), loc, {});
+  body.b.setInsertionPointToEnd(shapes.addEntryBlock());
+  SmallVector<Value> values;
+  for (auto [t, type] :
+       llvm::zip(spec->scheme.type->types, op.getArgumentTypes())) {
+    Value v = body.unspecified(t, type);
+    if (v.getDefiningOp<ub::PoisonOp>())
+      body.failed = true;
+    values.push_back(v);
+  }
+  if (body.failed) {
+    shapes.erase();
+    return;
+  }
+  func::ReturnOp::create(body.b, loc, values);
+  op->setAttr("isa.arguments", FlatSymbolRefAttr::get(shapes.getSymNameAttr()));
+}
+
 sail::ImportResult ModuleImporter::run() {
   module = ModuleOp::create(UnknownLoc::get(ctx));
   ISA::setStage(module, ISA::Stage::Dynamic);
@@ -1084,6 +1160,8 @@ sail::ImportResult ModuleImporter::run() {
     pending.pop_back();
     importFunction(p);
   }
+  for (const std::string &root : options.roots)
+    importArguments(root);
   // Every configuration key and every abstract type is a field, whether or
   // not the imported functions read it, so that the paths a configuration
   // pins do not depend on its roots.

@@ -183,6 +183,57 @@ ConfiguredCall isakit::spec::decideCall(const Config &config,
   return decision;
 }
 
+std::optional<SmallVector<unsigned>>
+isakit::spec::resolveFields(Type &type, StringRef text) {
+  SmallVector<unsigned> path;
+  StringRef rest = text;
+  while (!rest.empty()) {
+    if (rest.consume_front(".")) {
+      size_t next = rest.find_first_of(".[");
+      StringRef field = rest.substr(0, next);
+      rest = next == StringRef::npos ? "" : rest.substr(next);
+      auto structType = llvm::dyn_cast<circt::hw::StructType>(type);
+      if (!structType)
+        return std::nullopt;
+      std::optional<unsigned> index = structType.getFieldIndex(field);
+      if (!index)
+        return std::nullopt;
+      path.push_back(*index);
+      type = structType.getElements()[*index].type;
+    } else if (rest.consume_front("[")) {
+      size_t close = rest.find(']');
+      unsigned index = 0;
+      if (close == StringRef::npos ||
+          rest.substr(0, close).getAsInteger(10, index))
+        return std::nullopt;
+      rest = rest.substr(close + 1);
+      auto array = llvm::dyn_cast<ISA::ArrayType>(type);
+      if (!array)
+        return std::nullopt;
+      path.push_back(index);
+      type = array.getElementType();
+    } else {
+      return std::nullopt;
+    }
+  }
+  return path;
+}
+
+std::string isakit::spec::formatFields(Type type, ArrayRef<unsigned> path) {
+  std::string text;
+  for (unsigned index : path) {
+    if (auto structType = llvm::dyn_cast_or_null<circt::hw::StructType>(type)) {
+      text += "." + structType.getElements()[index].name.str();
+      type = structType.getElements()[index].type;
+    } else {
+      text += "[" + std::to_string(index) + "]";
+      auto array = llvm::dyn_cast_or_null<ISA::ArrayType>(type);
+      type = array ? array.getElementType() : Type();
+    }
+  }
+  return text;
+}
+
 std::optional<StatePath> isakit::spec::resolvePath(ModuleOp module,
                                                    StringRef text) {
   size_t end = text.find_first_of(".[");
@@ -191,37 +242,39 @@ std::optional<StatePath> isakit::spec::resolvePath(ModuleOp module,
   if (!op)
     return std::nullopt;
   StatePath result{op.getSymNameAttr(), {}, op.getType()};
-  StringRef rest = end == StringRef::npos ? "" : text.substr(end);
-  while (!rest.empty()) {
-    if (rest.consume_front(".")) {
-      size_t next = rest.find_first_of(".[");
-      StringRef field = rest.substr(0, next);
-      rest = next == StringRef::npos ? "" : rest.substr(next);
-      auto structType = llvm::dyn_cast<circt::hw::StructType>(result.type);
-      if (!structType)
-        return std::nullopt;
-      std::optional<unsigned> index = structType.getFieldIndex(field);
-      if (!index)
-        return std::nullopt;
-      result.path.push_back(*index);
-      result.type = structType.getElements()[*index].type;
-    } else if (rest.consume_front("[")) {
-      size_t close = rest.find(']');
-      unsigned index = 0;
-      if (close == StringRef::npos ||
-          rest.substr(0, close).getAsInteger(10, index))
-        return std::nullopt;
-      rest = rest.substr(close + 1);
-      auto array = llvm::dyn_cast<ISA::ArrayType>(result.type);
-      if (!array)
-        return std::nullopt;
-      result.path.push_back(index);
-      result.type = array.getElementType();
-    } else {
-      return std::nullopt;
-    }
-  }
+  std::optional<SmallVector<unsigned>> path = resolveFields(
+      result.type, end == StringRef::npos ? "" : text.substr(end));
+  if (!path)
+    return std::nullopt;
+  result.path = std::move(*path);
   return result;
+}
+
+std::optional<ArgumentPath> isakit::spec::resolveArgument(func::FuncOp root,
+                                                          StringRef text) {
+  size_t end = text.find_first_of(".[");
+  StringRef name = text.substr(0, end);
+  for (unsigned i = 0; i < root.getNumArguments(); ++i) {
+    auto argName = root.getArgAttrOfType<StringAttr>(i, "isa.name");
+    if (!argName || argName.getValue() != name)
+      continue;
+    ArgumentPath result{i, {}, root.getArgumentTypes()[i]};
+    std::optional<SmallVector<unsigned>> path = resolveFields(
+        result.type, end == StringRef::npos ? "" : text.substr(end));
+    if (!path)
+      return std::nullopt;
+    result.path = std::move(*path);
+    return result;
+  }
+  return std::nullopt;
+}
+
+std::string isakit::spec::formatArgument(func::FuncOp root,
+                                         const ArgumentPath &path) {
+  auto name = root.getArgAttrOfType<StringAttr>(path.index, "isa.name");
+  std::string text =
+      name ? name.str() : "arg" + std::to_string(path.index);
+  return text + formatFields(root.getArgumentTypes()[path.index], path.path);
 }
 
 bool isakit::spec::takesUnit(func::FuncOp root) {
@@ -276,18 +329,7 @@ RuntimeValue isakit::spec::withPinnedLeaf(const RuntimeValue &base, Type type,
 }
 
 std::string isakit::spec::formatPath(ModuleOp module, const StatePath &path) {
-  std::string text = path.global.str();
   auto op = module.lookupSymbol<var::GlobalOp>(path.global);
-  Type type = op ? op.getType() : Type();
-  for (unsigned index : path.path) {
-    if (auto structType = llvm::dyn_cast_or_null<circt::hw::StructType>(type)) {
-      text += "." + structType.getElements()[index].name.str();
-      type = structType.getElements()[index].type;
-    } else {
-      text += "[" + std::to_string(index) + "]";
-      auto array = llvm::dyn_cast_or_null<ISA::ArrayType>(type);
-      type = array ? array.getElementType() : Type();
-    }
-  }
-  return text;
+  return path.global.str() +
+         formatFields(op ? op.getType() : Type(), path.path);
 }

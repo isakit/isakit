@@ -34,6 +34,9 @@ struct Root {
   /// The root name of the encoding of an encoding tree that the root comes
   /// from, or empty for a root that names its function.
   std::string encodingName;
+  /// The values that the arguments of a root without an encoding hold, by
+  /// path, written as pinned values are.
+  std::vector<std::pair<std::string, std::string>> arguments;
 };
 
 /// A selection of encodings of an encoding tree.

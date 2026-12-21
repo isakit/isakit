@@ -82,6 +82,15 @@
 ; USER: %[[TWO:.*]] = hw.constant 2 : i64
 ; USER: comb.add %{{.*}}, %[[TWO]] : i64
 
+; The translation of a load is a root of its own, which takes the virtual
+; address and the privilege of the access and returns the physical address
+; or the exception, and reads the page table through the physical accesses.
+; SYSTEM-LABEL: func.func @translate_load(
+; SYSTEM-SAME: isa.input = "argument:p", isa.labels = ["User", "Supervisor", "Machine"]
+; SYSTEM-SAME: isa.input = "argument:gva.Virtaddr"
+; SYSTEM-SAME: isa.output = "result:Ok.0.Physaddr"
+; SYSTEM: isa.cut @mem_read(
+
 ; In system mode the privilege holds one of the modes of the hart, and loads,
 ; stores, and atomics reach memory through the cut of address translation.
 ; SYSTEM-LABEL: func.func @LD(

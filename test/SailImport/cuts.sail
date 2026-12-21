@@ -1,6 +1,12 @@
 // RUN: %sail --memo-z3-path %t.z3 --isakit -o %t.msgpack %s
 // RUN: isakit --spec %t.msgpack --config %S/Inputs/cuts.yaml --check 200 --emit mlir 2> %t.err | FileCheck %s
 // RUN: FileCheck %s --check-prefix=WARN < %t.err
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-unknown.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=UNKNOWN
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-encoding.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=ENCODING
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-none.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=NONE
 // REQUIRES: sail
 
 default Order dec
@@ -195,6 +201,44 @@ function singles() = {
   match fetch_single() { Only(v) => T = v };
   S = classify(S[0] == bitone, S[1] == bitone)
 }
+
+// A root that takes arguments reads each leaf of them as an input and
+// returns each leaf of its result as an output.
+union access = { Read : bits(8), Write : (bits(8), bits(8)) }
+struct place = { addr : bits(16), write : bool }
+
+val locate : (bits(16), access) -> result(place, bits(4))
+function locate(base, request) =
+  match request {
+    Read(offset) =>
+      if offset == 0xFF then Err(0x1)
+      else Ok(struct { addr = base + sail_zero_extend(offset, 16), write = false }),
+    Write(offset, value) => {
+      T = value;
+      Ok(struct { addr = base + sail_zero_extend(offset, 16), write = true })
+    },
+  }
+
+// CHECK-LABEL: func.func @locate(
+// CHECK-SAME: isa.input = "argument:request.tag"
+// CHECK-SAME: isa.input = "argument:request.Read"
+// CHECK-SAME: isa.input = "argument:base"
+// CHECK-SAME: isa.input = "argument:request.Write.0"
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+// CHECK-SAME: isa.output = "result:tag"
+// CHECK-SAME: isa.output = "result:Ok.addr"
+// CHECK-SAME: isa.output = "result:Err"
+
+// The configuration may give an argument a value, so that the arm of the
+// other constructor and its inputs are gone.
+// CHECK-LABEL: func.func @locate_read(
+// CHECK-SAME: %arg0: i8 {isa.input = "argument:request.Read"}, %arg1: i16 {isa.input = "argument:base"}) -> (
+
+// A configuration names only arguments that a root without an encoding
+// takes.
+// UNKNOWN: specialization error: root locate has no argument address
+// ENCODING: an entry of functions with an encoding has no arguments
+// NONE: specialization error: root loads takes no arguments that the configuration names
 
 // The definition that traps where it uses the register L is reported.
 // WARN: cuts.sail:{{.*}}: error: a use of the register L, whose type cannot be lowered

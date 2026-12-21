@@ -15,7 +15,7 @@ union op = {
 
 register R : bits(8)
 
-// CHECK-LABEL: func.func @run(%arg0: !hw.struct<tag: !isa.enum<"op", ["Add", "Neg", "Nop"]>, Add: !hw.struct<"0": !ap.bits, "1": !ap.bits>, Neg: !ap.bits, Nop: !hw.struct<>>) -> !ap.bits
+// CHECK-LABEL: func.func @run(%arg0: !hw.struct<tag: !isa.enum<"op", ["Add", "Neg", "Nop"]>, Add: !hw.struct<"0": !ap.bits, "1": !ap.bits>, Neg: !ap.bits, Nop: !hw.struct<>> {isa.name = "o"}) -> !ap.bits
 // CHECK: %[[TAG:.*]] = hw.struct_extract %arg0["tag"]
 // CHECK: %[[ADD:.*]] = isa.enum.constant "Add"
 // CHECK: %[[IS:.*]] = isa.enum.eq %[[TAG]], %[[ADD]]
@@ -31,7 +31,7 @@ function run(o) =
     Nop() => R,
   }
 
-// CHECK-LABEL: func.func @store(%arg0: !ap.bits) -> !hw.struct<>
+// CHECK-LABEL: func.func @store(%arg0: !ap.bits {isa.name = "x"}) -> !hw.struct<> attributes {isa.arguments = @store.arguments}
 // CHECK: %[[SUM:.*]] = ap.bits.add %arg0
 // CHECK: %[[REF:.*]] = var.global.ref @R
 // CHECK: var.store %[[SUM]], %[[REF]]
@@ -56,6 +56,13 @@ function store(x) = {
 // CHECK-NEXT: %[[W:.*]] = ap.int.constant 8
 // CHECK-NEXT: %[[V:.*]] = isa.arbitrary(%[[W]]) : !ap.bits
 // CHECK-NEXT: var.yield %[[V]]
+
+// A root that takes arguments has a function that returns an unspecified
+// value of each of them with the shape of its type.
+// CHECK-LABEL: func.func private @store.arguments() -> !ap.bits {
+// CHECK-NEXT: %[[W:.*]] = ap.int.constant 8
+// CHECK-NEXT: %[[V:.*]] = isa.arbitrary(%[[W]]) : !ap.bits
+// CHECK-NEXT: return %[[V]]
 val make : bits(8) -> op
 function make(x) = if x == 0x00 then Nop() else Neg(x)
 

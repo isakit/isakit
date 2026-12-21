@@ -217,6 +217,7 @@ private:
   bool addCut(ISA::CutOp cut);
   LogicalResult collect();
   std::string rootName(func::FuncOp func);
+  std::string rootSignature(func::FuncOp func);
   std::string cutResultType(const Cut &cut);
   std::string cutSignature(const Cut &cut);
 
@@ -522,6 +523,26 @@ LogicalResult Emitter::collect() {
 
 std::string Emitter::rootName(func::FuncOp func) {
   return "isakit_root_" + identifier(func.getSymName());
+}
+
+/// Returns the field of the structure of arguments or results that holds a
+/// leaf, named after its path.
+static std::string leafField(StringRef name) {
+  if (name == "result")
+    return "value";
+  name.consume_front("argument:");
+  name.consume_front("result:");
+  return identifier(name);
+}
+
+/// Returns the signature of a root.
+std::string Emitter::rootSignature(func::FuncOp func) {
+  std::string name = rootName(func);
+  if (takesArguments(func))
+    return "isakit_outcome " + name + "(struct isakit_state *s, const struct " +
+           name + "_args *a, struct " + name + "_result *r)";
+  return "isakit_outcome " + name + "(struct isakit_state *s, " +
+         windowType() + " instr)";
 }
 
 /// Returns the type of the result of a cut. A cut with several results
@@ -1033,6 +1054,10 @@ bool Emitter::emitReturn(func::ReturnOp op) {
       line("  s->payload." + identifier(name) + " = " + operand(v) + ";");
       continue;
     }
+    if (name == "result" || name.starts_with("result:")) {
+      line("  r->" + leafField(name) + " = " + operand(v) + ";");
+      continue;
+    }
     if (inPlace.count(v))
       continue;
     const Place &place = iface->placeOf(name);
@@ -1060,6 +1085,8 @@ std::string Emitter::inputExpression(func::FuncOp func, unsigned i) {
   }
   if (name.consume_front("impdef:"))
     return "s->impdef." + identifier(name);
+  if (name.starts_with("argument:"))
+    return "a->" + leafField(name);
   const Place &place = iface->placeOf(name);
   std::string field = "s->" + place.field;
   if (place.index)
@@ -1226,8 +1253,7 @@ bool Emitter::emitFunction(func::FuncOp func, std::string &out) {
   if (func->hasAttr("isa.fixed"))
     out += "// This root takes zero for an ARBITRARY integer without a "
            "range, so it\n// holds for that choice only.\n";
-  out += "isakit_outcome " + rootName(func) + "(struct isakit_state *s, " +
-         windowType() + " instr) {\n";
+  out += rootSignature(func) + " {\n";
   out += decls;
   out += body;
   out += "}\n\n";
@@ -1390,9 +1416,41 @@ void Emitter::emitHeader(llvm::raw_ostream &os) {
   }
 
   std::string window = windowType();
-  for (func::FuncOp func : iface->roots)
-    os << "isakit_outcome " << rootName(func) << "(struct isakit_state *s, "
-       << window << " instr);\n";
+  for (func::FuncOp func : iface->roots) {
+    // A root that takes arguments has structures of its arguments and its
+    // results, each with a field for every leaf.
+    if (takesArguments(func)) {
+      std::string name = rootName(func);
+      os << "struct " << name << "_args {\n";
+      bool any = false;
+      for (unsigned i = 0; i < func.getNumArguments(); ++i) {
+        StringRef input =
+            func.getArgAttrOfType<StringAttr>(i, "isa.input").getValue();
+        if (!input.starts_with("argument:"))
+          continue;
+        os << "  " << typeName(func.getArgumentTypes()[i]) << " "
+           << leafField(input) << ";\n";
+        any = true;
+      }
+      if (!any)
+        os << "  char unused;\n";
+      os << "};\n\nstruct " << name << "_result {\n";
+      any = false;
+      for (unsigned i = 0; i < func.getNumResults(); ++i) {
+        StringRef output =
+            func.getResultAttrOfType<StringAttr>(i, "isa.output").getValue();
+        if (output != "result" && !output.starts_with("result:"))
+          continue;
+        os << "  " << typeName(func.getResultTypes()[i]) << " "
+           << leafField(output) << ";\n";
+        any = true;
+      }
+      if (!any)
+        os << "  char unused;\n";
+      os << "};\n\n";
+    }
+    os << rootSignature(func) << ";\n";
+  }
   os << "\ntypedef isakit_outcome (*isakit_root_fn)(struct isakit_state *s, "
      << window << " instr);\n\n";
   os << "// Returns the root of the encoding of an instruction, or a null "
@@ -1891,6 +1949,11 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
                  valueLiteral(v, type) + ";\n";
         continue;
       }
+      if (name.starts_with("argument:")) {
+        setup += "  a." + leafField(name) + " = " + valueLiteral(v, type) +
+                 ";\n";
+        continue;
+      }
       const Place &place = iface->placeOf(name);
       Type field = iface->typeAt(place);
       std::string target = "s." + place.field;
@@ -1943,8 +2006,10 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
     std::string word = iface->window == 32
                            ? std::to_string(instruction.getZExtValue()) + "u"
                            : literal(instruction);
-    std::string call = rootName(func) + "(&s, " + word + ")";
-    if (takesInstruction(func)) {
+    bool typed = takesArguments(func);
+    std::string call = typed ? rootName(func) + "(&s, &a, &out)"
+                             : rootName(func) + "(&s, " + word + ")";
+    if (!typed && takesInstruction(func)) {
       for (func::FuncOp other : iface->roots) {
         std::optional<Encoding> encoding = encodingOf(other);
         if (!encoding || !encoding->matches(instruction))
@@ -1958,6 +2023,12 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
     os << "static int check" << trial << "(void) {\n";
     os << "  static struct isakit_state s;\n";
     os << "  memset(&s, 0, sizeof s);\n";
+    if (typed) {
+      os << "  struct " << rootName(func) << "_args a;\n";
+      os << "  struct " << rootName(func) << "_result out;\n";
+      os << "  memset(&a, 0, sizeof a);\n";
+      os << "  memset(&out, 0, sizeof out);\n";
+    }
     os << setup;
     os << "  static const uint64_t answers[] = " << words(answers) << ";\n";
     os << "  static const uint64_t journaled[] = " << words(journal) << ";\n";
@@ -1974,12 +2045,17 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
       Type type = func.getResultTypes()[i];
       StringRef name =
           func.getResultAttrOfType<StringAttr>(i, "isa.output").getValue();
-      std::string actual;
+      std::string actual, label;
       SmallVector<uint64_t> expected;
       if (name.consume_front("payload:")) {
         if (outcome != ("Exception_" + name).str())
           continue;
         actual = "s.payload." + identifier(name);
+        label = "payload." + identifier(name);
+        encodeWords(v, type, expected);
+      } else if (name == "result" || name.starts_with("result:")) {
+        actual = "out." + leafField(name);
+        label = name.str();
         encodeWords(v, type, expected);
       } else {
         const Place &place = iface->placeOf(name);
@@ -1987,6 +2063,7 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
         actual = "s." + place.field;
         if (place.index)
           actual += ".e[" + std::to_string(*place.index) + "]";
+        label = StringRef(actual).drop_front(2).str();
         if (field != type) {
           encodeWords(RuntimeValue::bits(
                           v.getBits().sext(field.getIntOrFloatBitWidth())),
@@ -2002,8 +2079,8 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
          << "], *p = got;\n";
       os << "    enc_" << coderName(type) << "(&p, " << actual << ");\n";
       os << "    if (!agree(got, want, " << expected.size()
-         << ")) { ok = 0; fprintf(stderr, \"output "
-         << StringRef(actual).drop_front(2) << "\\n\"); }\n";
+         << ")) { ok = 0; fprintf(stderr, \"output " << label
+         << "\\n\"); }\n";
       os << "  }\n";
     }
     os << "  if ((size_t)(entry - journal) != " << journal.size()

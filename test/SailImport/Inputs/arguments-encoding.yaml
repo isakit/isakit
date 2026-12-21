@@ -1,0 +1,6 @@
+functions:
+  - name: decodes
+    function: decodes
+    encoding: 'xxxx xxxx xxxx xxxx xxxx xxxx 000x 0011'
+    arguments:
+      w: '00000000000000000000000000000000'

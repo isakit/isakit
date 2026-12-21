@@ -32,3 +32,9 @@ functions:
     function: parts
   - name: singles
     function: singles
+  - name: locate
+    function: locate
+  - name: locate_read
+    function: locate
+    arguments:
+      request.tag: 'Read'

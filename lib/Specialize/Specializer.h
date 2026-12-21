@@ -452,6 +452,8 @@ struct Exit {
   std::string outcome;
   StringAttr exceptionType;
   std::optional<PValue> payload;
+  /// The values a root that takes arguments returns, on a path that retires.
+  SmallVector<PValue> results;
 };
 
 /// A global, or an element of one, whose initial value the root reads.
@@ -471,6 +473,9 @@ struct InputInfo {
   DenseMap<unsigned, unsigned> children;
   /// The input this input is an element of.
   std::optional<unsigned> parent;
+  /// The argument of the root that this input is a leaf of, at `path`, when
+  /// it is not a global.
+  std::optional<unsigned> parameter;
 };
 
 struct Pinned {
@@ -533,6 +538,11 @@ private:
 
   // The state of the root being specialized.
   func::FuncOp function;
+  /// The function of the dynamic IR that the root specializes.
+  func::FuncOp source;
+  /// Whether the root takes arguments other than an instruction, whose
+  /// leaves are inputs and whose result is an output.
+  bool typedRoot = false;
   Block *entry = nullptr;
   SmallVector<std::string> argNames;
   SmallVector<std::optional<Interval>> argRanges;
@@ -612,6 +622,10 @@ private:
                   const PValue &leaf);
   PValue leafValue(Path &p, const StatePath &where);
   Value argument(unsigned input, Location loc);
+  std::string inputName(const InputInfo &info);
+  std::string describeInput(const InputInfo &info);
+  std::optional<PValue> rootArgument(const Root &root, const RuntimeValue &shape,
+                                     ArgumentPath where, Location loc);
   Value wholeArgument(unsigned input, Location loc);
   std::optional<unsigned> arrayInput(ArrayRef<PValue> elements);
   Value arrayIndex(Path &p, const PValue &index, Interval range,

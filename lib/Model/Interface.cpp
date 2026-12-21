@@ -34,6 +34,19 @@ bool isakit::model::takesInstruction(func::FuncOp func) {
   return false;
 }
 
+bool isakit::model::takesArguments(func::FuncOp func) {
+  for (unsigned i = 0; i < func.getNumArguments(); ++i)
+    if (auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input"))
+      if (name.getValue().starts_with("argument:"))
+        return true;
+  for (unsigned i = 0; i < func.getNumResults(); ++i)
+    if (auto name = func.getResultAttrOfType<StringAttr>(i, "isa.output"))
+      if (name.getValue() == "result" ||
+          name.getValue().starts_with("result:"))
+        return true;
+  return false;
+}
+
 /// Returns the mask and the value of the fixed bits of a pattern.
 static std::pair<APInt, APInt> patternBits(StringRef pattern) {
   unsigned width = pattern.size();
@@ -178,7 +191,8 @@ void Interface::Builder::collectState(func::FuncOp func) {
     auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input");
     if (!name || !(name.getValue().starts_with("encoding[") ||
                    name.getValue().starts_with("impdef:") ||
-                   name.getValue().starts_with("global:"))) {
+                   name.getValue().starts_with("global:") ||
+                   name.getValue().starts_with("argument:"))) {
       fail(func.getLoc(), "argument " + Twine(i) + " of " + func.getSymName() +
                               " has no valid isa.input");
       return;
@@ -191,7 +205,9 @@ void Interface::Builder::collectState(func::FuncOp func) {
     auto name = func.getResultAttrOfType<StringAttr>(i, "isa.output");
     if (!name || !(name.getValue() == "outcome" ||
                    name.getValue().starts_with("payload:") ||
-                   name.getValue().starts_with("global:"))) {
+                   name.getValue().starts_with("global:") ||
+                   name.getValue() == "result" ||
+                   name.getValue().starts_with("result:"))) {
       fail(func.getLoc(), "result " + Twine(i) + " of " + func.getSymName() +
                               " has no valid isa.output");
       return;

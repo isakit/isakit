@@ -1,0 +1,5 @@
+functions:
+  - name: locate
+    function: locate
+    arguments:
+      address: '0000000000000000'

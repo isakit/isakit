@@ -21,8 +21,8 @@ struct ImportOptions {
   /// The functions to import together with everything they reach. Every
   /// function without type parameters is imported when the list is empty.
   std::vector<std::string> roots;
-  /// The functions imported as declarations, whose calls a configuration
-  /// cuts.
+  /// The functions whose calls a configuration cuts, which are imported as
+  /// declarations unless they are roots too.
   std::vector<std::string> cuts;
 };
 

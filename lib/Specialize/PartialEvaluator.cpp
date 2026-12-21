@@ -89,7 +89,7 @@ SmallVector<PValue> Specializer::values(Path &p, ValueRange range) {
 }
 
 void Specializer::exitWith(Path &p, std::string outcome) {
-  exits.push_back(Exit{p, std::move(outcome), {}, std::nullopt});
+  exits.push_back(Exit{p, std::move(outcome), {}, std::nullopt, {}});
 }
 
 /// Returns the immediate postdominator of a block, or null when it has none.
@@ -748,7 +748,7 @@ Step Specializer::unwind(Path &p, PValue exception, Location loc) {
   while (true) {
     p.frames.pop_back();
     if (p.frames.empty()) {
-      Exit exit{p, "", {}, std::nullopt};
+      Exit exit{p, "", {}, std::nullopt, {}};
       if (exception.isStatic()) {
         exit.exceptionType = exception.value.getExceptionType();
         exit.payload = PValue::of(exception.value.getPayload());
@@ -974,6 +974,8 @@ Step Specializer::step(Path &p, Operation &op) {
     p.frames.pop_back();
     if (p.frames.empty()) {
       exitWith(p, "Retired");
+      if (typedRoot)
+        exits.back().results = std::move(results);
       return Step::Terminated;
     }
     Frame &caller = top(p);
@@ -2698,6 +2700,24 @@ Value Specializer::addArgument(Type type, std::string name,
   return entry->addArgument(type, loc);
 }
 
+/// Returns the isa.input name of an input, a global or an argument of the
+/// root.
+std::string Specializer::inputName(const InputInfo &info) {
+  if (info.parameter)
+    return "argument:" + formatArgument(source, {*info.parameter, info.path,
+                                                 info.type});
+  return "global:" + formatPath(module, {info.global, info.path, info.type});
+}
+
+/// Describes an input for an error message.
+std::string Specializer::describeInput(const InputInfo &info) {
+  if (info.parameter)
+    return "the argument " +
+           formatArgument(source, {*info.parameter, info.path, info.type});
+  return "the global " +
+         formatPath(module, {info.global, info.path, info.type});
+}
+
 Value Specializer::argument(unsigned id, Location loc) {
   InputInfo &info = inputs[id];
   if (info.argument)
@@ -2711,13 +2731,11 @@ Value Specializer::argument(unsigned id, Location loc) {
     if (info.type.isInteger(1) || llvm::isa<ISA::EnumType>(info.type)) {
       info.argument = addArgument(
           info.type.isInteger(1) ? Type(builder.getI1Type()) : info.type,
-          "global:" + formatPath(module, {info.global, info.path, info.type}),
-          std::nullopt, loc);
+          inputName(info), std::nullopt, loc);
       argLabels.back() = info.labels;
       return info.argument;
     }
-    fail(loc, "the global " +
-                  formatPath(module, {info.global, info.path, info.type}) +
+    fail(loc, describeInput(info) +
                   " is an input with an unspecified initial value, which the "
                   "configuration must pin");
     return nullptr;
@@ -2736,8 +2754,7 @@ Value Specializer::argument(unsigned id, Location loc) {
     break;
   case RuntimeValue::Kind::Int:
     if (!info.range) {
-      fail(loc, "the global " +
-                    formatPath(module, {info.global, info.path, info.type}) +
+      fail(loc, describeInput(info) +
                     " is an integer input without a bounded range");
       return nullptr;
     }
@@ -2745,15 +2762,10 @@ Value Specializer::argument(unsigned id, Location loc) {
     target = builder.getIntegerType(widthOf(*info.range));
     break;
   default:
-    fail(loc, "the global " +
-                  formatPath(module, {info.global, info.path, info.type}) +
-                  " is an input of an unsupported type");
+    fail(loc, describeInput(info) + " is an input of an unsupported type");
     return nullptr;
   }
-  info.argument = addArgument(
-      target,
-      "global:" + formatPath(module, {info.global, info.path, info.type}),
-      range, loc);
+  info.argument = addArgument(target, inputName(info), range, loc);
   argLabels.back() = info.labels;
   return info.argument;
 }
@@ -3136,6 +3148,9 @@ Value Specializer::materialize(Path &p, const PValue &input, Type type,
     return nullptr;
   }
   fixedUsed |= v.fixed;
+  // A string has no residual form, so a message is an unspecified value.
+  if (v.isStatic() && v.value.getKind() == RuntimeValue::Kind::String)
+    v = PValue::of(RuntimeValue());
   if (!target)
     target = typeOf(v, type);
   if (v.isStatic() && v.value.isUnspecified()) {
@@ -5085,16 +5100,25 @@ bool Specializer::specializeRoot(const Root &root) {
   // has a budget of operations of its own.
   function = nullptr;
   steps = 0;
-  auto source = lookupFunction(module, root.function);
+  source = lookupFunction(module, root.function);
   if (!source || source.isExternal())
     return fail(module.getLoc(), "unknown root function " + root.function);
   Location loc = source.getLoc();
   unsigned expected = root.encoding.empty() ? 0 : 1;
   bool unitArgument = root.encoding.empty() && takesUnit(source);
-  if (source.getNumArguments() != expected && !unitArgument)
+  // A root without an encoding whose function takes arguments other than
+  // the unit value takes them as inputs.
+  typedRoot = root.encoding.empty() && !unitArgument &&
+              source.getNumArguments() > 0;
+  if (source.getNumArguments() != expected && !unitArgument && !typedRoot)
     return fail(loc, "root " + root.name + " takes " +
                          Twine(source.getNumArguments()) +
                          " arguments, expected " + Twine(expected));
+  if (!typedRoot && !root.arguments.empty())
+    return fail(loc, "root " + root.name +
+                         " takes no arguments that the configuration names");
+  if (typedRoot && source.getNumResults() > 1)
+    return fail(loc, "root " + root.name + " returns more than one value");
   argNames.clear();
   argRanges.clear();
   argLabels.clear();
@@ -5147,6 +5171,34 @@ bool Specializer::specializeRoot(const Root &root) {
                           ":" + std::to_string(run.low) + "]",
                       std::nullopt, loc);
       encodingRuns[run.argument] = run.low;
+    }
+  }
+
+  // The arguments of a root that takes them have the shapes that the
+  // function the frontend names in isa.arguments returns.
+  SmallVector<PValue> rootArgs;
+  if (typedRoot) {
+    auto shapes = source->getAttrOfType<FlatSymbolRefAttr>("isa.arguments");
+    auto shapeFn =
+        shapes ? module.lookupSymbol<func::FuncOp>(shapes.getAttr()) : nullptr;
+    if (!shapeFn)
+      return fail(loc, "root " + root.name +
+                           " takes arguments whose shapes the frontend does "
+                           "not give");
+    for (auto &[path, text] : root.arguments)
+      if (!resolveArgument(source, path))
+        return fail(loc, "root " + root.name + " has no argument " + path);
+    CallResult shaped = machine.call(shapeFn, {});
+    if (shaped.outcome != Outcome::Exit ||
+        shaped.results.size() != source.getNumArguments())
+      return fail(loc, "the shapes of the arguments of root " + root.name +
+                           " cannot be evaluated");
+    for (auto [i, shape] : llvm::enumerate(shaped.results)) {
+      std::optional<PValue> v = rootArgument(
+          root, shape, {unsigned(i), {}, source.getArgumentTypes()[i]}, loc);
+      if (!v)
+        return false;
+      rootArgs.push_back(*v);
     }
   }
 
@@ -5226,12 +5278,95 @@ bool Specializer::specializeRoot(const Root &root) {
     }
     if (unitArgument)
       args.push_back(PValue::of(RuntimeValue::aggregate({})));
+    if (typedRoot)
+      args = rootArgs;
     enter(p, &source.getBody().front(), args);
     runPath(std::move(p), nullptr, 1);
   }
   if (failed)
     return false;
   return finalize(loc);
+}
+
+/// Returns the value of an argument of a root, or of a field of one, with the
+/// shape the frontend gives it. Each leaf is an input, or holds the value the
+/// configuration gives it, and a configured pattern or set of labels
+/// restricts an input as a pin does.
+std::optional<PValue> Specializer::rootArgument(const Root &root,
+                                                const RuntimeValue &shape,
+                                                ArgumentPath where,
+                                                Location loc) {
+  std::string name = formatArgument(source, where);
+  const std::string *text = nullptr;
+  for (auto &[path, value] : root.arguments)
+    if (std::optional<ArgumentPath> configured = resolveArgument(source, path))
+      if (configured->index == where.index && configured->path == where.path)
+        text = &value;
+  if (auto structType = llvm::dyn_cast<hw::StructType>(where.type)) {
+    if (text) {
+      fail(loc, "the argument " + name +
+                    " is a structure, whose fields the configuration names");
+      return std::nullopt;
+    }
+    if (shape.getKind() != RuntimeValue::Kind::Aggregate ||
+        shape.getElements().size() != structType.getElements().size()) {
+      fail(loc, "the argument " + name + " has no shape");
+      return std::nullopt;
+    }
+    std::vector<PValue> elements;
+    for (auto [i, field] : llvm::enumerate(structType.getElements())) {
+      ArgumentPath child = where;
+      child.path.push_back(i);
+      child.type = field.type;
+      std::optional<PValue> v =
+          rootArgument(root, shape.getElements()[i], child, loc);
+      if (!v)
+        return std::nullopt;
+      elements.push_back(std::move(*v));
+    }
+    return PValue::aggregate(std::move(elements));
+  }
+  if (llvm::isa<ISA::ArrayType>(where.type)) {
+    fail(loc, "the argument " + name + " is an array, which a root does not "
+                                       "take as an input");
+    return std::nullopt;
+  }
+  InputInfo info;
+  info.parameter = where.index;
+  info.path = where.path;
+  info.type = where.type;
+  info.initial = shape;
+  if (text) {
+    if (std::optional<BitPattern> pattern =
+            parsePattern(*text, where.type, &shape)) {
+      info.pattern = *pattern;
+    } else if (std::optional<SmallVector<unsigned>> labels =
+                   parseLabels(*text, where.type)) {
+      info.labels = std::move(*labels);
+    } else if (std::optional<RuntimeValue> value =
+                   parseValue(*text, where.type, &shape)) {
+      return PValue::of(*value);
+    } else {
+      fail(loc, "invalid value " + *text + " for the argument " + name);
+      return std::nullopt;
+    }
+  }
+  if (shape.getKind() == RuntimeValue::Kind::Int) {
+    fail(loc, "the argument " + name +
+                  " is an integer, which a root takes only with a value in "
+                  "the configuration");
+    return std::nullopt;
+  }
+  if (shape.getKind() == RuntimeValue::Kind::Bits &&
+      shape.getBits().getBitWidth() == 0)
+    return PValue::of(shape);
+  // An enumeration of one label, such as the tag of a union of one
+  // constructor, holds that label.
+  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(where.type);
+      enumType && enumType.getLabels().size() == 1)
+    return PValue::of(RuntimeValue::label(0));
+  inputs.push_back(std::move(info));
+  return PValue::unread(inputs.size() - 1);
 }
 
 /// Returns the residual type that holds every one of a set of values, or null
@@ -5544,6 +5679,57 @@ bool Specializer::finalize(Location loc) {
     resultTypes.push_back(t);
     resultNames.push_back("global:" + formatPath(module, leaf));
   }
+  // Each scalar leaf of the result of a root that takes arguments is an
+  // output, which the paths that do not return leave unspecified.
+  struct ResultLeaf {
+    SmallVector<unsigned> path;
+    Type type;
+    Type residual;
+  };
+  SmallVector<ResultLeaf> resultLeaves;
+  auto resultLeaf = [&](const Exit &exit, ArrayRef<unsigned> path) {
+    if (exit.results.empty())
+      return PValue::of(RuntimeValue());
+    PValue v = exit.results.front();
+    Type type = source.getResultTypes().front();
+    for (unsigned index : path) {
+      std::optional<SmallVector<PValue>> elements = elementsOf(v, type);
+      if (!elements || index >= elements->size())
+        return PValue::of(RuntimeValue());
+      v = (*elements)[index];
+      type = llvm::cast<hw::StructType>(type).getElements()[index].type;
+    }
+    return v;
+  };
+  if (typedRoot && source.getNumResults() == 1) {
+    Type resultType = source.getResultTypes().front();
+    std::function<void(Type, SmallVector<unsigned>)> walk =
+        [&](Type type, SmallVector<unsigned> path) {
+          if (auto structType = llvm::dyn_cast<hw::StructType>(type)) {
+            for (auto [i, field] : llvm::enumerate(structType.getElements())) {
+              SmallVector<unsigned> child = path;
+              child.push_back(i);
+              walk(field.type, child);
+            }
+            return;
+          }
+          SmallVector<PValue> vals;
+          for (Exit &exit : exits)
+            vals.push_back(resultLeaf(exit, path));
+          Type t = unionType(vals, type);
+          if (!t)
+            return;
+          std::string fields = formatFields(resultType, path);
+          resultTypes.push_back(t);
+          resultNames.push_back(fields.empty()
+                                    ? "result"
+                                    : "result:" + fields.substr(1));
+          resultLeaves.push_back({path, type, t});
+        };
+    walk(resultType, {});
+    if (failed)
+      return false;
+  }
 
   Block *exitBlock = new Block();
   function.getBody().push_back(exitBlock);
@@ -5570,6 +5756,18 @@ bool Specializer::finalize(Location loc) {
     }
     for (auto &[leaf, t] : outputs) {
       Value v = materialize(p, leafValue(p, leaf), leaf.type, t, loc);
+      if (!v)
+        return false;
+      args.push_back(v);
+    }
+    for (const ResultLeaf &leaf : resultLeaves) {
+      if (exit.results.empty()) {
+        OpBuilder pb = at(p);
+        args.push_back(ub::PoisonOp::create(pb, loc, leaf.residual));
+        continue;
+      }
+      Value v = materialize(p, resultLeaf(exit, leaf.path), leaf.type,
+                            leaf.residual, loc);
       if (!v)
         return false;
       args.push_back(v);

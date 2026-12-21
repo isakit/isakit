@@ -1,0 +1,5 @@
+functions:
+  - name: loads
+    function: loads
+    arguments:
+      x: '0'
