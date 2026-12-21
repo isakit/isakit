@@ -1,0 +1,44 @@
+; The configurations of SVE and SVE2 select the encodings of the sve and sve2
+; classes at vector lengths of 128 and 256 bits, but for 14 of FP8. A store of a predicate writes
+; memory a byte at a time through the cut AArch64_MemSingle, and FCPY and FMINV
+; specialize although the element size is still dynamic where the evaluator
+; splits on the width of their immediate or identity.
+; REQUIRES: aslref, arm-asl
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: isakit --encodings=%t.json \
+; RUN:   --config=%isakit_src/spec/aarch64/sve128.yaml --list > %t.list
+; RUN: grep -vc '^ ' %t.list | FileCheck %s --check-prefix=COUNT
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: isakit-import %t.msgpack -o %t.mlir
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/sve256.yaml \
+; RUN:   --encodings %t.json --only str_p_bi_ --check 20 \
+; RUN:   | FileCheck %s --check-prefix=STORE
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/sve128.yaml \
+; RUN:   --encodings %t.json --only fcpy_z_p_i_ --check 20 \
+; RUN:   | FileCheck %s --check-prefix=FCPY
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/sve128.yaml \
+; RUN:   --encodings %t.json --only fminv_v_p_z_ --check 20 \
+; RUN:   | FileCheck %s --check-prefix=FMINV
+; RUN: isakit-spec %t.mlir --config %isakit_src/spec/aarch64/sve128.yaml \
+; RUN:   --encodings %t.json --only fmlalb_z_z8z8z8_ --check 20 \
+; RUN:   | FileCheck %s --check-prefix=FP8
+
+; COUNT: 1375
+
+; STORE-LABEL: func.func @str_p_bi_(
+; STORE-COUNT-4: isa.cut @AArch64_MemSingle({{.*}}) setter parameters [8]
+; STORE-NOT: isa.cut @AArch64_MemSingle
+
+; FCPY-LABEL: func.func @fcpy_z_p_i_(
+; FCPY: return
+
+; FMINV-LABEL: func.func @fminv_v_p_z_(
+; FMINV: return
+
+; An FP8 instruction reads FPMR and retires.
+; FP8-LABEL: func.func @fmlalb_z_z8z8z8_(
+; FP8-SAME: isa.input = "global:_FPMR"
+; FP8-SAME: "Retired"

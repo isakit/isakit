@@ -1,0 +1,58 @@
+# A64 SVE and SVE2 instructions, at EL0 in AArch64, with every feature they
+# need but those of SME, which this processor does not implement. FPCR selects
+# round to nearest, no flushing, no default NaN, and no traps. FPEN and ZEN of
+# CPACR_EL1 enable floating point and SVE at EL0, and LEN of ZCR_EL1 requests
+# the longest vector, so that the vector length is the implemented maximum,
+# which sve128.yaml and sve256.yaml set. The FP8 dot products, matrix
+# multiplications, and multiply-adds that widen to four times the width round
+# sums of reals that the partial evaluator does not represent exactly, so they
+# are left out.
+include: el0.yaml
+features:
+  selected: true
+  FEAT_FP: true
+  FEAT_AdvSIMD: true
+  FEAT_SVE: true
+  FEAT_SVE2: true
+  FEAT_FP8: true
+  FEAT_FPMR: true
+  FEAT_SME: false
+  FEAT_SME2: false
+  FEAT_SME2p1: false
+  FEAT_SME2p2: false
+  FEAT_SME2p3: false
+  FEAT_SME_B16B16: false
+  FEAT_SME_F16F16: false
+  FEAT_SME_F64F64: false
+  FEAT_SME_F8F16: false
+  FEAT_SME_F8F32: false
+  FEAT_SME_I16I64: false
+  FEAT_SME_LUTv2: false
+  FEAT_SME_MOP4: false
+  FEAT_SME_TMOP: false
+  FEAT_SSVE_FEXPA: false
+  FEAT_SSVE_FP8DOT2: false
+  FEAT_SSVE_FP8DOT4: false
+  FEAT_SSVE_FP8FMA: false
+pinned:
+  _FPCR: '0000000000000000000000000000000000000000000000000000000000000000'
+  _CPACR_EL1: '0000000000000000000000000000000000000000001100110000000000000000'
+  _ZCR_EL1: '0000000000000000000000000000000000000000000000000000000000001111'
+classes: [sve, sve2]
+encodings:
+  - 'xxxx xxxx xxxx xxxx xxxx xxxx xxxx xxxx'
+exclude:
+  - fdot_z32_zz8z8_
+  - fdot_z32_zz8z8i_
+  - fdot_z_zz8z8_
+  - fdot_z_zz8z8i_
+  - fmmla_z16_zz8z8_
+  - fmmla_z32_zz8z8_
+  - fmlallbb_z32_z8z8z8_
+  - fmlallbb_z32_z8z8z8i_
+  - fmlallbt_z32_z8z8z8_
+  - fmlallbt_z32_z8z8z8i_
+  - fmlalltb_z32_z8z8z8_
+  - fmlalltb_z32_z8z8z8i_
+  - fmlalltt_z32_z8z8z8_
+  - fmlalltt_z32_z8z8z8i_

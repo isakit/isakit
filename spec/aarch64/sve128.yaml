@@ -1,0 +1,4 @@
+# The instructions of sve.yaml with vectors of 128 bits.
+include: sve.yaml
+impdef:
+  "Max implemented VL": 128
