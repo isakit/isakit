@@ -1,5 +1,6 @@
 pinned:
   Ctrl: '0000xx01'
+  PA.b: '1xx0'
 functions:
   - name: mode
     function: instr_mode
@@ -13,3 +14,6 @@ functions:
   - name: write_any
     function: instr_write_any
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: copy_record
+    function: instr_copy_record
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

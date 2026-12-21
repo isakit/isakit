@@ -5124,6 +5124,13 @@ Type Specializer::unionType(ArrayRef<PValue> vals, Type type) {
 bool Specializer::finalize(Location loc) {
   if (exits.empty())
     return fail(loc, "the root has no path that ends");
+  // Whether a value is the unread input of a leaf, which the pins of the leaf
+  // hold for. An unread input of another leaf may have been copied there.
+  auto unreadInputOf = [&](const PValue &v, const StatePath &where) {
+    return v.kind == PValue::Kind::Unread &&
+           inputs[v.input].global == where.global &&
+           inputs[v.input].path == where.path;
+  };
   // A path that leaves a pinned value changed ends with the outcome Unpinned.
   for (size_t i = 0; i < exits.size(); ++i) {
     for (const Pinned &pin : pinned) {
@@ -5167,7 +5174,7 @@ bool Specializer::finalize(Location loc) {
       if (exits[i].outcome == "Unpinned")
         break;
       PValue v = leafValue(exits[i].path, pin.where);
-      if (v.kind == PValue::Kind::Unread)
+      if (unreadInputOf(v, pin.where))
         continue;
       if (v.isStatic()) {
         if (!matchesPattern(v.value, pin.pattern))
