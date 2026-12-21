@@ -1671,6 +1671,12 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
 LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   if (failed(collect()))
     return failure();
+  for (func::FuncOp func : iface->roots)
+    if (takesArguments(func)) {
+      fail(func.getLoc(), "the Lean backend does not support the root " +
+                              func.getSymName() + ", which takes arguments");
+      return failure();
+    }
   std::string body;
   for (func::FuncOp func : iface->roots) {
     out.clear();

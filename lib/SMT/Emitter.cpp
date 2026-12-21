@@ -717,6 +717,12 @@ LogicalResult Emitter::run(llvm::raw_ostream &os) {
   converter.emplace(iface->outcomes);
 
   for (func::FuncOp root : roots)
+    if (takesArguments(root))
+      return fail(root.getLoc(), "the SMT-LIB backend does not support the "
+                                 "root " +
+                                     root.getSymName() +
+                                     ", which takes arguments");
+  for (func::FuncOp root : roots)
     collectPorts(root);
   SmallVector<std::string> fallbacks;
   bool program = !options.instructions.empty();

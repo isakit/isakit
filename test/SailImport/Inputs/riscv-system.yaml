@@ -12,3 +12,10 @@ encodings:
     name: csrrw_mstatus
   - encoding: '000110000000 xxxxx 001 xxxxx 1110011'
     name: csrrw_satp
+functions:
+  - name: translate_load
+    function: translateAddr
+    arguments:
+      access.tag: 'Load'
+      access.Load: 'Data'
+      p: 'User | Supervisor | Machine'

@@ -485,7 +485,34 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
           outcomeType.getLabels()[actual.results.front().getLabel()])
           .str();
 
-  // Prepare the dynamic run.
+  // Prepare the dynamic run. The arguments of a root that takes them start
+  // from the shapes the frontend gives them, with the values the
+  // configuration gives some of their leaves.
+  SmallVector<RuntimeValue> rootArgs;
+  bool typed = root.encoding.empty() && source.getNumArguments() > 0 &&
+               !takesUnit(source);
+  if (typed) {
+    auto shapes = source->getAttrOfType<FlatSymbolRefAttr>("isa.arguments");
+    auto shapeFn =
+        shapes ? dynamic.lookupSymbol<func::FuncOp>(shapes.getAttr()) : nullptr;
+    CallResult shaped = shapeFn ? reference.call(shapeFn, {}) : CallResult();
+    if (!shapeFn || shaped.outcome != Outcome::Exit ||
+        shaped.results.size() != source.getNumArguments()) {
+      report(root, trial, args, fn, "the arguments have no shapes");
+      return false;
+    }
+    rootArgs = shaped.results;
+    for (auto &[path, text] : root.arguments) {
+      std::optional<ArgumentPath> where = resolveArgument(source, path);
+      if (!where)
+        continue;
+      RuntimeValue &arg = rootArgs[where->index];
+      RuntimeValue leaf = leafOf(arg, where->path);
+      if (std::optional<RuntimeValue> value =
+              parseValue(text, where->type, &leaf))
+        arg = withLeaf(arg, where->path, *value);
+    }
+  }
   for (auto &[name, value] : initial)
     reference.getGlobal(name)->value = value;
   unsigned window = root.encoding.empty() ? 32 : root.encoding.size();
@@ -509,6 +536,30 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
       Cell *cell = reference.getGlobal(where->global);
       cell->value =
           withLeaf(cell->value, where->path, toDynamic(arg, where->type));
+    } else if (name.consume_front("argument:")) {
+      std::optional<ArgumentPath> where = resolveArgument(source, name);
+      if (!where || !typed) {
+        err << "check " << root.name << ": unknown input " << name << "\n";
+        return false;
+      }
+      RuntimeValue &value = rootArgs[where->index];
+      value = withLeaf(value, where->path, toDynamic(arg, where->type));
+    }
+  }
+  // The bits of an argument that a pattern of the configuration fixes take
+  // their pinned values, as the residual function reads them.
+  for (auto &[path, text] : root.arguments) {
+    std::optional<ArgumentPath> where = resolveArgument(source, path);
+    if (!where)
+      continue;
+    RuntimeValue &value = rootArgs[where->index];
+    RuntimeValue leaf = leafOf(value, where->path);
+    if (std::optional<BitPattern> pattern =
+            parsePattern(text, where->type, &leaf)) {
+      if (leaf.getKind() != RuntimeValue::Kind::Bits)
+        continue;
+      APInt bits = (leaf.getBits() & ~pattern->mask) | pattern->value;
+      value = withLeaf(value, where->path, RuntimeValue::bits(bits));
     }
   }
   // An input of a whole array holds its pinned elements too, so the pinned
@@ -661,7 +712,6 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
         }
         return std::nullopt;
       });
-  SmallVector<RuntimeValue> rootArgs;
   if (!root.encoding.empty())
     rootArgs.push_back(RuntimeValue::bits(instruction));
   else if (takesUnit(source))
@@ -735,6 +785,26 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
                      describe(expected.exception->getPayload()));
           ok = false;
         }
+      }
+      continue;
+    }
+    if (name == "result" || name.consume_front("result:")) {
+      if (expectedOutcome != "Retired" || expected.results.empty())
+        continue;
+      Type type = source.getResultTypes().front();
+      std::optional<SmallVector<unsigned>> path = resolveFields(
+          type, name == "result" ? StringRef() : ("." + name).str());
+      if (!path)
+        continue;
+      RuntimeValue value = leafOf(expected.results.front(), *path);
+      if (!matches(actual.results[i], value, type)) {
+        report(root, trial, args, fn,
+               "output " +
+                   fn.getResultAttrOfType<StringAttr>(i, "isa.output")
+                       .getValue() +
+                   " = " + describe(actual.results[i]) + ", expected " +
+                   describe(value));
+        ok = false;
       }
       continue;
     }

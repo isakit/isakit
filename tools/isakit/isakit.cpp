@@ -686,7 +686,7 @@ selectInstruction(isakit::spec::Config &config,
       return matchesPattern(compact, inst.window);
     });
     if (!allocated && !excluded && !decoder.empty()) {
-      config.roots.push_back({name.str(), decoder.str(), pattern, {}, {}, ""});
+      config.roots.push_back({name.str(), decoder.str(), pattern, {}, {}, "", {}});
       return decoder.str();
     }
     reason = allocated ? "is left out by the configuration"

@@ -1,6 +1,14 @@
 // RUN: %sail --memo-z3-path %t.z3 --isakit -o %t.msgpack %s
 // RUN: isakit --spec %t.msgpack --config %S/Inputs/cuts.yaml --check 200 --emit mlir 2> %t.err | FileCheck %s
 // RUN: FileCheck %s --check-prefix=WARN < %t.err
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-unknown.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=UNKNOWN
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-encoding.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=ENCODING
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-none.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=NONE
+// RUN: not isakit --spec %t.msgpack --config %S/Inputs/arguments-result.yaml \
+// RUN:   --emit mlir 2>&1 | FileCheck %s --check-prefix=RESULT
 // REQUIRES: sail
 
 default Order dec
@@ -195,6 +203,88 @@ function singles() = {
   match fetch_single() { Only(v) => T = v };
   S = classify(S[0] == bitone, S[1] == bitone)
 }
+
+// A root that takes arguments reads each leaf of them as an input and
+// returns each leaf of its result as an output.
+union access = { Read : bits(8), Write : (bits(8), bits(8)) }
+struct place = { addr : bits(16), write : bool }
+
+val locate : (bits(16), access) -> result(place, bits(4))
+function locate(base, request) =
+  match request {
+    Read(offset) =>
+      if offset == 0xFF then Err(0x1)
+      else Ok(struct { addr = base + sail_zero_extend(offset, 16), write = false }),
+    Write(offset, value) => {
+      T = value;
+      Ok(struct { addr = base + sail_zero_extend(offset, 16), write = true })
+    },
+  }
+
+// CHECK-LABEL: func.func @locate(
+// CHECK-SAME: isa.input = "argument:request.tag"
+// CHECK-SAME: isa.input = "argument:request.Read"
+// CHECK-SAME: isa.input = "argument:base"
+// CHECK-SAME: isa.input = "argument:request.Write.0"
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+// CHECK-SAME: isa.output = "result:tag"
+// CHECK-SAME: isa.output = "result:Ok.addr"
+// CHECK-SAME: isa.output = "result:Err"
+
+// The configuration may give an argument a value, so that the arm of the
+// other constructor and its inputs are gone.
+// CHECK-LABEL: func.func @locate_read(
+// CHECK-SAME: %arg0: i8 {isa.input = "argument:request.Read"}, %arg1: i16 {isa.input = "argument:base"}) -> (
+
+// An argument without a name of its own has a name that no other argument
+// has, and the message of an exception that escapes the root is poison.
+val second : (bits(8), bits(8)) -> bits(8)
+function second(_, arg0) =
+  if arg0 == 0x00 then throw(Error_internal("zero")) else arg0
+
+// CHECK-LABEL: func.func @second(
+// CHECK-SAME: %arg0: i8 {isa.input = "argument:arg0"}) -> (
+// CHECK-SAME: isa.output = "payload:exception"
+// CHECK: ub.poison : i1
+
+// So is the message of an exception that escapes a root without arguments.
+val plain : unit -> unit
+function plain() = if S == 0x00 then throw(Error_internal("zero")) else S = 0x01
+
+// CHECK-LABEL: func.func @plain(
+// CHECK-SAME: isa.output = "payload:exception"
+// CHECK: ub.poison : i1
+
+// An integer result records its range.
+val signed_of : bits(8) -> int
+function signed_of(x) = if x == 0x00 then -3 else if x == 0x01 then 7 else 2
+
+// CHECK-LABEL: func.func @signed_of(
+// CHECK-SAME: i4 {isa.output = "result", isa.range = [#ap.int<-3> : !ap.int, #ap.int<7> : !ap.int]}
+
+// The argument of a function of several clauses has no name of its own, and
+// a leaf of the result that holds no bits is not an output.
+union opcode = { Inc : bits(8), Dec : bits(8) }
+val run_op : opcode -> (bits(8), bits(0))
+function clause run_op(Inc(x)) = (x + 0x01, sail_zeros(0))
+function clause run_op(Dec(x)) = (x + 0xFF, sail_zeros(0))
+
+// CHECK-LABEL: func.func @run_op(
+// CHECK-SAME: isa.input = "argument:arg0.tag"
+// CHECK-SAME: i8 {isa.output = "result:0"}) attributes {isa.typed}
+
+// A configuration names only arguments that a root without an encoding
+// takes.
+// UNKNOWN: specialization error: root locate has no argument address
+// ENCODING: an entry of functions with an encoding has no arguments
+// NONE: specialization error: root loads takes no arguments that the configuration names
+
+// A leaf of a result that has no residual form is an error.
+val places : bits(16) -> vector(2, place)
+function places(base) =
+  [struct { addr = base, write = false }, struct { addr = base, write = true }]
+
+// RESULT: specialization error: the output result of root places has no residual form
 
 // The definition that traps where it uses the register L is reported.
 // WARN: cuts.sail:{{.*}}: error: a use of the register L, whose type cannot be lowered

@@ -34,6 +34,10 @@ bool isakit::model::takesInstruction(func::FuncOp func) {
   return false;
 }
 
+bool isakit::model::takesArguments(func::FuncOp func) {
+  return func->hasAttr("isa.typed");
+}
+
 /// Returns the mask and the value of the fixed bits of a pattern.
 static std::pair<APInt, APInt> patternBits(StringRef pattern) {
   unsigned width = pattern.size();
@@ -178,7 +182,8 @@ void Interface::Builder::collectState(func::FuncOp func) {
     auto name = func.getArgAttrOfType<StringAttr>(i, "isa.input");
     if (!name || !(name.getValue().starts_with("encoding[") ||
                    name.getValue().starts_with("impdef:") ||
-                   name.getValue().starts_with("global:"))) {
+                   name.getValue().starts_with("global:") ||
+                   name.getValue().starts_with("argument:"))) {
       fail(func.getLoc(), "argument " + Twine(i) + " of " + func.getSymName() +
                               " has no valid isa.input");
       return;
@@ -191,7 +196,9 @@ void Interface::Builder::collectState(func::FuncOp func) {
     auto name = func.getResultAttrOfType<StringAttr>(i, "isa.output");
     if (!name || !(name.getValue() == "outcome" ||
                    name.getValue().starts_with("payload:") ||
-                   name.getValue().starts_with("global:"))) {
+                   name.getValue().starts_with("global:") ||
+                   name.getValue() == "result" ||
+                   name.getValue().starts_with("result:"))) {
       fail(func.getLoc(), "result " + Twine(i) + " of " + func.getSymName() +
                               " has no valid isa.output");
       return;

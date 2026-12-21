@@ -110,3 +110,28 @@ pattern whose free runs become inputs), and `splits` (bit ranges such as
 `'31'` or `'23:22'`, specialized value by value). This form needs no encoding
 tree and is used by the tests in `test/Specialize`. Function roots come before
 selected roots.
+
+A root without an encoding whose function takes arguments other than the unit
+value takes them as inputs: each leaf of an argument is an input named
+`argument:<path>`, such as `argument:gva.Virtaddr`, and each leaf below the
+structures and unions of the result that a returning path defines is an
+output named `result:<path>`, or `result` for a result that is not a
+structure or union. An array of bitvectors or booleans is one leaf, and a
+leaf of zero width is not an output. A returned string, or an array of
+anything else, is an error. The frontend gives the shapes of the arguments,
+which only the Sail importer does. An argument may not be an array, and may
+be an integer only when the configuration gives it a value. `arguments` maps paths of arguments to values
+written as pinned values are, so that a leaf holds a value, has some fixed
+bits, or holds one of some labels:
+
+```yaml
+functions:
+  - name: translate_load
+    function: translateAddr
+    arguments:
+      access.tag: 'Load'
+      access.Load: 'Data'
+      p: 'User | Supervisor | Machine'
+```
+
+A root that other roots cut keeps its body.

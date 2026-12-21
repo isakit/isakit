@@ -46,6 +46,10 @@ unsigned indexWidth(uint64_t length);
 /// an encoding or reads bits of one.
 bool takesInstruction(mlir::func::FuncOp func);
 
+/// Returns whether a root takes arguments other than an instruction, which
+/// the specializer marks with isa.typed.
+bool takesArguments(mlir::func::FuncOp func);
+
 /// The fixed bits of the encoding of a root, and those of the patterns of
 /// its isa.exclude, which its instructions do not match.
 struct Encoding {

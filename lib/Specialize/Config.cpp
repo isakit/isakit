@@ -181,6 +181,22 @@ llvm::Error Reader::readFunction(yaml::Node *node, Config &config) {
         return e;
       continue;
     }
+    if (*key == "arguments") {
+      auto *arguments =
+          llvm::dyn_cast_or_null<yaml::MappingNode>(entry.getValue());
+      if (!arguments)
+        return error(entry.getValue(), "expected arguments as a mapping");
+      for (yaml::KeyValueNode &argument : *arguments) {
+        llvm::Expected<std::string> path = scalar(argument.getKey());
+        if (!path)
+          return path.takeError();
+        llvm::Expected<std::string> text = scalar(argument.getValue());
+        if (!text)
+          return text.takeError();
+        root.arguments.push_back({*path, *text});
+      }
+      continue;
+    }
     llvm::Expected<std::string> value = scalar(entry.getValue());
     if (!value)
       return value.takeError();
@@ -204,11 +220,15 @@ llvm::Error Reader::readFunction(yaml::Node *node, Config &config) {
   }
   if (root.function.empty())
     return error(node, "an entry of functions needs a function");
+  if (!root.arguments.empty() && !root.encoding.empty())
+    return error(node, "an entry of functions with an encoding has no "
+                       "arguments");
   if (root.name.empty())
     root.name = root.function;
   if (!llvm::any_of(config.roots, [&](const Root &r) {
         return r.name == root.name && r.function == root.function &&
-               r.encoding == root.encoding && r.splits == root.splits;
+               r.encoding == root.encoding && r.splits == root.splits &&
+               r.arguments == root.arguments;
       }))
     config.roots.push_back(std::move(root));
   return llvm::Error::success();

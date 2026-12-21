@@ -69,6 +69,30 @@ std::optional<StatePath> resolvePath(mlir::ModuleOp module,
 /// Formats a path as written in a configuration.
 std::string formatPath(mlir::ModuleOp module, const StatePath &path);
 
+/// An argument of a root or a field of one, named by a path of element
+/// positions.
+struct ArgumentPath {
+  unsigned index;
+  llvm::SmallVector<unsigned> path;
+  mlir::Type type;
+};
+
+/// Resolves the fields and elements of a path such as `.a.b[2]` from a type,
+/// which becomes the type of the leaf.
+std::optional<llvm::SmallVector<unsigned>> resolveFields(mlir::Type &type,
+                                                         llvm::StringRef text);
+
+/// Formats the fields and elements of a path from a type.
+std::string formatFields(mlir::Type type, llvm::ArrayRef<unsigned> path);
+
+/// Resolves a path such as `gva.Virtaddr` against the arguments of a root,
+/// which the importer names with isa.name.
+std::optional<ArgumentPath> resolveArgument(mlir::func::FuncOp root,
+                                            llvm::StringRef text);
+
+/// Formats a path of an argument of a root.
+std::string formatArgument(mlir::func::FuncOp root, const ArgumentPath &path);
+
 /// Returns whether a root without an encoding takes the unit value of Sail,
 /// the empty structure, as its one argument.
 bool takesUnit(mlir::func::FuncOp root);

@@ -61,9 +61,11 @@ the authoritative list of operations.
   enumerations, arrays, exceptions, and `isa.clmul`.
 
 The ASL and Intel importers name each function argument with `isa.name`. The
-Sail importer
-marks the module with `isa.frontend = "sail"` and the Intel importer with
-`isa.frontend = "intel"`.
+Sail importer names the arguments of each root that takes arguments, and gives
+the root a function `<root>.arguments`, named in its `isa.arguments`, that
+returns an unspecified value of each argument with the shape its type gives
+it. The Sail importer marks the module with `isa.frontend = "sail"` and the
+Intel importer with `isa.frontend = "intel"`.
 
 ## Static IR
 
@@ -77,12 +79,13 @@ Attributes carry everything the backends need, so they need no configuration.
 
 | Attribute | On | Meaning |
 |---|---|---|
-| `isa.input` | argument | `encoding[high:low]`, `global:<path>`, or `impdef:<string>` |
-| `isa.range` | argument | bounds of a bounded integer |
+| `isa.input` | argument | `encoding[high:low]`, `global:<path>`, `impdef:<string>`, or `argument:<path>` |
+| `isa.range` | argument or result | bounds of a bounded integer |
 | `isa.labels` | argument | labels an enumeration input may hold, when the configuration restricts them |
 | `isa.length` | argument or result | length of the state array it is an element of |
-| `isa.output` | result | `outcome`, `payload:<type>`, or `global:<path>` |
+| `isa.output` | result | `outcome`, `payload:<type>`, `global:<path>`, `result`, or `result:<path>` |
 | `isa.encoding`, `isa.exclude` | root | pattern of the window, and patterns it must not match |
+| `isa.typed` | root | the root takes arguments other than an instruction, as `argument:` inputs, and returns its result as `result` outputs |
 | `isa.names` | cut | callee argument names of its operands |
 
 ## Mapping from ASL

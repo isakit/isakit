@@ -32,3 +32,17 @@ functions:
     function: parts
   - name: singles
     function: singles
+  - name: locate
+    function: locate
+  - name: locate_read
+    function: locate
+    arguments:
+      request.tag: 'Read'
+  - name: second
+    function: second
+  - name: plain
+    function: plain
+  - name: signed_of
+    function: signed_of
+  - name: run_op
+    function: run_op

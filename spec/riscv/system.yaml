@@ -10,8 +10,8 @@
 # mseccfg, which without Zkr, Zicfilp, or pointer masking has no writable
 # field.
 #
-# Address translation is cut, along with the flush of the model's TLB, which
-# is not part of the architecture.
+# Address translation is cut, and so are the lookups, additions, updates, and
+# flushes of the model's TLB, which is not part of the architecture.
 include: hart.yaml
 pinned:
   cur_privilege: 'User | Supervisor | Machine'
@@ -22,4 +22,7 @@ pinned:
   mseccfg.bits: '0000000000000000000000000000000000000000000000000000000000000000'
 cuts:
   - translateAddr
+  - lookup_TLB
+  - add_to_TLB
+  - write_TLB
   - flush_TLB

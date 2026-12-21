@@ -60,7 +60,13 @@ control flow.
   text of the header in place of including it, so the model is one file with
   one part and no checks.
 * Each root is `isakit_root_<name>(struct isakit_state *s, W instr)`, where `W`
-  is the type of the instruction window, and returns its outcome. Blocks are
+  is the type of the instruction window, and returns its outcome. A root that
+  takes arguments, which `isa.typed` marks, is `isakit_root_<name>(struct
+  isakit_state *s, const struct isakit_root_<name>_args *a, struct
+  isakit_root_<name>_result *r)`, with a field for each `argument:` input and
+  each `result` output, named after its path and unique in its structure, and
+  is not decoded. An integer output holds the two's complement of its value,
+  whose bounds its `isa.range` gives. The Lean and SMT-LIB backends reject such a root. Blocks are
   labels in reverse post-order, block arguments are locals assigned before each `goto`, and arrays of the state
   are updated in place when that preserves value semantics, which is when one
   version is current at each point and no cut runs after an update. Otherwise
