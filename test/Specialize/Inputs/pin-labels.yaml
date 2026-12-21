@@ -7,6 +7,15 @@ functions:
   - name: merge
     function: instr_merge
     encoding: '0000 0000 0000 0000 0000 0000 0000 000x'
+  - name: chain
+    function: instr_chain
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: narrowed_merge
+    function: instr_narrowed_merge
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
+  - name: compare
+    function: instr_compare
+    encoding: '0000 0000 0000 0000 0000 0000 0000 0000'
   - name: write_allowed
     function: instr_write_allowed
     encoding: '0000 0000 0000 0000 0000 0000 0000 000x'

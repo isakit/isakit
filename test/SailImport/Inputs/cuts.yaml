@@ -6,6 +6,7 @@ cuts:
   - halt
   - fetch_wide
   - read_bytes
+  - fetch_single
 functions:
   - name: loads
     function: loads
@@ -29,3 +30,5 @@ functions:
     function: ranges
   - name: parts
     function: parts
+  - name: singles
+    function: singles

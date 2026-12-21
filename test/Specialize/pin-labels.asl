@@ -19,6 +19,23 @@
 // CHECK-LABEL: func.func @merge(
 // CHECK-SAME: !isa.enum<"Outcome", ["Retired"]>
 
+// Ruling out the allowed labels one by one decides the last of them, so the
+// arm after them is gone.
+// CHECK-LABEL: func.func @chain(
+// CHECK-SAME: !isa.enum<"Outcome", ["Retired"]>
+
+// Paths that narrowed the input to different labels keep the labels of every
+// path where they meet, so a later comparison is not decided by one of them
+// and still selects between the outputs.
+// CHECK-LABEL: func.func @narrowed_merge(
+// CHECK: arith.select
+
+// A comparison with a label that the pin leaves out is false without a test
+// at run time, also where no branch decides it.
+// CHECK-LABEL: func.func @compare(
+// CHECK-NOT: isa.enum.eq
+// CHECK: return
+
 // A write of allowed labels keeps the pin.
 // CHECK-LABEL: func.func @write_allowed(
 // CHECK-SAME: !isa.enum<"Outcome", ["Retired"]>
@@ -46,6 +63,7 @@ type Mode of enumeration {Mode_User, Mode_Guest, Mode_Super, Mode_Machine};
 var Cur : Mode;
 var Other : Mode;
 var Guest : bits(8);
+var Seen : boolean;
 var Out : bits(8);
 
 func instr_read(instruction: bits(32))
@@ -68,6 +86,38 @@ begin
   else
     Out = '00000011';
   end;
+end;
+
+func instr_chain(instruction: bits(32))
+begin
+  if Cur == Mode_Machine then
+    Out = '00000001';
+  elsif Cur == Mode_Super then
+    Out = '00000010';
+  elsif Cur == Mode_User then
+    Out = '00000011';
+  else
+    Out = Guest;
+  end;
+end;
+
+func instr_narrowed_merge(instruction: bits(32))
+begin
+  if Cur != Mode_Machine then
+    if Cur == Mode_User then
+      Out = '00000001';
+    else
+      Out = '00000010';
+    end;
+  end;
+  if Cur == Mode_Machine then
+    Out = '00000100';
+  end;
+end;
+
+func instr_compare(instruction: bits(32))
+begin
+  Seen = Cur == Mode_Guest;
 end;
 
 func instr_write_allowed(instruction: bits(32))
