@@ -314,6 +314,7 @@ binary quarantining).
 
 ```sh
 curl -LO https://github.com/isakit/isakit/releases/download/TAG/isakit-X-Y-Z.tar.xz
+curl -LO https://github.com/isakit/isakit/releases/download/TAG/isakit-X-sysroot.tar.xz
 tar -xJf isakit-X-Y-Z.tar.xz
 tar -xJf isakit-X-sysroot.tar.xz # contains the RISC-V spec
 mv isakit-X-sysroot isakit-X-Y-Z/share/isakit/sysroot

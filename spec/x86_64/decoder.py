@@ -1013,9 +1013,9 @@ def main():
         rest = [it for it in iforms
                 if it.name not in called and it.name not in mode_variants]
         equivalent = [it for it in rest if it.core in cores]
-        print(f"decoder.py: {len(called)} iforms reachable, "
-              f"{len(equivalent)} behave as reachable ones, "
-              f"{len(mode_variants)} variants of other modes, "
+        print(f"decoder.py: {len(called)} reachable, "
+              f"{len(equivalent)} reachable-equivalent, "
+              f"{len(mode_variants)} variants, "
               f"{len(rest) - len(equivalent)} unreachable",
               file=sys.stderr)
     except (DecodeError, OSError, json.JSONDecodeError, KeyError) as error:

@@ -791,8 +791,8 @@ def main():
         with open(args.output, "w") as f:
             json.dump(tree, f, indent=1)
             f.write("\n")
-        print(f"encodings.py: {count} encodings, {len(missing)} iforms of "
-              f"the decoder without an encoding", file=sys.stderr)
+        print(f"encodings.py: {count} encodings, {len(missing)} iforms "
+              f"with no encoding", file=sys.stderr)
         for name in missing:
             print(f"  {name}", file=sys.stderr)
     except (decoder.DecodeError, OSError, json.JSONDecodeError,

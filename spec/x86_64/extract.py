@@ -697,7 +697,7 @@ def extract(sdm, output, select):
         json.dump({"version": version, "iforms": meta}, f, indent=1)
         f.write("\n")
     print(f"extract.py: {len(operations)} operations, {len(iforms)} iforms, "
-          f"{builtins} functions without a body", file=sys.stderr)
+          f"{builtins} functions with no body", file=sys.stderr)
 
 
 def main():

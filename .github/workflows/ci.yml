@@ -1,18 +1,26 @@
 # Builds isakit against the cached toolchain and runs the regression tests,
-# including those that need aslref, the Arm specification, and Lean. It runs
-# on every push to master and on every pull request, and a newer push to a pull
-# request cancels its earlier run.
+# including those that need the Arm, x86-64, and RISC-V specifications, Lean,
+# Z3, and compilers for the user-mode runtimes. It runs on every pull request,
+# where a newer push cancels the earlier run, and nightly on master.
+#
+# setup-intel.sh and setup-sail.sh build iii-serialize, the Sail plugin, and
+# their opam switches, which are cached together with their build directories.
+# A change to either script or to the serializer or plugin sources restores
+# the latest cache and rebuilds only what changed.
 name: CI
 
 on:
-  push:
-    branches: [master]
   pull_request:
+  schedule:
+    - cron: '0 8 * * *'
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  OPAM_VERSION: 2.3.0
 
 jobs:
   spec:
@@ -24,10 +32,26 @@ jobs:
   test:
     needs: [spec, toolchain]
     runs-on: ubuntu-22.04
+    env:
+      OPAMCONFIRMLEVEL: unsafe-yes
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/install-clang
+
+      # The tests look up clang and ld.lld by name, and the clang of the
+      # runner does not support C23.
+      - name: Install the test tools
+        run: |
+          sudo apt-get install -y lld-23 z3 gcc-aarch64-linux-gnu \
+            libc6-dev-arm64-cross libgmp-dev
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s "$(command -v clang-23)" "$RUNNER_TEMP/bin/clang"
+          ln -s "$(command -v ld.lld-23)" "$RUNNER_TEMP/bin/ld.lld"
+          curl -fsSL -o "$RUNNER_TEMP/bin/opam" \
+            "https://github.com/ocaml/opam/releases/download/$OPAM_VERSION/opam-$OPAM_VERSION-x86_64-linux"
+          chmod +x "$RUNNER_TEMP/bin/opam"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Install build tools
         run: |
@@ -46,6 +70,25 @@ jobs:
           path: external/herdtools7
           key: ${{ needs.spec.outputs.herdtools7-key }}
           fail-on-cache-miss: true
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.opam
+            build/iii-serialize
+            build/sail-plugin
+            external/sail-riscv-z3-cache
+          key: opam-${{ env.OPAM_VERSION }}-${{ hashFiles('setup-intel.sh', 'setup-sail.sh', 'spec/x86_64/serialize/**', 'sail-plugin/**') }}
+          restore-keys: opam-${{ env.OPAM_VERSION }}-
+
+      - name: Prepare the x86-64 and RISC-V specifications
+        run: |
+          if [ ! -d ~/.opam ]; then
+            opam init --bare --disable-sandboxing -y
+          fi
+          ./setup-intel.sh tools
+          ./setup-sail.sh
+          opam clean -a -s -c --logs
 
       - name: Install Lean
         run: |

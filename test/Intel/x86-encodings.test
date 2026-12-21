@@ -27,7 +27,7 @@
 ; Every iform that the decoder may call has an encoding except the NOPs of
 ; the reserved MPX opcodes, whose guards require MPX to be absent, and the
 ; 16-bit form of CBW and a NOP of 0F 1C have the prefixes that select them.
-; COUNT: encodings.py: {{[0-9]+}} encodings, 2 iforms of the decoder without an encoding
+; COUNT: encodings.py: {{[0-9]+}} encodings, 2 iforms with no encoding
 ; COUNT-NEXT: NOP_GPRv_MEM_0F1B
 ; COUNT-NEXT: NOP_GPRv_MEMv_0F1A
 
