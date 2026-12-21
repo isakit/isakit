@@ -302,13 +302,13 @@ specifications. The sysroot must be in `share/isakit/sysroot` in the downloaded
 toolchain directory (or otherwise specified via `--sysroot` or
 `ISAKIT_SYSROOT`).
 
-Since the x86-64 and AArch64 specifications don't seem to allow redistribution,
-we provide prebuilt tools to process them into the ISAKit serialized format
-instead of the prebuilt specifications themselves (it would be great to get a
-license from Arm/Intel allowing redistribution of certain specification
-snapshots, like Sail appears to have). The `isakit-sysroot` binary can
-automatically download the specifications from the vendor and process them into
-the ISAKit format.
+Since the x86-64 and AArch64 specifications are restrictive regarding
+redistribution, we provide prebuilt tools to process them into the ISAKit
+serialized format instead of providing the prebuilt specifications themselves
+(it would be great to get a license from Arm/Intel allowing redistribution of
+certain specification snapshots, like Sail appears to have). The
+`isakit-sysroot` binary can automatically download the specifications from the
+vendor and process them into the ISAKit format.
 
 We recommend downloading the release with curl (at least on macOS, to avoid
 binary quarantining).
