@@ -191,10 +191,11 @@ private:
   DenseMap<StringAttr, RuntimeValue> initial;
   std::vector<std::pair<StatePath, RuntimeValue>> pinned;
   std::vector<std::pair<StatePath, BitPattern>> partialPinned;
+  std::vector<std::pair<StatePath, SmallVector<unsigned>>> labelPinned;
   unsigned differences = 0;
 
   bool checkRoot(const Root &root, unsigned trial);
-  RuntimeValue draw(Type type, ArrayAttr range, bool state);
+  RuntimeValue draw(Type type, ArrayAttr range, ArrayAttr labels, bool state);
   APInt specialFloat(unsigned width);
   void report(const Root &root, unsigned trial, ArrayRef<RuntimeValue> args,
               func::FuncOp fn, const Twine &message);
@@ -202,15 +203,23 @@ private:
 
 } // namespace
 
-/// Draws a random input of a type within a range. An input of the state may
-/// hold floating-point values.
-RuntimeValue Checker::draw(Type type, ArrayAttr range, bool state) {
-  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type))
+/// Draws a random input of a type within a range, or among the labels of an
+/// enumeration that are allowed. An input of the state may hold
+/// floating-point values.
+RuntimeValue Checker::draw(Type type, ArrayAttr range, ArrayAttr labels,
+                           bool state) {
+  if (auto enumType = llvm::dyn_cast<ISA::EnumType>(type)) {
+    if (labels && !labels.empty()) {
+      auto name = llvm::cast<StringAttr>(labels[random() % labels.size()]);
+      return RuntimeValue::label(*enumType.getLabelIndex(name.getValue()));
+    }
     return RuntimeValue::label(random() % enumType.getLabels().size());
+  }
   if (auto array = llvm::dyn_cast<hw::ArrayType>(type)) {
     Elements elements;
     for (size_t i = 0; i < array.getNumElements(); ++i)
-      elements.push_back(draw(array.getElementType(), ArrayAttr(), state));
+      elements.push_back(
+          draw(array.getElementType(), ArrayAttr(), ArrayAttr(), state));
     return RuntimeValue::aggregate(std::move(elements));
   }
   unsigned width = type.getIntOrFloatBitWidth();
@@ -361,6 +370,7 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
       bool state = input && input.getValue().starts_with("global:");
       args.push_back(draw(fn.getArgumentTypes()[i],
                           fn.getArgAttrOfType<ArrayAttr>(i, "isa.range"),
+                          fn.getArgAttrOfType<ArrayAttr>(i, "isa.labels"),
                           state));
     }
     drawn = !excludedInstruction(root, fn, args);
@@ -484,6 +494,16 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
     bits = (bits & ~pattern.mask) | pattern.value;
     cell->value = withLeaf(cell->value, where.path, RuntimeValue::bits(bits));
   }
+  // An input pinned to several labels holds one of them, also when the
+  // residual function does not take it as an argument.
+  for (auto &[where, labels] : labelPinned) {
+    Cell *cell = reference.getGlobal(where.global);
+    RuntimeValue leaf = leafOf(cell->value, where.path);
+    if (leaf.getKind() != RuntimeValue::Kind::Label ||
+        !llvm::is_contained(labels, leaf.getLabel()))
+      cell->value = withLeaf(cell->value, where.path,
+                             RuntimeValue::label(labels.front()));
+  }
   if (!root.encoding.empty())
     for (unsigned bit = 0; bit < window; ++bit)
       if (root.encoding[window - 1 - bit] == '1')
@@ -596,6 +616,13 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
             leafOf(reference.getGlobal(where.global)->value, where.path),
             pattern))
       expectedOutcome = "Unpinned";
+  for (auto &[where, labels] : labelPinned) {
+    RuntimeValue leaf =
+        leafOf(reference.getGlobal(where.global)->value, where.path);
+    if (leaf.getKind() != RuntimeValue::Kind::Label ||
+        !llvm::is_contained(labels, leaf.getLabel()))
+      expectedOutcome = "Unpinned";
+  }
 
   bool ok = true;
   if (!unmatched.empty()) {
@@ -728,6 +755,11 @@ LogicalResult Checker::run(unsigned trials) {
     if (std::optional<BitPattern> pattern =
             parsePattern(text, where->type, &like)) {
       partialPinned.push_back({*where, *pattern});
+      continue;
+    }
+    if (std::optional<SmallVector<unsigned>> labels =
+            parseLabels(text, where->type)) {
+      labelPinned.push_back({*where, std::move(*labels)});
       continue;
     }
     std::optional<RuntimeValue> value = parseValue(text, where->type, &like);
