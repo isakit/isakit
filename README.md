@@ -260,8 +260,10 @@ by an encoding tree file that specifies how instruction encodings are mapped to
 constructs in the specification language.
 
 ISAKit uses a sysroot to manage specifications. You can download a prebuilt
-ISAKit sysroot from the releases, which includes serialized specifications and
-encoding trees for AArch64, x86-64 and RISC-V.
+ISAKit sysroot from the releases, which includes the serialized specification
+and encoding tree for RISC-V, plus prebuilt tools to build them yourself for
+the AArch64 and x86-64 specifications (due to restrictive redistribution terms
+from Arm and Intel).
 
 The AArch64 specification is ISAKit's most mature and best-supported
 specification.
