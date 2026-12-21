@@ -7,11 +7,11 @@
 # and x86-64 specifications. The package step adds the frontends to the
 # staging directory and archives it without its sysroot as a tarball, and a
 # sysroot that dist/sysroot.sh assembles with the RISC-V specification alone
-# as a second tarball, each with its checksum. The sysroot holds a
-# specification under its own license and is distributed only in its own
-# tarball. The AArch64 and x86-64 specifications are not distributed, since
-# isakit-sysroot generates them from the releases of their vendors. The
-# version step prints the version of the CMake project.
+# as a second tarball. The sysroot holds a specification under its own
+# license and is distributed only in its own tarball. The AArch64 and x86-64
+# specifications are not distributed, since isakit-sysroot generates them
+# from the releases of their vendors. The version step prints the version of
+# the CMake project.
 #
 # Usage: dist/release.sh STEP...
 #
@@ -61,11 +61,6 @@ if [ "$(uname -s)" = Darwin ]; then
 else
     PLATFORM=${PLATFORM:-linux-$(uname -m)}
     LINK_FLAGS=${LINK_FLAGS--static-libstdc++ -static-libgcc}
-fi
-if command -v sha256sum > /dev/null; then
-    SHA256=(sha256sum)
-else
-    SHA256=(shasum -a 256)
 fi
 ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
 ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
@@ -131,7 +126,6 @@ package() {
     tar -C "$WORK_DIR/sysroot" -cJf "$WORK_DIR/dist/$SYSROOT_NAME.tar.xz" \
         "$SYSROOT_NAME"
     for archive in "$NAME.tar.xz" "$SYSROOT_NAME.tar.xz"; do
-        (cd "$WORK_DIR/dist" && "${SHA256[@]}" "$archive" > "$archive.sha256")
         echo "$WORK_DIR/dist/$archive"
     done
 }

@@ -137,7 +137,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: isakit-${{ matrix.platform }}
-          path: build/release/dist/isakit-${{ env.RELEASE }}-${{ matrix.platform }}.tar.xz*
+          path: build/release/dist/isakit-${{ env.RELEASE }}-${{ matrix.platform }}.tar.xz
 
       # The sysroot does not depend on the platform, so only the Linux build
       # uploads it.
@@ -145,7 +145,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: isakit-sysroot
-          path: build/release/dist/isakit-${{ env.RELEASE }}-sysroot.tar.xz*
+          path: build/release/dist/isakit-${{ env.RELEASE }}-sysroot.tar.xz
 
   publish:
     needs: [version, build]

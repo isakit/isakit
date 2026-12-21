@@ -78,7 +78,7 @@ is given. `ARCHS` limits both to some of `aarch64`, `riscv64`, and `x86_64`.
 `dist/toolchain.sh` to build LLVM, MLIR, and CIRCT into a prefix, `isakit`
 builds and stages ISAKit against it, `frontend` runs `dist/frontend.sh`, and
 `package` adds the frontends to the staging directory and writes the toolchain
-tarball and the sysroot tarball, each with a checksum. The sysroot tarball
+tarball and the sysroot tarball. The sysroot tarball
 holds only the RISC-V specification, because the Arm and Intel licenses do not
 allow redistributing theirs, and it is separate from the toolchain because the
 specification has its own license. `dist/frontend.sh DIR` collects `aslref` and `iii-serialize`, which
