@@ -451,8 +451,12 @@ ParseResult IntAssumeOp::parse(OpAsmParser &parser, OperationState &result) {
   Type type = IntType::get(parser.getContext());
   if (parser.parseOperand(value) || parser.parseKeyword("in") ||
       parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Square,
-                                     parseRange) ||
-      parser.parseOptionalAttrDict(result.attributes) ||
+                                     parseRange))
+    return failure();
+  if (succeeded(parser.parseOptionalKeyword("asserted")))
+    result.addAttribute(getAssertedAttrName(result.name),
+                        parser.getBuilder().getUnitAttr());
+  if (parser.parseOptionalAttrDict(result.attributes) ||
       parser.resolveOperand(value, type, result.operands) ||
       parser.resolveOperands(bounds, type, result.operands))
     return failure();
@@ -469,7 +473,9 @@ void IntAssumeOp::print(OpAsmPrinter &printer) {
     printer << bounds[i] << " to " << bounds[i + 1];
   }
   printer << "]";
-  printer.printOptionalAttrDict((*this)->getAttrs());
+  if (getAsserted())
+    printer << " asserted";
+  printer.printOptionalAttrDict((*this)->getAttrs(), {getAssertedAttrName()});
 }
 
 LogicalResult IntAssumeOp::verify() {

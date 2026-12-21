@@ -251,13 +251,17 @@ def AP_IntAssumeOp : AP_Op<"int.assume"> {
     The operand, refined with the knowledge that it lies in the union of the
     inclusive ranges given by consecutive pairs of bounds. The type checker
     proved the property, so it holds in every program the type checker
-    accepted.
+    accepted. With `asserted`, the property follows from a check before the
+    operation instead of the type of the operand, so the operand may lie
+    outside the set where the operation is not reached.
 
     ```mlir
     %y = ap.int.assume %x in [%c0 to %c31, %c64 to %c64]
+    %z = ap.int.assume %x in [%c0 to %c3] asserted
     ```
   }];
-  let arguments = (ins AP_IntType:$value, Variadic<AP_IntType>:$bounds);
+  let arguments = (ins AP_IntType:$value, Variadic<AP_IntType>:$bounds,
+                   UnitAttr:$asserted);
   let results = (outs AP_IntType:$result);
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
@@ -492,11 +496,14 @@ def AP_BitsAssumeWidthOp : AP_Op<"bits.assume_width"> {
   let summary = "a bitvector proved to have a width";
   let description = [{
     The input, refined with the knowledge that its width is `width`. The type
-    checker proved the property.
+    checker proved the property, or a check before the operation did with
+    `asserted`.
   }];
-  let arguments = (ins AP_BitsType:$input, AP_IntType:$width);
+  let arguments = (ins AP_BitsType:$input, AP_IntType:$width,
+                   UnitAttr:$asserted);
   let results = (outs AP_BitsType:$result);
-  let assemblyFormat = "$input `,` $width attr-dict";
+  let assemblyFormat =
+      "$input `,` $width (`asserted` $asserted^)? attr-dict";
   let hasFolder = 1;
 }
 

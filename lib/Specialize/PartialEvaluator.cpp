@@ -3153,6 +3153,18 @@ Specializer::lookahead(Path &p, Value v, Operation *call, unsigned depth) {
   Operation *def = v.getDefiningOp();
   if (!def || !isMemoryEffectFree(def) || def->getNumResults() != 1)
     return std::nullopt;
+  // The arm that the condition of a guarded fact leaves out may depend on the
+  // result of the call.
+  if (auto select = dyn_cast<arith::SelectOp>(def)) {
+    std::optional<RuntimeValue> condition =
+        lookahead(p, select.getCondition(), call, depth + 1);
+    if (!condition || condition->getKind() != RuntimeValue::Kind::Bool)
+      return std::nullopt;
+    return lookahead(p,
+                     condition->getBool() ? select.getTrueValue()
+                                          : select.getFalseValue(),
+                     call, depth + 1);
+  }
   SmallVector<RuntimeValue> operands, results;
   for (Value operand : def->getOperands()) {
     std::optional<RuntimeValue> r = lookahead(p, operand, call, depth + 1);
@@ -3217,7 +3229,9 @@ Type Specializer::cutResultType(
     return type;
   }
   for (Operation *user : result.getUsers()) {
-    if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user)) {
+    // An asserted fact does not hold for every result of the cut.
+    if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user);
+        assume && !assume.getAsserted()) {
       std::optional<RuntimeValue> width =
           lookahead(p, assume.getWidth(), call, 0);
       if (width && width->getKind() == RuntimeValue::Kind::Int &&
@@ -3226,7 +3240,8 @@ Type Specializer::cutResultType(
         return builder.getIntegerType(width->getInt().getZExtValue());
       }
     }
-    if (auto assume = dyn_cast<ap::IntAssumeOp>(user)) {
+    if (auto assume = dyn_cast<ap::IntAssumeOp>(user);
+        assume && !assume.getAsserted()) {
       SmallVector<APInt> bounds;
       for (Value bound : assume.getBounds()) {
         std::optional<RuntimeValue> b = lookahead(p, bound, call, 0);

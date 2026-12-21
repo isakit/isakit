@@ -81,6 +81,7 @@ public:
   uint64_t steps = 0;
   EvaluationResult result{Outcome::Exit};
   CallHook hook;
+  FactHook factHook;
   bool stopped = false;
   /// Whether an exception leaving the outermost frame is captured as the
   /// result of a call rather than reported as an error.
@@ -746,6 +747,8 @@ bool Machine::Impl::execute(Operation &op) {
           for (Value bound : o.getBounds())
             if (!observe(bound, "a fact"))
               return false;
+          if (factHook)
+            factHook(o, values(o->getOperands()));
           const APInt &v = I(o.getValue());
           auto bounds = o.getBounds();
           bool holds = false;
@@ -1464,6 +1467,10 @@ Machine::Machine(ModuleOp module, const EvaluatorOptions &options,
 Machine::~Machine() = default;
 
 void Machine::setCallHook(CallHook hook) { impl->hook = std::move(hook); }
+
+void Machine::setFactHook(FactHook hook) { impl->factHook = std::move(hook); }
+
+size_t Machine::depth() const { return impl->stack.size(); }
 
 void Machine::stop() { impl->stopped = true; }
 

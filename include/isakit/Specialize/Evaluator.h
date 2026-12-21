@@ -84,6 +84,11 @@ using CallHook = std::function<std::optional<llvm::SmallVector<RuntimeValue>>(
     llvm::StringRef callee, llvm::ArrayRef<RuntimeValue> args,
     mlir::Operation *call)>;
 
+/// Observes an operation that states the range of an integer, with its
+/// operands, before the evaluator checks the fact.
+using FactHook = std::function<void(mlir::Operation *fact,
+                                    llvm::ArrayRef<RuntimeValue> operands)>;
+
 /// An evaluator of one module that keeps its globals between calls.
 class Machine {
 public:
@@ -92,6 +97,10 @@ public:
   ~Machine();
 
   void setCallHook(CallHook hook);
+  void setFactHook(FactHook hook);
+  /// Returns the number of active calls, which tells apart the frames that a
+  /// hook runs in.
+  size_t depth() const;
   /// Makes the run stop with the outcome Stopped when the current call hook
   /// returns.
   void stop();

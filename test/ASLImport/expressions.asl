@@ -136,7 +136,7 @@ end;
 // A type assertion checks the constraint and then records it.
 // CHECK-LABEL: func.func @Atc
 // CHECK: isa.assert %{{.*}}, "type assertion failed"
-// CHECK: %[[R:.*]] = ap.int.assume %arg0 in [%{{.*}} to %{{.*}}]
+// CHECK: %[[R:.*]] = ap.int.assume %arg0 in [%{{.*}} to %{{.*}}] asserted
 // CHECK: return %[[R]]
 func Atc(n: integer) => integer{0..3}
 begin

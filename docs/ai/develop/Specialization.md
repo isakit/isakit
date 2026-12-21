@@ -125,6 +125,8 @@ the encoding's condition, emitted as `isa.encoding` and `isa.exclude`.
 * Narrow to one root with `isakit-spec --only=NAME`, keeping the configuration's
   machine. `--keep-going` reports every failing root of a large configuration
   instead of stopping at the first.
-* `--check=N` finds disagreements between the static IR and the interpreter.
+* `--check=N` finds disagreements between the static IR and the interpreter. It
+  draws the results of cuts from the static IR, and reports a cut whose range
+  for an integer leaves out values that its type in the dynamic IR admits.
 * `--no-simplify` shows the static IR before canonicalization.
 * `isakit --###` and `--save-temps` give the intermediate modules.

@@ -30,6 +30,8 @@ func.func @integers(%a: !ap.int, %b: !ap.int) -> !ap.bits {
   %11 = ap.int.floor_log2 %9
   // CHECK: ap.int.assume %{{.*}} in [%{{.*}} to %{{.*}}, %{{.*}} to %{{.*}}]
   %12 = ap.int.assume %11 in [%a to %b, %c to %c]
+  // CHECK: ap.int.assume %{{.*}} in [%{{.*}} to %{{.*}}] asserted
+  %asserted = ap.int.assume %11 in [%a to %b] asserted
   // CHECK: ap.int.extract %{{.*}}, %{{.*}}, %{{.*}}
   %13 = ap.int.extract %12, %a, %b
   return %13 : !ap.bits
@@ -67,6 +69,8 @@ func.func @bitvectors(%x: !ap.bits, %y: !ap.bits, %n: !ap.int) -> !ap.int {
   %9 = ap.bits.insert %7, %n, %8
   // CHECK: ap.bits.assume_width
   %10 = ap.bits.assume_width %9, %w
+  // CHECK: ap.bits.assume_width %{{.*}}, %{{.*}} asserted
+  %asserted = ap.bits.assume_width %9, %w asserted
   // CHECK: ap.bits.to_uint
   %11 = ap.bits.to_uint %10
   // CHECK: ap.bits.to_sint

@@ -3,8 +3,10 @@
 // RUN: isakit-spec %t.mlir --config %S/Inputs/cuts.yaml --check 200 \
 // RUN:   -o %t.static.mlir
 // RUN: FileCheck %s < %t.static.mlir
-// RUN: not isakit-spec %t.mlir --config %S/Inputs/cuts-unbounded.yaml 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=UNBOUNDED
+// RUN: not isakit-spec %t.mlir --config %S/Inputs/cuts-unbounded.yaml \
+// RUN:   --only unbounded 2>&1 | FileCheck %s --check-prefix=UNBOUNDED
+// RUN: not isakit-spec %t.mlir --config %S/Inputs/cuts-unbounded.yaml \
+// RUN:   --only asserted 2>&1 | FileCheck %s --check-prefix=ASSERTED
 // REQUIRES: aslref
 
 // The elements of a tuple that a cut returns have the widths and the ranges of
@@ -28,8 +30,18 @@
 // CHECK: isa.cut @Status({{.*}}) {{.*}} -> !hw.struct<"0": i1, "1": i1, "2": !hw.struct<kind: !isa.enum<"Kind", ["None", "Some"]>, valid: i1>>
 // CHECK: return
 
+// The width of a result may be a quotient, whose divisor the caller gives.
+// CHECK-LABEL: func.func @quotient(
+// CHECK: isa.cut @Part({{.*}}) parameters [16, 1] {{.*}} -> i16
+// CHECK: isa.cut @Part({{.*}}) parameters [16, 2] {{.*}} -> i8
+// CHECK: return
+
 // UNBOUNDED: specialization error: the field 0 of the result of a cut has no static type
 // UNBOUNDED-NEXT: in instr_unbounded
+
+// An assertion on one path says nothing about the result on the others.
+// ASSERTED: specialization error: the field 0 of the result of a cut has no static type
+// ASSERTED-NEXT: in instr_asserted
 var R : array[[4]] of bits(16);
 
 func Load{N : integer{8, 16}}(address : bits(5)) => (bits(N), boolean)
@@ -105,6 +117,30 @@ begin
   var fault : boolean;
   (n, fault) = Count(instruction[4:0]);
   if !fault && n == 3 then R[[0]] = Ones{16}; end;
+end;
+
+func instr_asserted(instruction : bits(32))
+begin
+  let (n, fault) = Count(instruction[4:0]);
+  if n == 12 then R[[1]] = Ones{16}; end;
+  if fault then
+    let width = n as integer{0..3};
+    R[[0]] = ZeroExtend{16}(Ones{width});
+  end;
+end;
+
+func Part{N : integer{8, 16}, D : integer{1, 2}}(address : bits(5)) => bits(N DIV D)
+begin
+  return Zeros{N DIV D};
+end;
+
+func instr_quotient(instruction : bits(32))
+begin
+  for k = 1 to 2 do
+    let d = k as integer{1, 2};
+    let part = Part{16, d}(instruction[4:0]);
+    R[[k]] = ZeroExtend{16}(part);
+  end;
 end;
 
 func main() => integer

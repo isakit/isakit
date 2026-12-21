@@ -3,6 +3,7 @@ cuts:
   - Both
   - Pick
   - Status
+  - Part
 functions:
   - name: assigned
     function: instr_assigned
@@ -15,4 +16,7 @@ functions:
     encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
   - name: unread
     function: instr_unread
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
+  - name: quotient
+    function: instr_quotient
     encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'

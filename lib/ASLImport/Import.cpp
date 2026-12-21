@@ -1321,9 +1321,9 @@ Value BodyImporter::membership(Value value, ArrayRef<Value> bounds) {
   return result;
 }
 
-/// Checks that a value belongs to a type and records the fact. The type is
-/// evaluated here, as the reference interpreter does. Within a fact the check
-/// only guards the fact, so the operand gets no fact of its own.
+/// Checks that a value belongs to a type and records the asserted fact. The
+/// type is evaluated here, as the reference interpreter does. Within a fact the
+/// check only guards the fact, so the operand gets no fact of its own.
 Value BodyImporter::atc(Value value, const asl::Type *type) {
   auto [t, name] = m.resolve(type);
   if (!t)
@@ -1336,7 +1336,7 @@ Value BodyImporter::atc(Value value, const asl::Type *type) {
           "type assertion failed");
     if (factConditions)
       return value;
-    return ap::IntAssumeOp::create(b, loc, value, bounds);
+    return ap::IntAssumeOp::create(b, loc, value, bounds, /*asserted=*/true);
   }
   if (auto *bits = dyn_cast<asl::BitsType>(t)) {
     Value width = expr(bits->width);
@@ -1344,7 +1344,8 @@ Value BodyImporter::atc(Value value, const asl::Type *type) {
           ISA::ErrorCode::TAF, "type assertion failed");
     if (factConditions)
       return value;
-    return ap::BitsAssumeWidthOp::create(b, loc, value, width);
+    return ap::BitsAssumeWidthOp::create(b, loc, value, width,
+                                         /*asserted=*/true);
   }
   if (auto *tuple = dyn_cast<asl::TupleType>(t))
     for (auto [i, element] : llvm::enumerate(tuple->elements))

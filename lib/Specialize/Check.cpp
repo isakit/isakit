@@ -17,7 +17,7 @@
 #include "isakit/Dialect/Var/Var.h"
 #include "isakit/Specialize/PartialEvaluator.h"
 
-#include "circt/Dialect/HW/HWTypes.h"
+#include "circt/Dialect/HW/HWOps.h"
 #include "llvm/ADT/Hashing.h"
 
 #include <random>
@@ -161,6 +161,38 @@ static RuntimeValue leafOf(const RuntimeValue &base, ArrayRef<unsigned> path) {
   return v;
 }
 
+/// Returns the number of scalars of a type.
+static size_t countScalars(Type type) {
+  auto structType = llvm::dyn_cast<hw::StructType>(type);
+  if (!structType)
+    return 1;
+  size_t count = 0;
+  for (auto field : structType.getElements())
+    count += countScalars(field.type);
+  return count;
+}
+
+/// Returns the operation that a value is a result or a field of a result of,
+/// and the position of its first scalar among those of the results, or null
+/// for another value.
+static std::pair<Operation *, size_t> resultScalar(Value v) {
+  size_t scalar = 0;
+  while (auto extract = v.getDefiningOp<hw::StructExtractOp>()) {
+    v = extract.getInput();
+    auto structType = llvm::cast<hw::StructType>(v.getType());
+    for (auto field :
+         structType.getElements().take_front(extract.getFieldIndex()))
+      scalar += countScalars(field.type);
+  }
+  auto result = llvm::dyn_cast<OpResult>(v);
+  if (!result)
+    return {nullptr, 0};
+  for (Value r :
+       result.getOwner()->getResults().take_front(result.getResultNumber()))
+    scalar += countScalars(r.getType());
+  return {result.getOwner(), scalar};
+}
+
 namespace {
 
 struct CutRecord {
@@ -169,6 +201,8 @@ struct CutRecord {
   SmallVector<int64_t> parameters;
   SmallVector<RuntimeValue> args;
   SmallVector<RuntimeValue> results;
+  /// The operation of the static IR, or null for a call.
+  ISA::CutOp cut;
 };
 
 class Checker {
@@ -373,9 +407,10 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   specialized.setCallHook([&](StringRef callee, ArrayRef<RuntimeValue> values,
                               Operation *op)
                               -> std::optional<SmallVector<RuntimeValue>> {
-    CutRecord record{
-        callee.str(), false, {}, SmallVector<RuntimeValue>(values), {}};
+    CutRecord record{callee.str(), false, {}, SmallVector<RuntimeValue>(values),
+                     {},           {}};
     if (auto cut = dyn_cast<ISA::CutOp>(op)) {
+      record.cut = cut;
       record.setter = cut.getSetter();
       if (std::optional<ArrayRef<int64_t>> parameters = cut.getParameters())
         record.parameters.append(parameters->begin(), parameters->end());
@@ -497,6 +532,43 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   // The first call to a cut that does not match the next cut of the
   // specialization.
   std::string unmatched;
+  // The last cut that each call of the dynamic IR replayed, by the depth of its
+  // frame, and the first wrong range of the result of a cut.
+  DenseMap<std::pair<size_t, Operation *>, size_t> replayedBy;
+  std::string wrongRange;
+  reference.setFactHook([&](Operation *op, ArrayRef<RuntimeValue> operands) {
+    auto fact = cast<ap::IntAssumeOp>(op);
+    if (!wrongRange.empty())
+      return;
+    auto [call, scalar] = resultScalar(fact.getValue());
+    auto it = replayedBy.find({reference.depth(), call});
+    if (!call || it == replayedBy.end())
+      return;
+    ISA::CutOp cut = cuts[it->second].cut;
+    auto ranges =
+        cut ? cut->getAttrOfType<ArrayAttr>("isa.ranges") : ArrayAttr();
+    if (!ranges || scalar >= ranges.size())
+      return;
+    auto range = llvm::dyn_cast<ArrayAttr>(ranges[scalar]);
+    if (!range)
+      return;
+    APInt low = llvm::cast<ap::IntAttr>(range[0]).getValue();
+    APInt high = llvm::cast<ap::IntAttr>(range[1]).getValue();
+    // A result whose type gives it a range has a fact of its type before an
+    // assertion about it, so only the assertion gives this range.
+    if (fact.getAsserted()) {
+      wrongRange = "the cut " + cuts[it->second].callee +
+                   " has a range for a result that only an assertion gives";
+      return;
+    }
+    for (size_t k = 1; k + 1 < operands.size(); k += 2) {
+      const APInt &lo = operands[k].getInt(), &hi = operands[k + 1].getInt();
+      if (num::compare(lo, hi) <= 0 &&
+          (num::compare(lo, low) < 0 || num::compare(high, hi) < 0))
+        wrongRange = "the range of a result of the cut " +
+                     cuts[it->second].callee + " leaves out values of its type";
+    }
+  });
   reference.setCallHook(
       [&](StringRef callee, ArrayRef<RuntimeValue> values,
           Operation *op) -> std::optional<SmallVector<RuntimeValue>> {
@@ -562,6 +634,7 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
           for (auto [r, type] :
                llvm::zip(cuts[replayed].results, op->getResultTypes()))
             results.push_back(toDynamic(r, type));
+          replayedBy[{reference.depth(), op}] = replayed;
           ++replayed;
           return results;
         }
@@ -574,6 +647,10 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   else if (takesUnit(source))
     rootArgs.push_back(RuntimeValue::aggregate({}));
   CallResult expected = reference.call(source, rootArgs);
+  if (!wrongRange.empty()) {
+    report(root, trial, args, fn, wrongRange);
+    return false;
+  }
   std::string expectedOutcome;
   if (expected.outcome == Outcome::DynamicError)
     expectedOutcome = "Error_" + expected.errorCode;

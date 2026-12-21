@@ -22,7 +22,8 @@ the authoritative list of operations.
 * Facts at boundaries. The importer records what the type checker proved
   (integer constraints, widths, lengths) with `ap.int.assume`,
   `ap.bits.assume_width`, and `isa.array.assume_length`. The interpreter checks
-  these facts and the specializer relies on them.
+  these facts and the specializer relies on them. A fact from a type assertion
+  is marked `asserted`, since it holds only after its check.
 * Reuse. Functions use `func`, control flow is unstructured `cf`, booleans are
   `i1` with `arith`, and records and tuples are `hw.struct` (with fields sorted
   by name).
