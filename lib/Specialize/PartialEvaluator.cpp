@@ -860,7 +860,14 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
         parameters.push_back(*value);
         continue;
       }
-      Value v = materialize(p, a, type, {}, op.getLoc());
+      // A field that is unspecified, such as the payload of an inactive
+      // constructor, may have no residual type, and unionType gives it one.
+      Type target = typeOf(a, type);
+      if (!target && llvm::isa<hw::StructType>(type))
+        target = unionType({a}, type);
+      if (failed)
+        return Step::Failed;
+      Value v = materialize(p, a, type, target, op.getLoc());
       if (!v)
         return Step::Failed;
       operands.push_back(v);
