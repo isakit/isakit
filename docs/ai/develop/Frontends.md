@@ -72,8 +72,13 @@ Both follow the model's step and end non-retiring paths with the cuts
 `isakit_unretired`. The model is serialized without a configuration, so every
 configuration value stays symbolic until a YAML configuration pins it.
 `spec/riscv/rv64.yaml` pins the abstract types of the default RV64 configuration,
-and `spec/riscv/user.yaml` describes an RV64GC hart with the scalar RVA23U64
-extensions in user mode.
+and `spec/riscv/hart.yaml` describes an RV64GC hart with the scalar RVA23U64
+extensions, which `spec/riscv/user.yaml` runs in user mode and
+`spec/riscv/system.yaml` in every mode, with the privilege, address
+translation, and the implemented fields of the status registers as inputs.
+`linux-user.yaml` and `linux-system.yaml` select the instructions that Linux
+runs in each, and for a system the Zicsr instructions on every CSR that the
+hart implements.
 
 The serializer records, for every call, the instantiation of the callee's type
 variables that the type checker inferred, and the importer specializes a
