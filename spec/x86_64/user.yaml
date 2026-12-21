@@ -112,6 +112,7 @@ cuts:
   - X86::Float_Mul
   - X86::Float_Div
   - X86::Float_Sqrt
+  - X86::Float_Fma
   - X86::Float_Convert
   - X86::Float_From_Int
   - X86::Float_To_Int

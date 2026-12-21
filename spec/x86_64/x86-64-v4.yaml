@@ -1,0 +1,26 @@
+# x86-64 programs under Linux on a processor of the x86-64-v4 level of the psABI:
+# x86-64-v3.yaml with AVX512F, AVX512BW, AVX512CD, AVX512DQ, and AVX512VL. Linux
+# also enables the opmask and ZMM state in XCR0, and the EVEX encodings that
+# these features implement are selected too, but for the EVEX forms of VPADDSD,
+# VPADDSQ, VPADDUSD, VPADDUSQ, VPLZCNTB, VPLZCNTW, VPTERNLOGB, and VPTERNLOGW,
+# for which the decoder of the SDM checks no feature and which these processors
+# do not have.
+include: x86-64-v3.yaml
+pinned:
+  XCR0: '0000000000000000000000000000000000000000000000000000000011100111'
+  CPUID_AVX512F: true
+  CPUID_AVX512BW: true
+  CPUID_AVX512CD: true
+  CPUID_AVX512DQ: true
+  CPUID_AVX512VL: true
+encodings:
+  - evex
+exclude:
+  - 'VPADDSD_*'
+  - 'VPADDSQ_*'
+  - 'VPADDUSD_*'
+  - 'VPADDUSQ_*'
+  - 'VPLZCNTB_*'
+  - 'VPLZCNTW_*'
+  - 'VPTERNLOGB_*'
+  - 'VPTERNLOGW_*'

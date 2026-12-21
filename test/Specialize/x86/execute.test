@@ -24,6 +24,16 @@
 ; RUN: isakit --encodings=%t/tree.json \
 ; RUN:   --config=%isakit_src/spec/x86_64/linux-user.yaml --list \
 ; RUN:   | FileCheck %s --check-prefix=LIST
+; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/avx.yaml \
+; RUN:   --encodings %t/tree.json --check 30 | FileCheck %s --check-prefix=AVX
+; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/x86-64-v3.yaml --list > %t/v3.list
+; RUN: FileCheck %s --check-prefix=V3 < %t/v3.list
+; RUN: not grep -E '^(XSAVE|XSAVE64|VPSHLD|VPSHRD|VPMASKMOVB|VPMASKMOVW|VPCLMULQDQ)|AVX512' %t/v3.list
+; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --config=%isakit_src/spec/x86_64/x86-64-v4.yaml --list > %t/v4.list
+; RUN: FileCheck %s --check-prefix=V4 < %t/v4.list
+; RUN: not grep -E '^(VPADDSD|VPADDSQ|VPADDUSD|VPADDUSQ|VPLZCNTB|VPLZCNTW|VPTERNLOGB|VPTERNLOGW)_' %t/v4.list
 
 ; The register form reads and writes the register file as one array, and
 ; retires or, with the trap flag set, leaves the debug trap pinned off.
@@ -83,3 +93,24 @@
 ; LIST-NOT: {{REX2|ADDSUBPD|^XSAVE}}
 ; LIST: FXSAVE64_MEMmfpxenv__REX
 ; LIST-NOT: {{REX2|ADDSUBPD|^XSAVE}}
+
+; The fused multiply-adds round once through a cut on packed values, for each
+; element, and the packed addition needs no cut.
+; AVX-LABEL: func.func @VPADDD_YMMqq_YMMqq_YMMqq(
+; AVX-NOT: isa.cut @"X86::Float
+; AVX-LABEL: func.func @VFMADD231PS_YMMqq_YMMqq_YMMqq(
+; AVX-COUNT-8: isa.cut @"X86::Float_Fma"({{.*}}) parameters [32]
+; AVX-NOT: isa.cut @"X86::Float_Fma"
+; AVX-LABEL: func.func @VFMADD213SD_XMMdq_XMMq_XMMq(
+; AVX: isa.cut @"X86::Float_Fma"({{.*}}) parameters [64]
+; AVX-LABEL: func.func @VFMADD231PS_ZMMf32_MASKmskw_ZMMf32_ZMMf32_AVX512_MASK_0(
+; AVX: isa.cut @"X86::Float_Fma"({{.*}}) parameters [32]
+
+; x86-64-v3 adds the legacy encodings of SSE3 and later and the VEX encodings
+; of AVX, AVX2, and FMA, with XGETBV but without XSAVE, and x86-64-v4 adds the
+; EVEX encodings of AVX-512, both without the forms that the decoder of the SDM
+; accepts but these processors do not have.
+; V3-DAG: ADDSUBPD_XMMpd_XMMpd
+; V3-DAG: VFMADD231PS_YMMqq_YMMqq_YMMqq
+; V3-DAG: XGETBV
+; V4: VFMADD231PS_ZMMf32_MASKmskw_ZMMf32_ZMMf32_AVX512_MASK_0

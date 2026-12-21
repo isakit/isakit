@@ -159,6 +159,28 @@ squareRoot(int n, uint64_t x, isakit_e_Rounding_Mode mode, unsigned *f) {
   return r;
 }
 
+// The fused multiply-add x * y + z, whose flag inexact_significand is that of
+// inexact.
+[[maybe_unused]] static uint64_t fusedMultiplyAdd(int n, uint64_t x, uint64_t y,
+                                                  uint64_t z,
+                                                  isakit_e_Rounding_Mode mode,
+                                                  unsigned *f) {
+  begin(mode);
+  uint64_t r;
+  if (n == 16)
+    r = f16_mulAdd((float16_t){(uint16_t)x}, (float16_t){(uint16_t)y},
+                   (float16_t){(uint16_t)z})
+            .v;
+  else if (n == 32)
+    r = f32_mulAdd((float32_t){(uint32_t)x}, (float32_t){(uint32_t)y},
+                   (float32_t){(uint32_t)z})
+            .v;
+  else
+    r = f64_mulAdd((float64_t){x}, (float64_t){y}, (float64_t){z}).v;
+  *f = flags(softfloat_exceptionFlags & softfloat_flag_inexact);
+  return r;
+}
+
 // The conversion of a value of m bits to the format of n bits, whose exact
 // result is the value itself.
 [[maybe_unused]] static uint64_t
@@ -248,6 +270,14 @@ convert(int m, uint64_t x, int n, isakit_e_Rounding_Mode mode, unsigned *f) {
     return r;                                                                  \
   }
 
+#define FMA(name, n)                                                           \
+  ISAKIT_CUT_##name {                                                          \
+    RESULT(name, a0, a1, a2, a3);                                              \
+    r.f0 = fusedMultiplyAdd(n, a0, a1, a2, a3, &f);                            \
+    r.f1 = f;                                                                  \
+    return r;                                                                  \
+  }
+
 #define SQRT(name, n)                                                          \
   ISAKIT_CUT_##name {                                                          \
     RESULT(name, a0, a1);                                                      \
@@ -315,6 +345,16 @@ BINARY(X86__Float_Div_32, DIV, 32)
 #endif
 #ifdef ISAKIT_CUT_X86__Float_Div_64
 BINARY(X86__Float_Div_64, DIV, 64)
+#endif
+
+#ifdef ISAKIT_CUT_X86__Float_Fma_16
+FMA(X86__Float_Fma_16, 16)
+#endif
+#ifdef ISAKIT_CUT_X86__Float_Fma_32
+FMA(X86__Float_Fma_32, 32)
+#endif
+#ifdef ISAKIT_CUT_X86__Float_Fma_64
+FMA(X86__Float_Fma_64, 64)
 #endif
 
 #ifdef ISAKIT_CUT_X86__Float_Sqrt_16

@@ -1,0 +1,17 @@
+# A packed addition of AVX2, fused multiply-adds of FMA on packed floats and a
+# scalar double, and one of AVX-512 with merge masking, with the AVX and
+# AVX-512 state enabled as in x86-64-v4.yaml.
+include: ../../../../spec/x86_64/user.yaml
+pinned:
+  CR4: '0000000000000000000000000000000000000000000001000000011000100000'
+  XCR0: '0000000000000000000000000000000000000000000000000000000011100111'
+  CPUID_AVX: true
+  CPUID_AVX2: true
+  CPUID_FMA: true
+  CPUID_AVX512F: true
+  CPUID_AVX512VL: true
+encodings:
+  - VPADDD_YMMqq_YMMqq_YMMqq
+  - VFMADD231PS_YMMqq_YMMqq_YMMqq
+  - VFMADD213SD_XMMdq_XMMq_XMMq
+  - VFMADD231PS_ZMMf32_MASKmskw_ZMMf32_ZMMf32_AVX512_MASK_0

@@ -3,8 +3,7 @@
 // computes classifications, comparisons, and special values. The operations
 // that round are model builtins on packed values, and the library gives the
 // IEEE 754 results of those builtins the NaN and flushing behavior of x86.
-// The fused multiply-add, which FMA and later extensions use, and the
-// functions that read or change the exponent of a value as an unbounded
+// The functions that read or change the exponent of a value as an unbounded
 // integer, which instructions of AVX-512 use, have no bodies.
 
 enumeration Rounding_Mode = {
@@ -94,6 +93,10 @@ __builtin function X86::Float_Sub(implicit N : Integer, x : Bits(N), y : Bits(N)
 __builtin function X86::Float_Mul(implicit N : Integer, x : Bits(N), y : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
 __builtin function X86::Float_Div(implicit N : Integer, x : Bits(N), y : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
 __builtin function X86::Float_Sqrt(implicit N : Integer, x : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
+
+// The fused multiply-add x * y + z, rounded once. Its flag inexact_significand
+// is that of inexact, since FP::FMA reads inexact alone.
+__builtin function X86::Float_Fma(implicit N : Integer, x : Bits(N), y : Bits(N), z : Bits(N), rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
 
 // The conversion of a value of M bits to the format of N bits.
 __builtin function X86::Float_Convert(implicit M : Integer, x : Bits(M), N : Integer, rm : Rounding_Mode) -> (Bits(N), Float_Flags_Type);
@@ -376,7 +379,12 @@ begin
     return Float::Finish(E, r, flags, ctx);
 end
 
-__builtin function UFloatFma(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N), z : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N);
+// FP::FMA handles NaN operands before it calls this function.
+function UFloatFma(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), y : UFloat(E, N), z : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N)
+begin
+    let (r, flags) := X86::Float_Fma(x.bits, y.bits, z.bits, ctx.rm);
+    return Float::Finish(E, r, flags, ctx);
+end
 
 function UFloatSqrt(implicit E : Integer, implicit N : Integer, x : UFloat(E, N), ctx : RoundingContext(E, N)) -> UFloat(E, N)
 begin

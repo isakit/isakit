@@ -14,9 +14,13 @@ make -C a64-sim -j$(nproc)
 ./a64-sim/isakit-user ./hello [args...]
 ```
 
-The configurations meant for this are `linux-user.yaml` for each architecture.
-The C model is large (millions of lines for AArch64) and is spread over 16
-files by default (`--c-parts`). Building needs clang 18 or newer for
+The configurations meant for this are `linux-user.yaml` for each architecture,
+and for x86-64 also `x86-64-v3.yaml`, which adds the extensions of that level
+of the psABI, among them AVX, AVX2, and FMA. The SDM does not publish
+VZEROUPPER, VZEROALL, or the gathers, so a program that uses them stops with an
+undefined instruction, and the CPUID of the runtime reports the features of the
+baseline. The C model is large (millions of lines for AArch64) and is spread
+over 16 files by default (`--c-parts`). Building needs clang 18 or newer for
 `_BitInt`, and on AArch64 hosts also
 `-Xclang -fexperimental-max-bitint-width=8388608`. The Makefile builds with
 ThinLTO and links with lld. Setting `ISAKIT_STATS` in the environment makes

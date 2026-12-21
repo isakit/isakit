@@ -1,0 +1,44 @@
+# x86-64 programs under Linux on a processor of the x86-64-v3 level of the psABI:
+# the baseline of user.yaml with SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT,
+# CMPXCHG16B, LAHF and SAHF, AVX, AVX2, BMI1, BMI2, F16C, FMA, LZCNT, MOVBE, and
+# XSAVE. Linux sets OSXSAVE in CR4 and enables the x87, SSE, and AVX state in
+# XCR0. The legacy and VEX encodings that these features implement are
+# selected, without the forms with a REX2 prefix, which needs APX, and without
+# XSAVE, which saves the state of architectural LBRs with an MSR read that the
+# SDM leaves unpublished. The decoder of the SDM checks no feature for the VEX
+# forms of VPSHLD, VPSHRD, VPSHLDV, VPSHRDV, VPMASKMOVB, and VPMASKMOVW, which
+# these processors do not have, and checks only AVX for VPCLMULQDQ, which needs
+# PCLMULQDQ as well, so they are left out.
+include: user.yaml
+exclude-unimplemented: true
+pinned:
+  CR4: '0000000000000000000000000000000000000000000001000000011000100000'
+  XCR0: '0000000000000000000000000000000000000000000000000000000000000111'
+  CPUID_SSE3: true
+  CPUID_SSSE3: true
+  CPUID_SSE4: true
+  CPUID_SSE42: true
+  CPUID_POPCNT: true
+  CPUID_CMPXCHG16B: true
+  CPUID_LAHF_SAHF_64: true
+  CPUID_AVX: true
+  CPUID_AVX2: true
+  CPUID_BMI1: true
+  CPUID_BMI2: true
+  CPUID_F16C: true
+  CPUID_FMA: true
+  CPUID_LZCNT: true
+  CPUID_MOVEBE: true
+  CPUID_XSAVE: true
+encodings:
+  - legacy
+  - vex
+exclude:
+  - '*REX2'
+  - 'XSAVE_*'
+  - 'XSAVE64_*'
+  - 'VPSHLD*'
+  - 'VPSHRD*'
+  - 'VPMASKMOVB_*'
+  - 'VPMASKMOVW_*'
+  - 'VPCLMULQDQ_*'

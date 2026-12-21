@@ -19,9 +19,10 @@ element at static indices, such as `MSR (immediate)` resetting the SME array
 elaborator.
 
 **The memory interface.** Memory is cut at `Mem`, non-fault reads at `MemNF`,
-and atomics at `MemAtomic`, `MemAtomicRCW`, and the exclusive monitors, so a
-model's environment performs the whole read-modify-write of an atomic. A finer
-interface would let proofs reason about the parts.
+the byte accesses of SVE at `AArch64_MemSingle`, and atomics at `MemAtomic`,
+`MemAtomicRCW`, and the exclusive monitors, so a model's environment performs
+the whole read-modify-write of an atomic. A finer interface would let proofs
+reason about the parts.
 
 **Refinement through short-circuit conditions.** `a && b` imports as control
 flow joining in a block argument, so a branch on it refines neither operand.
@@ -47,7 +48,16 @@ root's effect on the state in a readable form would make proofs shorter.
 
 ## Projects
 
-* Vector and large extensions: SVE and SVE2, RVV, and AVX.
+* Vector and large extensions: SVE and SVE2 in one model for every vector
+  length, RVV, the instructions of AVX and AVX2 that the SDM does not publish
+  (VZEROUPPER, VZEROALL, and the gathers) and those of AVX-512 whose
+  floating-point operations it leaves without bodies, and the copy and set
+  instructions of FEAT_MOPS. SVE and SVE2 specialize at a fixed vector length
+  with `spec/aarch64/sve128.yaml` and `sve256.yaml`, and the C runtime does not
+  implement their memory cuts `MemNF` and `AArch64_MemSingle`. The rest of AVX,
+  AVX2, and FMA specializes with `spec/x86_64/x86-64-v3.yaml`, and most of
+  AVX-512 with `x86-64-v4.yaml`. The CPUID of the C runtime reports neither
+  level.
 * Whole-system semantics for AArch64 and RISC-V: exception levels, interrupts,
   system registers, and address translation, so that proofs about kernels are
   possible.
