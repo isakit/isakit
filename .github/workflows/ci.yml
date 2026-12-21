@@ -3,10 +3,13 @@
 # Z3, and compilers for the user-mode runtimes. It runs on every pull request,
 # where a newer push cancels the earlier run, and nightly on master.
 #
-# setup-intel.sh and setup-sail.sh build iii-serialize, the Sail plugin, and
-# their opam switches, which are cached together with their build directories.
-# A change to either script or to the serializer or plugin sources restores
-# the latest cache and rebuilds only what changed.
+# setup-intel.sh, setup-aslref.sh, and setup-sail.sh build iii-serialize,
+# aslref, the Sail plugin, and their opam switches, which are cached together
+# with their build directories. A change to a script or to the serializer or
+# plugin sources restores the latest cache and rebuilds only what changed. The
+# cache is saved before the Arm specification is downloaded, and the Arm and
+# Intel specifications are fetched from their vendors in every run, so that
+# neither is stored in a cache or an artifact.
 name: CI
 
 on:
@@ -23,14 +26,11 @@ env:
   OPAM_VERSION: 2.3.0
 
 jobs:
-  spec:
-    uses: ./.github/workflows/spec.yml
-
   toolchain:
     uses: ./.github/workflows/toolchain.yml
 
   test:
-    needs: [spec, toolchain]
+    needs: toolchain
     runs-on: ubuntu-22.04
     env:
       OPAMCONFIRMLEVEL: unsafe-yes
@@ -66,29 +66,37 @@ jobs:
           fail-on-cache-miss: true
 
       - uses: actions/cache/restore@v4
+        id: tools
         with:
-          path: external/herdtools7
-          key: ${{ needs.spec.outputs.herdtools7-key }}
-          fail-on-cache-miss: true
-
-      - uses: actions/cache@v4
-        with:
-          path: |
+          path: &tools |
             ~/.opam
             build/iii-serialize
             build/sail-plugin
+            external/herdtools7
             external/sail-riscv-z3-cache
-          key: opam-${{ env.OPAM_VERSION }}-${{ hashFiles('setup-intel.sh', 'setup-sail.sh', 'spec/x86_64/serialize/**', 'sail-plugin/**') }}
-          restore-keys: opam-${{ env.OPAM_VERSION }}-
+          key: &tools-key tools-${{ env.OPAM_VERSION }}-${{ hashFiles('setup-intel.sh', 'setup-aslref.sh', 'setup-sail.sh', 'spec/x86_64/serialize/**', 'sail-plugin/**') }}
+          restore-keys: tools-${{ env.OPAM_VERSION }}-
 
-      - name: Prepare the x86-64 and RISC-V specifications
+      # aslref builds in the switch of iii-serialize, which has its
+      # dependencies.
+      - name: Build the specification tools
         run: |
           if [ ! -d ~/.opam ]; then
             opam init --bare --disable-sandboxing -y
           fi
           ./setup-intel.sh tools
+          opam exec --switch=isakit-intel -- ./setup-aslref.sh tools
           ./setup-sail.sh
           opam clean -a -s -c --logs
+
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *tools
+          key: *tools-key
+
+      - name: Download the Arm specification
+        run: opam exec --switch=isakit-intel -- ./setup-aslref.sh
 
       - name: Install Lean
         run: |
