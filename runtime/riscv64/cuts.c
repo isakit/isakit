@@ -177,3 +177,10 @@ ISAKIT_CUT_isakit_unretired {
   (void)a0;
 }
 #endif
+
+#ifdef ISAKIT_CUT_isakit_wait
+ISAKIT_CUT_isakit_wait {
+  (void)s;
+  (void)a0;
+}
+#endif

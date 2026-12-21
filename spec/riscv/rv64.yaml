@@ -21,4 +21,5 @@ pinned:
 cuts:
   - isakit_trap
   - isakit_unretired
+  - isakit_wait
   - isakit_model_error

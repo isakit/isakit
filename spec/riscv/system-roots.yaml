@@ -1,0 +1,68 @@
+# The roots that a simulator of a system calls around the instructions: the
+# reset, the traps of exceptions and interrupts, the end of a wait, the
+# conditions of the counters, and the translation of the address of each kind
+# of access that an instruction makes, along with the fetch. The privilege of
+# a translation is an argument, since the MPRV field of mstatus gives a load
+# or store another privilege than that of the hart. The reset of the PMP
+# entries is cut, since the hart has none.
+include: system.yaml
+cuts:
+  - reset_pmp
+functions:
+  - name: hart_reset
+    function: isakit_reset
+  - name: take_exception
+    function: isakit_take_exception
+  - name: take_interrupt
+    function: isakit_take_interrupt
+  - name: end_wfi
+    function: isakit_end_wfi
+  - name: counts_cycle
+    function: should_inc_mcycle
+    arguments:
+      priv: 'User | Supervisor | Machine'
+  - name: counts_instret
+    function: should_inc_minstret
+    arguments:
+      priv: 'User | Supervisor | Machine'
+  - name: translate_fetch
+    function: translateAddr
+    arguments:
+      access.tag: 'InstructionFetch'
+      p: 'User | Supervisor | Machine'
+  - name: translate_load
+    function: translateAddr
+    arguments:
+      access.tag: 'Load'
+      access.Load: 'Data'
+      p: 'User | Supervisor | Machine'
+  - name: translate_store
+    function: translateAddr
+    arguments:
+      access.tag: 'Store'
+      access.Store: 'Data'
+      p: 'User | Supervisor | Machine'
+  - name: translate_load_reserved
+    function: translateAddr
+    arguments:
+      access.tag: 'LoadReserved'
+      access.LoadReserved.2: 'Data'
+      p: 'User | Supervisor | Machine'
+  - name: translate_store_conditional
+    function: translateAddr
+    arguments:
+      access.tag: 'StoreConditional'
+      access.StoreConditional.2: 'Data'
+      p: 'User | Supervisor | Machine'
+  - name: translate_atomic
+    function: translateAddr
+    arguments:
+      access.tag: 'Atomic'
+      access.Atomic.3: 'Data'
+      access.Atomic.4: 'Data'
+      p: 'User | Supervisor | Machine'
+  - name: translate_cache
+    function: translateAddr
+    arguments:
+      access.tag: 'CacheAccess'
+      p: 'User | Supervisor | Machine'

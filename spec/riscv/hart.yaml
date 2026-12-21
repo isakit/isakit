@@ -3,7 +3,8 @@
 # profile: B, Zicond, Zcb, Zimop, Zcmop, Zihintpause, Zihintntl, Zawrs, Zfa,
 # Zfhmin, Zicbom, Zicbop, Zicboz, and the extensions that only name properties
 # of the hart. It has no other extension, no vector unit, and no PMP entries,
-# and the extensions that misa reports are fixed. The other configuration
+# and the extensions that misa reports are fixed. Its hardware performance
+# counters are read-only zero, since it counts no events. The other configuration
 # values are those of the default RV64 configuration of sail-riscv. hcounteren
 # is zero and hstatus holds its reset value, the record of the last event CSR
 # written starts empty, as at the start of every step, and no landing pad is
@@ -60,7 +61,7 @@ pinned:
   config.base.vstvec.vectored.base_alignment: '2'
   config.base.vstvec.vectored.supported: 'true'
   config.base.writable_fiom: 'true'
-  config.base.writable_hpm_counters: '11111111111111111111111111111111'
+  config.base.writable_hpm_counters: '00000000000000000000000000000000'
   config.base.xlen: '64'
   config.base.xtval_nonzero.fetch_access_fault: 'true'
   config.base.xtval_nonzero.fetch_address_misaligned: 'true'
@@ -340,6 +341,7 @@ impdef:
 cuts:
   - isakit_trap
   - isakit_unretired
+  - isakit_wait
   - isakit_model_error
   - mem_read
   - mem_write_ea

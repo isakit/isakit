@@ -2,12 +2,9 @@
 # integer instructions of integer.yaml, the single- and double-precision
 # floating-point instructions with Zfa and Zfhmin as in linux-user.yaml, the
 # privileged instructions, and the Zicsr instructions on each CSR that the
-# hart implements, with one root for each instruction and CSR. SFENCE.VMA is
-# left out, since the operand of the flush of the model's TLB that names the
-# virtual machine has no residual type when the hart has no hypervisor.
-include: system.yaml
-exclude:
-  - SFENCE_VMA
+# hart implements, with one root for each instruction and CSR, along with the
+# roots of system-roots.yaml that a simulator calls around the instructions.
+include: system-roots.yaml
 encodings:
   - I
   - M

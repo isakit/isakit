@@ -81,6 +81,16 @@
 ; USER: %[[TWO:.*]] = hw.constant 2 : i64
 ; USER: comb.add %{{.*}}, %[[TWO]] : i64
 
+; The step of a system calls roots of its own for the trap of an exception and
+; for an interrupt, which ends as unretired when the hart takes none.
+; SYSTEM-LABEL: func.func @take_exception(
+; SYSTEM-SAME: isa.input = "argument:code"
+; SYSTEM-SAME: isa.output = "global:cur_privilege"
+; SYSTEM-LABEL: func.func @take_interrupt(
+; SYSTEM-SAME: isa.input = "global:mtimecmp"
+; SYSTEM-SAME: "Cut_isakit_unretired"
+; SYSTEM-SAME: isa.output = "global:mip.bits"
+
 ; The translation of a load is a root of its own, which takes the virtual
 ; address and the privilege of the access and returns the physical address
 ; or the exception, and reads the page table through the physical accesses.
@@ -114,7 +124,7 @@
 ; SYSTEM-SAME: "Retired"
 ; SYSTEM-SAME: isa.output = "global:cur_privilege"
 ; SYSTEM-LABEL: func.func @WFI(
-; SYSTEM-SAME: "Cut_isakit_unretired"
+; SYSTEM-SAME: "Cut_isakit_wait"
 
 ; Writes of mstatus and satp retire with the legalized values. A write of
 ; mstatus keeps the bits that system.yaml pins without a test at run time.
@@ -124,3 +134,17 @@
 ; SYSTEM-LABEL: func.func @csrrw_satp(
 ; SYSTEM-SAME: "Retired"
 ; SYSTEM-SAME: isa.output = "global:satp"
+
+; SFENCE.VMA passes no virtual machine to the flush of the TLB, since the hart
+; has no hypervisor, and that field has a placeholder type.
+; SYSTEM-LABEL: func.func @SFENCE_VMA(
+; SYSTEM: isa.cut @flush_TLB(
+; SYSTEM-SAME: Some: i16
+; SYSTEM-SAME: Some: i1,
+; SYSTEM-SAME: Some: i64
+
+; The hardware performance counters are read-only, so a write of their CSRs
+; retires and changes no state of theirs.
+; SYSTEM-LABEL: func.func @csrrw_mhpmevent3(
+; SYSTEM-SAME: ["Cut_isakit_trap", "Retired"]
+; SYSTEM-NOT: isa.output = "global:mhpmevent

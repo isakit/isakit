@@ -68,14 +68,20 @@ sail-riscv's strict flags and needs `z3` on the PATH.
 defines the roots. `isakit_instruction` executes a 32-bit instruction and
 `isakit_compressed` the compressed instruction in the low half of the window.
 Both follow the model's step and end non-retiring paths with the cuts
-`isakit_trap` (exception code and trap value), `isakit_model_error`, and
-`isakit_unretired`. The model is serialized without a configuration, so every
+`isakit_trap` (exception code and trap value), `isakit_wait` (the reason of a
+wait state), `isakit_model_error`, and `isakit_unretired`. The other roots are
+what the step of the model does around an instruction: `isakit_reset`,
+`isakit_take_exception`, `isakit_take_interrupt`, which ends through
+`isakit_unretired` when the hart takes no interrupt, and `isakit_end_wfi`. The
+model is serialized without a configuration, so every
 configuration value stays symbolic until a YAML configuration pins it.
 `spec/riscv/rv64.yaml` pins the abstract types of the default RV64 configuration,
 and `spec/riscv/hart.yaml` describes an RV64GC hart with the scalar RVA23U64
 extensions, which `spec/riscv/user.yaml` runs in user mode and
 `spec/riscv/system.yaml` in every mode, with the privilege, address
 translation, and the implemented fields of the status registers as inputs.
+`spec/riscv/system-roots.yaml` adds to it the roots around an instruction and
+`translateAddr` for each kind of access.
 `linux-user.yaml` and `linux-system.yaml` select the instructions that Linux
 runs in each, and for a system the Zicsr instructions on every CSR that the
 hart implements.

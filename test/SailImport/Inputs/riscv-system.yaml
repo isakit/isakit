@@ -1,4 +1,4 @@
-include: ../../../spec/riscv/system.yaml
+include: ../../../spec/riscv/system-roots.yaml
 encodings:
   - LD
   - SD
@@ -12,10 +12,6 @@ encodings:
     name: csrrw_mstatus
   - encoding: '000110000000 xxxxx 001 xxxxx 1110011'
     name: csrrw_satp
-functions:
-  - name: translate_load
-    function: translateAddr
-    arguments:
-      access.tag: 'Load'
-      access.Load: 'Data'
-      p: 'User | Supervisor | Machine'
+  - SFENCE_VMA
+  - encoding: '001100100011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent3

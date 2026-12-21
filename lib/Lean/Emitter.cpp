@@ -1325,9 +1325,9 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
 /// the RISC-V user configuration, the instance answers the physical accesses
 /// `mem_read`, `mem_write_ea`, and `mem_write_value` at their address with
 /// `Ok`, gives the virtual address of an exception for `exception_vaddr`, and
-/// keeps the memory for the cuts `isakit_trap`, `isakit_unretired`, and
-/// `isakit_model_error`, which end instructions. In the x86-64 user
-/// configuration, the instance answers `X86::Read_Memory` and
+/// keeps the memory for the cuts `isakit_trap`, `isakit_unretired`,
+/// `isakit_wait`, and `isakit_model_error`, which end instructions. In the
+/// x86-64 user configuration, the instance answers `X86::Read_Memory` and
 /// `X86::Write_Memory` at their linear address. A choice is false, the first
 /// label, or zero, as in the C model.
 void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
@@ -1441,7 +1441,7 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       return a;
     }
     if ((m.callee == "isakit_trap" || m.callee == "isakit_unretired" ||
-         m.callee == "isakit_model_error") &&
+         m.callee == "isakit_wait" || m.callee == "isakit_model_error") &&
         m.results.empty()) {
       a.value = "m";
       return a;
