@@ -52,19 +52,19 @@ optimize large ISA specifications at practical speeds.
 
 # Examples
 
-## AWS-LC Lean Proofs and QBE Equivalence
+## AWS-LC Lean Proofs and LLVM Equivalence
 
 Beyond some simple examples listed below, we also have some larger demos:
     
 1. [isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs): Example
 Lean proofs of the correctness of various routines from the
 [AWS-LC](https://github.com/aws/aws-lc) cryptography library. This demo
-showcases ISAKit on AArch64 and x86-64 production-grade software.
+showcases ISAKit on AArch64 and x86-64 production-grade cryptography software.
 
-2. [isakit/qbe-equiv](https://github.com/isakit/qbe-equiv): Example SMT proofs that
-perform cross-ISA equivalence checks on QBE code generation. This demo uses an
+2. [isakit/llvm-equiv](https://github.com/isakit/llvm-equiv): Example SMT proofs that
+perform cross-ISA equivalence checks on LLVM code generation. This demo uses an
 SMT solver to prove that the x86-64, AArch64, and RISC-V instructions generated
-by QBE for various functions are all equivalent.
+by LLVM for various functions are all equivalent.
 
 ## Simple Queries
 
@@ -273,7 +273,7 @@ official tooling. We provide a supplement to the x86-64 specification (see
 implementation of the floating point core. Hopefully Intel will release more in
 the future, allowing us to delete that code.
 
-Support for RISC-V is has not been tested as extensively due to lack of demand
+Support for RISC-V has not been tested as extensively due to lack of demand
 (but we are not opposed to adding more support).
 
 | | AArch64 | x86-64 | RISC-V |
@@ -420,7 +420,7 @@ aggressive partial evaluation, allows ISAKit to generate very optimized outputs.
 
 ## Can it model system mode or the kernel?
 
-Currently ISAKit is built to only handle usermode. We plan to expand support to privileged execution modes in the future.
+Currently ISAKit is built to only handle usermode. We are currently working on expanding support to full-system semantics, starting with RISC-V and AArch64.
 
 ## Is there a concurrency or memory model?
 
