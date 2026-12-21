@@ -30,6 +30,11 @@
 // CHECK-SAME: !isa.enum<"Outcome", ["Retired", "Unpinned"]>
 // CHECK: comb.icmp eq
 
+// Writes of the free bits on two paths keep the pinned bits constant where
+// the paths meet, so they need no comparison at run time.
+// CHECK-LABEL: func.func @write_paths(
+// CHECK-SAME: !isa.enum<"Outcome", ["Retired"]>
+
 // A copy of another global compares the pinned bits at run time.
 // CHECK-LABEL: func.func @copy_record(
 // CHECK-SAME: !isa.enum<"Outcome", ["Retired", "Unpinned"]>
@@ -74,6 +79,15 @@ end;
 func instr_write_any(instruction: bits(32))
 begin
   Ctrl = instruction[7:0];
+end;
+
+func instr_write_paths(instruction: bits(32))
+begin
+  if instruction[0] == '1' then
+    Ctrl[3:2] = instruction[2:1];
+  else
+    Ctrl[3:2] = instruction[4:3];
+  end;
 end;
 
 func instr_copy_record(instruction: bits(32))

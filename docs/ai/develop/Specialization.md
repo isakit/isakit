@@ -39,7 +39,8 @@ copied, each copy runs to the immediate postdominator, and the copies that meet
 there are merged with block arguments. A branch in a loop has no postdominator
 when a path from it returns or ends with an error, and its copies meet where the
 paths that continue the loop join instead. A value that differs between the
-copies is dynamic after they meet, as at any other join.
+copies is dynamic after they meet, as at any other join, except for the bits
+of a bitvector that every copy holds as the same constant, which stay static.
 
 **Values.** A static value is a runtime value. A dynamic integer has a residual
 value and an exact interval, narrowed by facts and branch conditions, and its
@@ -50,17 +51,26 @@ always static. Aggregates are static in shape with possibly dynamic elements.
 An unread value stands for the initial content of a global and becomes an input
 of the residual function when it is needed.
 
+**Refinement.** A branch refines the values its condition depends on. A
+comparison of an integer narrows its interval, an equality of a boolean or a
+bitvector with a constant decides it, and a comparison of an enumeration with
+a label decides it or removes the label from its possible labels. A refined
+value also refines the field of the structure it was extracted from, and a
+refined enumeration input stays refined for the later reads of the path,
+where copies keep it refined only when all of them do. A value of an
+enumeration of one label always holds that label.
+
 **Splits.** When an operation needs a static integer, such as a slice width, an
 array length, an exponent, a cut parameter, or the width of a cut result, and
 the integer is dynamic with a small range, the path is split on its values, or
 on the few function argument bits it depends on. Each copy re-evaluates the
 values its assignment determines, and a copy whose assignment contradicts a
 branch condition, a known range, or a fact ends with `isa.unreachable`. The
-copies merge where they leave the frame of the split or reach the point the
-path stops at, except for copies whose live values have different widths,
-which continue separately until those values are no longer live. An integer without a bounded range, or an
-operation with no residual form, is an error, and the message lists the
-unfolded calls of the path.
+copies merge where they leave the frame of the split or reach the point the path
+stops at, except for copies whose live values have different widths, which
+continue separately until those values are no longer live. An integer without a
+bounded range, or an operation with no residual form, is an error, and the
+message lists the unfolded calls of the path.
 
 **Outcomes.** Every path ends with an outcome: `Retired`, `Exception_<type>`,
 `Error_<code>`, `Cut_<name>`, or `Unpinned`. The residual function returns the

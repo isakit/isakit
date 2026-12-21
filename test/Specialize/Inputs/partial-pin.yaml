@@ -14,6 +14,9 @@ functions:
   - name: write_any
     function: instr_write_any
     encoding: '0000 0000 0000 0000 0000 0000 xxxx xxxx'
+  - name: write_paths
+    function: instr_write_paths
+    encoding: '0000 0000 0000 0000 0000 0000 000x xxxx'
   - name: copy_record
     function: instr_copy_record
     encoding: '0000 0000 0000 0000 0000 0000 0000 0000'

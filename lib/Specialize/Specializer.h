@@ -101,6 +101,9 @@ struct Dyn {
   SmallVector<Segment> segments;
   /// The labels an enumeration may hold, by index, when they are known.
   std::optional<SmallVector<unsigned>> labels = std::nullopt;
+  /// A residual value that holds every bit of a bitvector, including the bits
+  /// that its segments know as constants.
+  Value whole = nullptr;
 };
 
 struct Linear;
@@ -438,6 +441,9 @@ struct Path {
   std::vector<std::pair<Value, bool>> facts;
   /// The branches of loops the path split on, by frame depth.
   SmallVector<std::pair<size_t, Operation *>> loopSplits;
+  /// The values that branches narrowed enumeration inputs to, by input, which
+  /// later reads of the inputs see.
+  DenseMap<unsigned, PValue> narrowed;
 };
 
 /// A path that ended the root.
@@ -520,6 +526,8 @@ private:
   std::optional<SmallVector<unsigned>> pinnedLabels(const InputInfo &info);
   std::optional<SmallVector<unsigned>> labelsOf(ArrayRef<PValue> vals,
                                                 Type type);
+  PValue mergedBits(ArrayRef<Path *> paths, ArrayRef<PValue> vals, Value arg,
+                    Location loc);
   DenseMap<Operation *, std::unique_ptr<PostDominanceInfo>> postDominance;
   DenseMap<Operation *, std::unique_ptr<Liveness>> liveness;
 
@@ -575,6 +583,7 @@ private:
   void exitWith(Path &p, std::string outcome);
   Block *postDominator(func::FuncOp func, Block *block);
   void refine(Path &p, Value condition, bool taken);
+  void setRefined(Path &p, Value v, PValue nv);
   SmallVector<Path> mergePaths(SmallVector<Path> paths);
   SmallVector<Path> continueMerged(SmallVector<Path> arrived, Operation *stop,
                                    size_t depth);

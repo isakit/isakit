@@ -174,6 +174,28 @@ function parts() = {
   }
 }
 
+// The tag of a union of one constructor holds that constructor, also in the
+// result of a cut, and a match on booleans decides each of them, so neither
+// match keeps a failure.
+union single = { Only : bits(8) }
+val fetch_single : unit -> single
+
+val classify : (bool, bool) -> bits(8)
+function classify(a, b) =
+  match (a, b) {
+    (true, _) => 0x01,
+    (false, true) => 0x02,
+    (false, false) => 0x03,
+  }
+
+// CHECK-LABEL: func.func @singles(
+// CHECK-SAME: -> (!isa.enum<"Outcome", ["Retired"]>
+val singles : unit -> unit
+function singles() = {
+  match fetch_single() { Only(v) => T = v };
+  S = classify(S[0] == bitone, S[1] == bitone)
+}
+
 // The definition that traps where it uses the register L is reported.
 // WARN: cuts.sail:{{.*}}: error: a use of the register L, whose type cannot be lowered
 // WARN: warning: 1 definitions could not be imported in full
