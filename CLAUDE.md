@@ -24,6 +24,8 @@ code.
 Commits should be title-only with no body, and no longer than 50 characters, and
 should use `[component]` to mark the component they are modifying.
 
+Don't push commits to origin unless requested by the user.
+
 Commits should go directly to master unless otherwise directed.
 
 User-facing text (readme) should be written by a human. Internal documentation
