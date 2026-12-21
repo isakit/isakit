@@ -407,16 +407,17 @@ cmake --build build/isakit
 ## How does this compare with Sail?
 
 Sail is a language for writing ISA specs and a compiler toolchain for that
-language. Sail pioneered the space of formal ISA specification languages and
+language. Sail has been a pioneer in the space of formal ISA specification languages and
 ISAKit is compiler infrastructure to make use of such languages, namely Arm
 ASL, Intel ISL, and Sail.
 
 Sail is overall designed to produce whole-model outputs, where the entire
 specification is converted to Lean/Rocq/Isabelle as monadic definitions, though
-extensions to Sail such as Isla can be used to symbolically evaluate
-instructions and produce semantic traces. ISAKit emphasizes partial evaluation
-as a first-class component and specializes generated code based on the
-encodings and pinned state that you select or leave symbolic.
+there is tooling built on Sail such as Isla that can be used to symbolically
+evaluate instructions and produce specialized semantic traces. ISAKit
+emphasizes partial evaluation as a first-class component and specializes
+generated code based on the encodings and pinned state that you select or leave
+symbolic.
 
 Sail uses its own compiler and IR, while ISAKit is built on shared
 LLVM/MLIR/CIRCT optimization infrastructure. This infrastructure, combined with
