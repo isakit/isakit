@@ -716,6 +716,7 @@ private:
                                             const Interval &range);
   bool fewValues(const PValue &v, const Interval &range);
   bool infeasible(Path &p, Operation &op, ArrayRef<PValue> operands);
+  bool contradictsFacts(Path &p);
   bool arbitrary(Path &p, ISA::ArbitraryOp op);
   std::optional<PValue> arbitraryValue(Path &p, Type type,
                                        ArrayRef<RuntimeValue> shape,

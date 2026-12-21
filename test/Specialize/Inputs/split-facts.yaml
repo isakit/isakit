@@ -1,0 +1,4 @@
+functions:
+  - name: expand
+    function: instr_expand
+    encoding: '0000 0000 0000 0000 0xxx xxxx xxxx xxxx'

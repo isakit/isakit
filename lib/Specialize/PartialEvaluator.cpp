@@ -1479,6 +1479,32 @@ bool Specializer::infeasible(Path &p, Operation &op,
   return false;
 }
 
+/// Returns whether the values of a path, after a split made some of them
+/// static, contradict a fact that the path passed, which proves that the path
+/// never runs. Only facts in blocks on no cycle are checked: such a block runs
+/// at most once in a frame, and its operands cannot change after it, so the
+/// frame holds the values that the fact held.
+bool Specializer::contradictsFacts(Path &p) {
+  for (auto &frame : p.frames)
+    for (auto &[key, value] : frame->values) {
+      Operation *op = key.getDefiningOp();
+      if (!op || !isa<ap::IntAssumeOp, ap::BitsAssumeWidthOp>(op) ||
+          onCycle(op->getBlock()))
+        continue;
+      SmallVector<PValue> operands{value};
+      for (Value operand : op->getOperands().drop_front()) {
+        auto it = frame->values.find(operand);
+        if (it == frame->values.end())
+          break;
+        operands.push_back(it->second);
+      }
+      if (operands.size() == op->getNumOperands() &&
+          infeasible(p, *op, operands))
+        return true;
+    }
+  return false;
+}
+
 /// Returns the operand a concatenation extends, when its other operand is a
 /// constant or copies of the sign bit of that operand.
 static Value extensionOperand(comb::ConcatOp concat) {
@@ -1748,6 +1774,12 @@ SmallVector<Path> Specializer::split(Path p, Operation &op, Operation *stop,
       continue;
     }
     substitute(q, assignments[a]);
+    if (contradictsFacts(q)) {
+      OpBuilder b = OpBuilder::atBlockEnd(arm);
+      ISA::UnreachableOp::create(b, loc, "infeasible path",
+                                 ISA::ErrorCode::UNR);
+      continue;
+    }
     if (!evaluateResidual(current.dyn->residual, assignments[a], memo)) {
       fail(loc, "a split did not determine the value it splits on");
       return {};
