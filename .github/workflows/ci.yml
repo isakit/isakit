@@ -1,13 +1,18 @@
 # Builds isakit against the cached toolchain and runs the regression tests,
 # including those that need aslref, the Arm specification, and Lean. It runs
-# only when started from the Actions tab or with gh workflow run.
+# on every push to master and on every pull request, and a newer push to a pull
+# request cancels its earlier run.
 name: CI
 
 on:
+  push:
+    branches: [master]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   spec:
