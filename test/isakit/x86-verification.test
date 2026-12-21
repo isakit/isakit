@@ -5,19 +5,15 @@
 ; functions, with the instructions that no form of the encoding tree holds
 ; decoded by the SDM. --asm and --inst select x86-64 instructions given in
 ; Intel or AT&T syntax or as bytes.
-; REQUIRES: iii-serialize, intel-sdm, z3, lean, x86_64-cc
+; REQUIRES: x86-spec, z3, lean, x86_64-cc
 ; RUN: rm -rf %t && mkdir -p %t
-; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
-; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
-; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
-; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
 ; RUN:   --root=ADD_GPRv_GPRv_01__REX -o %t/add.smt2 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=SMT < %t/add.smt2
 ; RUN: cat %t/add.smt2 %S/Inputs/x86_add.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
 ; RUN:   --root=JZ_RELBRb_0 -o %t/jz.smt2 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=JZ < %t/jz.smt2
@@ -25,61 +21,61 @@
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
 ; RUN: cat %t/jz.smt2 %S/Inputs/x86_jz_fault.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
 ; RUN:   --root=MOV_GPRv_MEMv_1__REX -o %t/mov.smt2 2> /dev/null
 ; RUN: cat %t/mov.smt2 %S/Inputs/x86_mov.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=smt \
 ; RUN:   --root=PUSH_GPRv_50_1 -o %t/push.smt2 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=PUSH < %t/push.smt2
 ; RUN: cat %t/push.smt2 %S/Inputs/x86_push.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%S/Inputs/x86-verification.yaml --emit=lean --namespace=X64 \
 ; RUN:   --lean-tests=20 -o %t/x86.lean 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=LEAN < %t/x86.lean
 ; RUN: cat %t/x86.lean %S/Inputs/x86_add.lean > %t/x86.full.lean
 ; RUN: cd %isakit_lean && %lean %t/x86.full.lean
 ; RUN: %x86_64_cc -c %S/Inputs/x86-program.S -o %t/program.o
-; RUN: isakit --encodings=%t/tree.json \
+; RUN: isakit --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=sum_pair --symbol=nonzero --list \
 ; RUN:   | FileCheck %s --check-prefix=LIST
-; RUN: isakit --encodings=%t/tree.json --program=%t/program.o \
+; RUN: isakit --encodings=%x86_encodings --program=%t/program.o \
 ; RUN:   --symbol=sum_pair --list | FileCheck %s --check-prefix=NOCONFIG
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=sum_pair --namespace=Prog --lean-tests=10 \
 ; RUN:   -o %t/sum_pair.lean 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=PROG < %t/sum_pair.lean
 ; RUN: cat %t/sum_pair.lean %S/Inputs/x86_sum_pair.lean > %t/sum_pair.full.lean
 ; RUN: cd %isakit_lean && %lean %t/sum_pair.full.lean
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=sum_pair --steps=5 --flat-memory -o %t/sum_pair.smt2 \
 ; RUN:   2> /dev/null
 ; RUN: FileCheck %s --check-prefix=PROG-SMT < %t/sum_pair.smt2
 ; RUN: cat %t/sum_pair.smt2 %S/Inputs/x86_sum_pair.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=PROG-Z3 --match-full-lines
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=nonzero --namespace=NonZero -o %t/nonzero.lean 2> /dev/null
 ; RUN: cat %t/nonzero.lean %S/Inputs/x86_nonzero.lean > %t/nonzero.full.lean
 ; RUN: cd %isakit_lean && %lean %t/nonzero.full.lean
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=padded --symbol=invalid --namespace=Padded \
 ; RUN:   -o %t/padded.lean 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=PADDED < %t/padded.lean
 ; RUN: cat %t/padded.lean %S/Inputs/x86_padded.lean > %t/padded.full.lean
 ; RUN: cd %isakit_lean && %lean %t/padded.full.lean
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=save --namespace=Save -o %t/save.lean 2> /dev/null
 ; RUN: cd %isakit_lean && %lean %t/save.lean
-; RUN: isakit --spec=%t/x86.msgpack --encodings=%t/tree.json \
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=constant --namespace=Constant -o %t/constant.lean 2> /dev/null
 ; RUN: FileCheck %s --check-prefix=CONSTANT < %t/constant.lean
@@ -89,8 +85,8 @@
 ; RUN:   --program=%t/program.o --symbol=sum_pair --list 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=WINDOW
 ; RUN: mkdir -p %t/root/x86_64
-; RUN: cp %t/x86.msgpack %t/root/x86_64/x86_64-1.msgpack
-; RUN: cp %t/tree.json %t/root/x86_64/x86_64-1-encodings.json
+; RUN: cp %x86_ast %t/root/x86_64/x86_64-1.msgpack
+; RUN: cp %x86_encodings %t/root/x86_64/x86_64-1-encodings.json
 ; RUN: isakit --sysroot=%t/root --target=x86_64 --list \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --inst='48 01 d8' \
 ; RUN:   --inst=90 --asm='add rax, rbx' --asm='addq %%rbx, %%rax' \

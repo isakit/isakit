@@ -3,12 +3,10 @@
 ; same registers as those of the SDM for every register number, with and
 ; without a REX prefix, for each operand size, in 64-bit mode and in
 ; compatibility mode, under iii and in interpreter mode.
-; REQUIRES: iii-serialize, iii, intel-sdm
+; REQUIRES: x86-spec, iii-serialize, iii
 ; RUN: rm -rf %t && mkdir -p %t
-; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
-; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
-; RUN: env III=%iii ISA_PATH=%isa_tools %isakit_src/spec/x86_64/check.sh %t/spec %S/Inputs/indexed-driver.isa --exec 'let r := main();' | FileCheck %s
-; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/indexed.msgpack %S/Inputs/indexed-driver.isa
+; RUN: env III=%iii ISA_PATH=%isa_tools %isakit_src/spec/x86_64/check.sh %x86_extracted %S/Inputs/indexed-driver.isa --exec 'let r := main();' | FileCheck %s
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %x86_extracted %t/indexed.msgpack %S/Inputs/indexed-driver.isa
 ; RUN: not isakit-import %t/indexed.msgpack -o %t/indexed.mlir 2> /dev/null
 ; RUN: isakit-run %t/indexed.mlir | FileCheck %s
 

@@ -3,64 +3,59 @@
 ; RISC-V ELF file, with compressed and full instructions, in a Lean model and
 ; an SMT relation over a flat memory that support proofs about the functions.
 ; --asm and --inst select RISC-V instructions in the form they are written.
-; REQUIRES: sail, sail-riscv, z3, lean, riscv-cc
-; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
-; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
-; RUN:   -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-xlen 64 \
-; RUN:   --all-modules \
-; RUN:   riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; REQUIRES: riscv-spec, z3, lean, riscv-cc
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=smt --root=ADDI \
 ; RUN:   -o %t.addi.smt2
 ; RUN: FileCheck %s --check-prefix=SMT < %t.addi.smt2
 ; RUN: cat %t.addi.smt2 %S/Inputs/riscv_regs.smt2 %S/Inputs/riscv_addi.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=smt --root=BEQ \
 ; RUN:   -o %t.beq.smt2
 ; RUN: cat %t.beq.smt2 %S/Inputs/riscv_regs.smt2 %S/Inputs/riscv_beq.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=smt --root=LD \
 ; RUN:   -o %t.ld.smt2
 ; RUN: FileCheck %s --check-prefix=LD < %t.ld.smt2
 ; RUN: cat %t.ld.smt2 %S/Inputs/riscv_regs.smt2 %S/Inputs/riscv_ld.smt2 \
 ; RUN:   | %z3 -in | FileCheck %s --check-prefix=Z3 --match-full-lines
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%S/Inputs/riscv-verification.yaml --emit=lean --namespace=RV \
 ; RUN:   --lean-tests=20 -o %t.lean
 ; RUN: FileCheck %s --check-prefix=LEAN < %t.lean
 ; RUN: cat %t.lean %S/Inputs/riscv_addi.lean > %t.full.lean
 ; RUN: cd %isakit_lean && %lean %t.full.lean
 ; RUN: %riscv_cc -c -march=rv64gc %S/Inputs/riscv-program.S -o %t.o
-; RUN: isakit --encodings=%t.json --config=%isakit_src/spec/riscv/user.yaml \
+; RUN: isakit --encodings=%riscv_encodings --config=%isakit_src/spec/riscv/user.yaml \
 ; RUN:   --program=%t.o --symbol=sum_pair --symbol=add_far --list \
 ; RUN:   | FileCheck %s --check-prefix=LIST
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
 ; RUN:   --symbol=sum_pair --namespace=Prog --lean-tests=10 -o %t.prog.lean
 ; RUN: FileCheck %s --check-prefix=PROG < %t.prog.lean
 ; RUN: cat %t.prog.lean %S/Inputs/riscv_sum_pair.lean > %t.prog.full.lean
 ; RUN: cd %isakit_lean && %lean %t.prog.full.lean
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
 ; RUN:   --symbol=sum_pair --steps=6 --flat-memory -o %t.prog.smt2
 ; RUN: FileCheck %s --check-prefix=PROG-SMT < %t.prog.smt2
 ; RUN: cat %t.prog.smt2 %S/Inputs/riscv_sum_pair.smt2 | %z3 -in \
 ; RUN:   | FileCheck %s --check-prefix=PROG-Z3 --match-full-lines
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
 ; RUN:   --symbol=nonzero --namespace=NonZero -o %t.nonzero.lean
 ; RUN: cat %t.nonzero.lean %S/Inputs/riscv_nonzero.lean > %t.nonzero.full.lean
 ; RUN: cd %isakit_lean && %lean %t.nonzero.full.lean
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%isakit_src/spec/riscv/user.yaml --program=%t.o \
 ; RUN:   --symbol=add_far --namespace=Far -o %t.far.lean
 ; RUN: cat %t.far.lean %S/Inputs/riscv_add_far.lean > %t.far.full.lean
 ; RUN: cd %isakit_lean && %lean %t.far.full.lean
 ; RUN: rm -rf %t.root && mkdir -p %t.root/riscv64
-; RUN: cp %t.msgpack %t.root/riscv64/riscv64-1.msgpack
-; RUN: cp %t.json %t.root/riscv64/riscv64-1-encodings.json
+; RUN: cp %riscv_ast %t.root/riscv64/riscv64-1.msgpack
+; RUN: cp %riscv_encodings %t.root/riscv64/riscv64-1-encodings.json
 ; RUN: isakit --sysroot=%t.root --target=riscv64 --list \
 ; RUN:   --config=%isakit_src/spec/riscv/user.yaml --inst=4505 \
 ; RUN:   --asm='addi a0, a1, 5; c.addi a0, 1; li a0, 0x12345678' \

@@ -2,35 +2,31 @@
 ; windows through X86::Execute and Step of the SDM with the user
 ; configuration, agree with interpreter mode, and give a C model that passes
 ; its checks against the static IR.
-; REQUIRES: iii-serialize, intel-sdm, c-compiler
+; REQUIRES: x86-spec, c-compiler
 ; RUN: rm -rf %t && mkdir -p %t/c
-; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
-; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
-; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
-; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
-; RUN: not isakit-import %t/x86.msgpack -o %t/x86.mlir 2> /dev/null
+; RUN: not isakit-import %x86_ast -o %t/x86.mlir 2> /dev/null
 ; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/execute.yaml \
-; RUN:   --encodings %t/tree.json --check 30 -o %t/x86.static.mlir
+; RUN:   --encodings %x86_encodings --check 30 -o %t/x86.static.mlir
 ; RUN: FileCheck %s < %t/x86.static.mlir
 ; RUN: isakit %t/x86.static.mlir --emit=c -o %t/c/model.c --c-checks=300
 ; RUN: %cc -O1 %t/c/model.c %t/c/model-checks.c -o %t/c/checks
 ; RUN: %t/c/checks | FileCheck %s --check-prefix=RESULT
 ; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/fxsave.yaml \
-; RUN:   --encodings %t/tree.json --check 30 -o %t/fxsave.static.mlir
+; RUN:   --encodings %x86_encodings --check 30 -o %t/fxsave.static.mlir
 ; RUN: mkdir -p %t/fxsave
 ; RUN: isakit %t/fxsave.static.mlir --emit=c -o %t/fxsave/model.c
 ; RUN: %cc -O1 -I%t/fxsave %t/fxsave/model.c %S/Inputs/fxsave.c -o %t/fxsave/run
 ; RUN: %t/fxsave/run | FileCheck %s --check-prefix=FXSAVE
-; RUN: isakit --encodings=%t/tree.json \
+; RUN: isakit --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/linux-user.yaml --list \
 ; RUN:   | FileCheck %s --check-prefix=LIST
 ; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/avx.yaml \
-; RUN:   --encodings %t/tree.json --check 30 | FileCheck %s --check-prefix=AVX
-; RUN: isakit --encodings=%t/tree.json \
+; RUN:   --encodings %x86_encodings --check 30 | FileCheck %s --check-prefix=AVX
+; RUN: isakit --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/x86-64-v3.yaml --list > %t/v3.list
 ; RUN: FileCheck %s --check-prefix=V3 < %t/v3.list
 ; RUN: not grep -E '^(XSAVE|XSAVE64|VPSHLD|VPSHRD|VPMASKMOVB|VPMASKMOVW|VPCLMULQDQ)|AVX512' %t/v3.list
-; RUN: isakit --encodings=%t/tree.json \
+; RUN: isakit --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/x86-64-v4.yaml --list > %t/v4.list
 ; RUN: FileCheck %s --check-prefix=V4 < %t/v4.list
 ; RUN: not grep -E '^(VPADDSD|VPADDSQ|VPADDUSD|VPADDUSQ|VPLZCNTB|VPLZCNTW|VPTERNLOGB|VPTERNLOGW)_' %t/v4.list

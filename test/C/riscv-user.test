@@ -1,13 +1,8 @@
 ; The RISC-V user-mode runtime runs RV64 programs on a C model of the
 ; sail-riscv model in user mode.
-; REQUIRES: sail, sail-riscv, c-compiler, riscv-cc
-; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector \
-; RUN:   --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit \
-; RUN:   -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-xlen 64 \
-; RUN:   --all-modules \
-; RUN:   riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
+; REQUIRES: riscv-spec, c-compiler, riscv-cc
 ; RUN: rm -rf %t.dir && mkdir -p %t.dir
-; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
 ; RUN:   --config=%S/Inputs/riscv-user.yaml --c-project=%t.dir/emu --c-checks=100
 ; RUN: FileCheck %s --check-prefix=MAKE < %t.dir/emu/Makefile
 ; RUN: make -s -C %t.dir/emu CC="%cc" all check | FileCheck %s --check-prefix=CHECKS

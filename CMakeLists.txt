@@ -53,5 +53,6 @@ set(LLVM_INSTALL_TOOLCHAIN_ONLY ON)
 add_subdirectory(include/isakit)
 add_subdirectory(lib)
 add_subdirectory(tools)
-add_subdirectory(test)
+# The tests use the specifications that dist generates.
 add_subdirectory(dist)
+add_subdirectory(test)

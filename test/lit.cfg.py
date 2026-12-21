@@ -126,6 +126,20 @@ if os.path.exists(os.path.join(intel_sdm, "data", "versions.json")):
     config.available_features.add("intel-sdm")
     config.substitutions.append(("%intel_sdm", intel_sdm))
 
+# The tests of the x86-64 specification share the extraction, serialization,
+# and encoding tree that the build generates for the default sysroot, and the
+# tests of the RISC-V model one serialization of it that the build makes for
+# them.
+if config.x86_64_extracted:
+    config.available_features.add("x86-spec")
+    config.substitutions.append(("%x86_extracted", config.x86_64_extracted))
+    config.substitutions.append(("%x86_ast", config.x86_64_ast))
+    config.substitutions.append(("%x86_encodings", config.x86_64_encodings))
+if config.riscv64_ast:
+    config.available_features.add("riscv-spec")
+    config.substitutions.append(("%riscv_ast", config.riscv64_ast))
+    config.substitutions.append(("%riscv_encodings", config.riscv64_encodings))
+
 # Generated C models compile with a compiler that supports C23 bit-precise
 # integers. Clang limits them to 128 bits on AArch64 without the flag.
 cc = shutil.which("clang")

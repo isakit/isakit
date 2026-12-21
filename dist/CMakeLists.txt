@@ -189,6 +189,12 @@ elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
   isakit_add_resource(${x86_64_ast})
   isakit_add_resource(${x86_64_tree})
   isakit_copy_notices(x86_64)
+  # The tests of the x86-64 specification use the extracted specification and
+  # its serialization and encoding tree.
+  set(ISAKIT_X86_64_EXTRACTED ${x86_64_work} PARENT_SCOPE)
+  set(ISAKIT_X86_64_TEST_AST ${ISAKIT_RESOURCE_DIR}/${x86_64_ast} PARENT_SCOPE)
+  set(ISAKIT_X86_64_TEST_ENCODINGS ${ISAKIT_RESOURCE_DIR}/${x86_64_tree}
+      PARENT_SCOPE)
 else()
   message(STATUS "The x86-64 specification is not in the default sysroot: "
                  "set ISAKIT_X86_64_AST and ISAKIT_X86_64_ENCODINGS or run "

@@ -4,7 +4,8 @@
 # together with the roots of spec/riscv without a configuration, so that every
 # configuration value stays symbolic. It also writes the encoding tree of the
 # model next to the serialized model, and the licence of the model to
-# external/notices/riscv64.
+# external/notices/riscv64. With the argument tools, it stops after checking
+# the plugin.
 # Sail requires z3 on the PATH.
 
 set -e
@@ -48,6 +49,10 @@ opam exec --switch="$SWITCH" -- sail -plugin "$PLUGIN" \
     --memo-z3-path "$ROOT/build/sail-plugin/z3-cache" \
     --isakit --isakit-check -o "$ROOT/build/sail-plugin/constructs.msgpack" \
     constructs.sail
+
+if [ "${1-}" = tools ]; then
+    exit
+fi
 
 cd "$ROOT/external/sail-riscv/model"
 opam exec --switch="$SWITCH" -- sail -plugin "$PLUGIN" \

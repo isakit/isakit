@@ -1,13 +1,11 @@
 ; RUN: rm -rf %t && mkdir -p %t
-; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
-; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec > /dev/null
-; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/add.msgpack %S/Inputs/add.isa
+; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %x86_extracted %t/add.msgpack %S/Inputs/add.isa
 ; RUN: not isakit-import %t/add.msgpack -o %t/add.mlir 2>&1 | FileCheck %s
 ; CHECK: error: 2 declarations could not be imported
 ; RUN: isakit --spec %t/add.mlir --config %S/Inputs/add.yaml --namespace X86 \
 ; RUN:   --lean-project %t/lean --lean-tests 50
 ; RUN: cd %t/lean && %lake build
-; REQUIRES: iii-serialize, intel-sdm, lean
+; REQUIRES: x86-spec, iii-serialize, lean
 
 ; The Lean model of the register form of ADD elaborates, with checks against
 ; the static IR.

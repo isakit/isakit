@@ -9,7 +9,9 @@
 # plugin sources restores the latest cache and rebuilds only what changed. The
 # cache is saved before the Arm specification is downloaded, and the Arm and
 # Intel specifications are fetched from their vendors in every run, so that
-# neither is stored in a cache or an artifact.
+# neither is stored in a cache or an artifact. The z3 results that Sail
+# memoizes for the RISC-V model are cached on their own and saved after every
+# successful run.
 name: CI
 
 on:
@@ -80,7 +82,6 @@ jobs:
             build/iii-serialize
             build/sail-plugin
             external/herdtools7
-            external/sail-riscv-z3-cache
           key: &tools-key tools-${{ env.OPAM_VERSION }}-${{ hashFiles('setup-intel.sh', 'setup-aslref.sh', 'setup-sail.sh', 'spec/x86_64/serialize/**', 'sail-plugin/**') }}
           restore-keys: tools-${{ env.OPAM_VERSION }}-
 
@@ -93,7 +94,7 @@ jobs:
           fi
           ./setup-intel.sh tools
           opam exec --switch=isakit-intel -- ./setup-aslref.sh tools
-          ./setup-sail.sh
+          ./setup-sail.sh tools
           opam clean -a -s -c --logs
 
       - if: steps.tools.outputs.cache-hit != 'true'
@@ -101,6 +102,12 @@ jobs:
         with:
           path: *tools
           key: *tools-key
+
+      - uses: actions/cache@v4
+        with:
+          path: external/sail-riscv-z3-cache
+          key: sail-z3-${{ github.run_id }}
+          restore-keys: sail-z3-
 
       - name: Download the Arm specification
         run: opam exec --switch=isakit-intel -- ./setup-aslref.sh

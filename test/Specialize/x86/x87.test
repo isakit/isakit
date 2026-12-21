@@ -2,15 +2,11 @@
 ; that the configuration cuts, agree with interpreter mode, and give a C model
 ; that, with the x87 cuts of the runtime, computes the status word, the
 ; registers, and the flags of the processor that runs the test.
-; REQUIRES: iii-serialize, intel-sdm, c-compiler, x86_64-linux
+; REQUIRES: x86-spec, c-compiler, x86_64-linux
 ; RUN: rm -rf %t && mkdir -p %t/c
-; RUN: %python %isakit_src/spec/x86_64/extract.py %intel_sdm %t/spec > /dev/null
-; RUN: %python %isakit_src/spec/x86_64/decoder.py %t/spec 2> /dev/null
-; RUN: %python %isakit_src/spec/x86_64/encodings.py %t/spec %t/tree.json 2> /dev/null
-; RUN: env III_SERIALIZE=%iii_serialize ISA_PATH=%isa_tools %isakit_src/spec/x86_64/serialize.sh %t/spec %t/x86.msgpack
-; RUN: not isakit-import %t/x86.msgpack -o %t/x86.mlir 2> /dev/null
+; RUN: not isakit-import %x86_ast -o %t/x86.mlir 2> /dev/null
 ; RUN: isakit-spec %t/x86.mlir --config %S/Inputs/x87.yaml \
-; RUN:   --encodings %t/tree.json --check 30 -o %t/x87.static.mlir
+; RUN:   --encodings %x86_encodings --check 30 -o %t/x87.static.mlir
 ; RUN: FileCheck %s < %t/x87.static.mlir
 ; RUN: isakit %t/x87.static.mlir --emit=c -o %t/c/model.c
 ; RUN: %cc -O1 -w -I%t/c %t/c/model.c %isakit_src/runtime/x86_64/x87.c \

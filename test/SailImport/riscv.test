@@ -1,13 +1,12 @@
-; RUN: cd %sail_riscv/model && %sail --strict-var --strict-bitvector --strict-exponentials --memo-z3-path %sail_riscv_z3 --isakit -o %t.msgpack --isakit-encodings %t.json --isakit-encodings-xlen 64 --all-modules riscv.sail_project %isakit_src/spec/riscv/isakit.sail_project
-; RUN: isakit --encodings %t.json --encodings-of itype | FileCheck %s --check-prefix=ITYPE
-; RUN: isakit --encodings %t.json --encodings-of LR_W_AQ | FileCheck %s --check-prefix=NAMES
-; RUN: isakit --encodings %t.json --encodings-of MUL | FileCheck %s --check-prefix=MUL
-; RUN: isakit --encodings %t.json --encodings-of 'xxxxxxxxxxxxxxxx 001 x xxxxx xxxxx 01' | FileCheck %s --check-prefix=COMPRESSED
-; RUN: isakit --encodings %t.json --encodings-of 'xxxxxxx xxxxx xxxxx 000 xxxxx 0000111' | FileCheck %s --check-prefix=LOADS
-; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/addi.yaml --check 100 --emit mlir 2>%t.err | FileCheck %s
-; RUN: isakit --spec %t.msgpack --encodings %t.json --config %isakit_src/spec/riscv/rv64.yaml --select ADDI --check 100 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYMBOLIC
-; RUN: isakit --spec %t.msgpack --encodings %t.json --config %S/Inputs/riscv-user.yaml --check 50 --emit mlir 2>%t.err | FileCheck %s --check-prefix=USER
-; REQUIRES: sail, sail-riscv
+; RUN: isakit --encodings %riscv_encodings --encodings-of itype | FileCheck %s --check-prefix=ITYPE
+; RUN: isakit --encodings %riscv_encodings --encodings-of LR_W_AQ | FileCheck %s --check-prefix=NAMES
+; RUN: isakit --encodings %riscv_encodings --encodings-of MUL | FileCheck %s --check-prefix=MUL
+; RUN: isakit --encodings %riscv_encodings --encodings-of 'xxxxxxxxxxxxxxxx 001 x xxxxx xxxxx 01' | FileCheck %s --check-prefix=COMPRESSED
+; RUN: isakit --encodings %riscv_encodings --encodings-of 'xxxxxxx xxxxx xxxxx 000 xxxxx 0000111' | FileCheck %s --check-prefix=LOADS
+; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %isakit_src/spec/riscv/addi.yaml --check 100 --emit mlir 2>%t.err | FileCheck %s
+; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %isakit_src/spec/riscv/rv64.yaml --select ADDI --check 100 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYMBOLIC
+; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %S/Inputs/riscv-user.yaml --check 50 --emit mlir 2>%t.err | FileCheck %s --check-prefix=USER
+; REQUIRES: riscv-spec
 
 ; The operations of the class itype are encodings of their own, and the prefetch hints
 ; take their words from ORI.
