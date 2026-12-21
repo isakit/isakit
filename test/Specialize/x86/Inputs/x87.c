@@ -9,6 +9,7 @@
 // operations take operands in the domains where the processor defines them,
 // their results agree within 2^-60 relative, and the status words agree
 // except C1, which the processor computes in its own way.
+#define _DEFAULT_SOURCE
 #include "model.h"
 
 #include <math.h>
