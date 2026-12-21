@@ -1,12 +1,13 @@
 # ISAKit
 
-ISAKit provides scalable compiler infrastructure for doing
-formal methods work with authoritative, vendor-supplied ISA specifications. It is
-an MLIR-based compiler for ISA specification languages that can convert
-semantics into Lean and SMT-LIB for use in interactive and automated proofs, or
-C for simulation and testing. ISAKit uses partial evaluation to reduce large
-specifications to just the necessary semantics on a case-by-case basis, making
-it possible to use official specifications for ISA semantics in proofs.
+ISAKit provides scalable compiler infrastructure for doing formal methods work
+with authoritative, vendor-supplied instruction set architecture (ISA)
+specifications. It is an MLIR-based compiler for ISA specification languages
+that can convert semantics into Lean and SMT-LIB for use in interactive and
+automated proofs, or C for simulation and testing. ISAKit uses partial
+evaluation to reduce large specifications to just the necessary semantics on a
+case-by-case basis, making it possible to use official specifications for ISA
+semantics in proofs.
 
 ISAKit supports Arm's Architecture Specification Language (ASL), Intel's ISA Specification
 Language (ISL), and Sail, and can
@@ -58,8 +59,7 @@ Beyond some simple examples listed below, we also have some larger demos:
 1. [isakit/aws-lc-proofs](https://github.com/isakit/aws-lc-proofs): Example
 Lean proofs of the correctness of various routines from the
 [AWS-LC](https://github.com/aws/aws-lc) cryptography library. This demo
-displays ISAKit on production-grade software, providing real-world formal
-verification.
+showcases ISAKit on AArch64 and x86-64 production-grade software.
 
 2. [isakit/qbe-equiv](https://github.com/isakit/qbe-equiv): Example SMT proofs that
 perform cross-ISA equivalence checks on QBE code generation. This demo uses an
@@ -96,7 +96,9 @@ $ isakit --target=aarch64 --asm='add x3, x2, #5' --list
 ADD_64_addsub_imm  10010001000000000001010001000011  ADD (immediate), 64-bit  ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}
 ```
 
-You can ask for the semantics with certain bits in the encoding marked as symbolic:
+You can ask for the semantics with certain bits in the encoding marked as
+symbolic, for example the add instruction from above but with a symbolic
+immediate instead of `5`:
 
 ```
 $ isakit --target=aarch64 --select='1 0 0 100010 0 xxxxxxxxxxxx 00010 00011' --emit=c
@@ -119,13 +121,14 @@ isakit_outcome isakit_root_ADD_64_addsub_imm(struct isakit_state *s, uint32_t in
 You can mark any bit symbolic. If you mark all bits as symbolic, you'll end up
 with a [full ISA simulator](#simulation). However, by default `--select` uses
 no configuration for setting implementation-defined values from the spec,
-causing the specializer to produce errors for certain instructions, and for the
-fully general model. We currently support user-level cuts of the ISA (see
-the [AArch64 configs](spec/aarch64)), so for example to get a full user-level
-ISA simulator you can use the [linux-user](spec/aarch64/linux-user.yaml) config, which sets the encoding
-to all `xxx`, but also specifies implementation-defined values and features.
+preventing the specializer from generating the full model without more
+information. We currently provide user-level cuts of the ISA (see the [AArch64
+configs](spec/aarch64)), so for example to get a full user-level ISA simulator
+you can use the [linux-user](spec/aarch64/linux-user.yaml) config, which sets
+the encoding to all `xxx`, but also specifies the implementation-defined values
+and features necessary to get usable semantics.
 
-## Lean Proof about Arm ADD
+## Lean Proof Example
 
 Here is how you would prove that `ADD X3, X2, #n` results in a machine state of
 `X3 = X2 + n`.
@@ -148,8 +151,8 @@ encodings:
     name: add_x3_x2
 ```
 
-Be careful, if you mark too much as symbolic you will get a full AArch64 ISA
-simulator in Lean, which may be overkill for your use-case.
+Be careful, if you mark too much as symbolic you can end up with a full AArch64
+ISA simulator in Lean, which would be impractical for this example.
 
 ```
 isakit --target=aarch64 --config=add.yaml --namespace=A64 -o A64.lean
@@ -218,7 +221,9 @@ make -C a64-sim -j$(nproc)
 
 Building the simulator requires clang 18 or newer for `_BitInt` support (on
 AArch64 hosts, with `-Xclang -fexperimental-max-bitint-width=8388608`). The
-result is a single executable, `a64-sim/isakit-user`.
+result is a single executable, `a64-sim/isakit-user`. The simulator uses
+a small Linux runtime like `qemu-user` that provides a small set of Linux
+system calls so it can run simple Linux binaries.
 
 Now you can compile and run a hello world program as a static AArch64 executable:
 
@@ -241,7 +246,7 @@ This should print `Hello, world!`.
 </details>
 
 Generated simulators have been tested on the GCC torture suite and a subset of
-the LLVM test suite (programs that don't run too long), as well as Coremark.
+the LLVM test suite (programs that don't run too long), as well as CoreMark.
 See [isakit/isakit-test-suite](https://github.com/isakit/isakit-test-suite) for
 details. Once full-system simulation is implemented and tested it will also be
 possible to generate a full-system simulator that boots Linux.
@@ -298,10 +303,11 @@ toolchain directory (or otherwise specified via `--sysroot` or
 
 Since the x86-64 and AArch64 specifications don't seem to allow redistribution,
 we provide prebuilt tools to process them into the ISAKit serialized format
-instead of the format itself (it would be great to get a license from Arm/Intel
-allowing redistribution of certain specification snapshots, like Sail appears
-to have). The `isakit-sysroot` binary can automatically download the
-specifications from the vendor and process them into the ISAKit format.
+instead of the prebuilt specifications themselves (it would be great to get a
+license from Arm/Intel allowing redistribution of certain specification
+snapshots, like Sail appears to have). The `isakit-sysroot` binary can
+automatically download the specifications from the vendor and process them into
+the ISAKit format.
 
 
 ```sh
@@ -313,13 +319,6 @@ isakit-0.1.0-linux-x86_64/bin/isakit-sysroot # builds the AArch64 and x86-64 spe
 
 You can check where `isakit` looks for the sysroot with `isakit
 --print-sysroot`.
-
-To build the specification processing tools and the sysroot from source and add
-it to a prebuilt toolchain, run
-
-```
-dist/sysroot.sh isakit-0.1.0-linux-x86_64/share/isakit/sysroot
-```
 
 ## Building from source
 
@@ -336,6 +335,13 @@ run the setup scripts before configuring ISAKit.
 ./setup-aslref.sh
 ./setup-sail.sh
 ./setup-intel.sh
+```
+
+To build the specification processing tools and the sysroot from source and add
+it to a prebuilt toolchain, run
+
+```
+dist/sysroot.sh isakit-0.1.0-linux-x86_64/share/isakit/sysroot
 ```
 
 ### Build LLVM/MLIR
@@ -440,8 +446,8 @@ project on the roadmap to formally verify ISAKit itself.
 * Expand partial evaluation to efficiently handle extensions like SVE/SVE2,
 RVV, AVX, FEAT_MOPS, etc...
 
-* Full system support, for AArch64 and RISC-V, so that proofs about kernels
-or system mode can be written.
+* Full system support, for AArch64 and RISC-V, and possibly x86-64 (needs more
+supplemental code), so that proofs about kernels or system mode can be written.
 
 * Write a short paper about the design and implementation approach. If you write
 a paper about a project that uses ISAKit, please check back here for citation
