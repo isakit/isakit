@@ -30,6 +30,11 @@
 // CHECK-SAME: !isa.enum<"Outcome", ["Retired", "Unpinned"]>
 // CHECK: comb.icmp eq
 
+// A copy of another global compares the pinned bits at run time.
+// CHECK-LABEL: func.func @copy_record(
+// CHECK-SAME: !isa.enum<"Outcome", ["Retired", "Unpinned"]>
+// CHECK: comb.icmp eq
+
 // A pattern must have the width of its bitvector.
 // WIDTH: specialization error: invalid value 000xx01 for Ctrl
 
@@ -39,6 +44,9 @@
 var Ctrl : bits(8);
 var A : array[[4]] of bits(8);
 var Out : bits(8);
+type Pair of record { b : bits(4) };
+var PA : Pair;
+var PB : Pair;
 type Trap of exception { code: integer };
 
 func instr_mode(instruction: bits(32))
@@ -66,6 +74,11 @@ end;
 func instr_write_any(instruction: bits(32))
 begin
   Ctrl = instruction[7:0];
+end;
+
+func instr_copy_record(instruction: bits(32))
+begin
+  PA = PB;
 end;
 
 func main() => integer
