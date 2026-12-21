@@ -100,3 +100,25 @@ architecture-specific files such as the floating-point cuts (`float.c`), the
 x87 operations of x86-64 (`x86_64/x87.c`), and `riscv64/hwprobe.c`. The
 simulator tests in `test/C` (`user-mode.test`, `riscv-user.test`,
 `x86-user.test`) run programs through generated models.
+
+`runtime/riscv64-system` is the system-mode runtime of RISC-V, which
+`--c-runtime=system` selects and which shares only `riscv64/float.c` with the
+user-mode one. It calls the roots of `spec/riscv/system-roots.yaml` for the
+architecture, so that traps, interrupts, and page walks are those of the
+model:
+
+* `main.c` loads an ELF file at its physical addresses and runs the step loop.
+  An exception, from a fetch, the `isakit_trap` cut, or an instruction that
+  the model does not decode, goes to `take_exception`. `take_interrupt` runs
+  only when its inputs may have changed, which is after a tick of the timer, a
+  write to a device, a trap, and an instruction with the SYSTEM opcode. Time is
+  the count of steps, and a WFI advances it to the next timer interrupt.
+* `translate.c` defines the cut `translateAddr` as a cache of the translation
+  roots, with an entry for each page, kind of access, privilege, and value of
+  the SUM and MXR bits. `flush_TLB` and a change of `satp`, `menvcfg`, or
+  `senvcfg` empty it. The TLB of the model itself is cut and never hits.
+* `devices.c` holds the RAM, the CLINT, a 16550 serial port without
+  an interrupt line, and the `tohost` word of test programs.
+
+`test/C/riscv-system.test` runs a program of its own, and
+`test/C/riscv-tests.test` the programs of riscv-tests.

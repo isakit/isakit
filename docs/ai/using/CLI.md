@@ -64,7 +64,8 @@ The backend is chosen with `--emit=mlir|lean|smt|c` or from the extension of
 | `--smt-prefix=P` | SMT-LIB relation whose symbols start with `P` and that sets no logic, for concatenating relations |
 | `-o FILE.c`, `--c-parts=N` | C model, with roots spread over N files |
 | `--emit=c` without `-o` | C model on standard output, as one source with the header inline |
-| `--c-project=DIR` | C model, the user-mode runtime, and a Makefile that builds `isakit-user` |
+| `--c-project=DIR` | C model, a runtime, and a Makefile that builds `isakit-user` |
+| `--c-runtime=system` | with `--c-project`, the system-mode runtime of RISC-V, which builds `isakit-system` |
 | `--c-checks=N` | program that checks the C model against the interpreter |
 | `-o FILE.mlir` | static IR |
 

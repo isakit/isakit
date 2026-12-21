@@ -9,7 +9,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "riscv64.h"
+#include "model.h"
 
 #include "../softfloat/softfloat.h"
 

@@ -37,6 +37,7 @@ corresponding lit feature is available (see `test/lit.cfg.py`).
 | `aslref`, `arm-asl` | `setup-aslref.sh` has run |
 | `iii`, `iii-serialize`, `intel-sdm` | `setup-intel.sh` has run |
 | `sail`, `sail-riscv` | `setup-sail.sh` has run |
+| `riscv-tests` | `setup-riscv-tests.sh` has run |
 | `c-compiler`, `aarch64-cc`, `riscv-cc`, `x86_64-cc`, `x86_64-linux` | host and cross compilers for runtime and simulator tests |
 
 The main kinds of test are:

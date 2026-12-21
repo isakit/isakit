@@ -1,0 +1,63 @@
+# The instructions of the program of riscv-system.test: the integer
+# instructions, the privileged ones, and the accesses to the CSRs it names,
+# with the roots that the system runtime calls.
+include: ../../../spec/riscv/system-roots.yaml
+encodings:
+  - I
+  - M
+  - C
+  - AMOSWAP_D
+  - encoding: '001100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mstatus
+  - encoding: '001100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mstatus
+  - encoding: '001100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mtvec
+  - encoding: '001100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mtvec
+  - encoding: '001101000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mepc
+  - encoding: '001101000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mepc
+  - encoding: '001101000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcause
+  - encoding: '001101000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcause
+  - encoding: '001101000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mtval
+  - encoding: '001101000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mtval
+  - encoding: '001100000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mie
+  - encoding: '001100000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mie
+  - encoding: '001100000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_medeleg
+  - encoding: '001100000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_medeleg
+  - encoding: '101100000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_minstret
+  - encoding: '101100000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_minstret
+  - encoding: '000110000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_satp
+  - encoding: '000110000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_satp
+  - encoding: '000100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_stvec
+  - encoding: '000100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_stvec
+  - encoding: '000101000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sepc
+  - encoding: '000101000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sepc
+  - encoding: '000101000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_scause
+  - encoding: '000101000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_scause
+  - encoding: '000101000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_stval
+  - encoding: '000101000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_stval
+  - encoding: '001100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mstatus

@@ -1,0 +1,16 @@
+; The programs of riscv-tests pass on the system simulator, in physical memory
+; and, for the user-level instructions, in user mode under a kernel that pages
+; on demand.
+; REQUIRES: riscv-spec, c-compiler, riscv-cc, riscv-tests
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
+; RUN:   --config=%S/Inputs/riscv-tests.yaml --c-project=%t.dir/emu \
+; RUN:   --c-runtime=system
+; RUN: make -s -j4 -C %t.dir/emu CC="%cc"
+; RUN: env JOBS=4 %S/Inputs/riscv-system/riscv-tests.sh build %riscv_tests \
+; RUN:   %t.dir/programs %riscv_cc
+; RUN: env JOBS=4 %S/Inputs/riscv-system/riscv-tests.sh run %t.dir/programs \
+; RUN:   %t.dir/emu/isakit-system | FileCheck %s
+
+; CHECK-NOT: FAIL
+; CHECK: 331 pass

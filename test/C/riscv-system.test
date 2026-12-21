@@ -1,0 +1,81 @@
+; The RISC-V system runtime runs a bare-metal program on a C model of the
+; sail-riscv model, whose roots take the traps and translate the addresses.
+; REQUIRES: riscv-spec, c-compiler, riscv-cc
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: not isakit --spec=%riscv_ast --encodings=%riscv_encodings \
+; RUN:   --config=%S/Inputs/riscv-system.yaml --c-runtime=system --emit=c 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=PROJECT
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
+; RUN:   --config=%S/Inputs/riscv-system.yaml --c-project=%t.dir/emu \
+; RUN:   --c-runtime=system --c-checks=100
+; RUN: FileCheck %s --check-prefix=MAKE < %t.dir/emu/Makefile
+; RUN: make -s -j4 -C %t.dir/emu CC="%cc" all check \
+; RUN:   | FileCheck %s --check-prefix=CHECKS
+; RUN: %riscv_cc -O2 -march=rv64imac_zicsr_zifencei -mcmodel=medany \
+; RUN:   -ffreestanding -fno-builtin -T %S/Inputs/riscv-system/link.ld \
+; RUN:   %S/Inputs/riscv-system/start.S %S/Inputs/riscv-system/program.c \
+; RUN:   -o %t.dir/program
+; RUN: %t.dir/emu/isakit-system -n 100000 %t.dir/program \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM
+; RUN: %t.dir/emu/isakit-system -t -n 100000 %t.dir/program 2>&1 >/dev/null \
+; RUN:   | FileCheck %s --check-prefix=TRACE
+; RUN: not %t.dir/emu/isakit-system -n 100 %t.dir/program 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=LIMIT
+
+; The program is position independent, so it also runs from a file linked at
+; address 0, and from one whose virtual addresses are not its physical ones.
+; RUN: %riscv_cc -O2 -march=rv64imac_zicsr_zifencei -mcmodel=medany \
+; RUN:   -ffreestanding -fno-builtin -T %S/Inputs/riscv-system/link.ld \
+; RUN:   %S/Inputs/riscv-system/start.S %S/Inputs/riscv-system/program.c \
+; RUN:   -Wl,-pie,--defsym=base=0 -o %t.dir/pie
+; RUN: %t.dir/emu/isakit-system -n 100000 %t.dir/pie \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM
+; RUN: %riscv_cc -O2 -march=rv64imac_zicsr_zifencei -mcmodel=medany \
+; RUN:   -ffreestanding -fno-builtin -T %S/Inputs/riscv-system/link.ld \
+; RUN:   %S/Inputs/riscv-system/start.S %S/Inputs/riscv-system/program.c \
+; RUN:   -Wl,--defsym=base=0xffffffff80000000,--defsym=load=0x80000000 \
+; RUN:   -o %t.dir/high
+; RUN: %t.dir/emu/isakit-system -n 100000 %t.dir/high \
+; RUN:   | FileCheck %s --check-prefix=PROGRAM
+
+; PROJECT: --c-runtime requires --c-project
+
+; The project has the system runtime and the floating-point cuts of the
+; user-mode one.
+; MAKE: RUNTIME = runtime/riscv64-system/cuts.c runtime/riscv64-system/devices.c runtime/riscv64-system/main.c runtime/riscv64-system/translate.c runtime/riscv64/float.c runtime/softfloat/extF80_roundToInt.c
+; MAKE: all: isakit-system
+
+; CHECKS: 100 of 100 checks passed
+
+; PROGRAM: hello
+; PROGRAM-NEXT: machine cause 0000000000000002
+; PROGRAM-NEXT: machine value 00000000c0001073
+; PROGRAM-NEXT: machine cause 0000000000000007
+; PROGRAM-NEXT: misaligned 0000000000000001
+; PROGRAM-NEXT: empty 0000000000000002
+; PROGRAM-NEXT: none 0000000000000001
+; PROGRAM-NEXT: accepted 0000000000000001
+; PROGRAM-NEXT: woken 0000000000000001
+; PROGRAM-NEXT: ticks 0000000000000001
+; PROGRAM-NEXT: waited 0000000000000001
+; PROGRAM-NEXT: supervisor cause 000000000000000d
+; PROGRAM-NEXT: supervisor value 0000000040001008
+; PROGRAM-NEXT: first 0000000000000011
+; PROGRAM-NEXT: written 0000000000000033
+; PROGRAM-NEXT: second 0000000000000022
+; PROGRAM-NEXT: machine cause 0000000000000007
+; PROGRAM-NEXT: machine value 0000000040002000
+; PROGRAM-NEXT: machine cause 0000000000000005
+; PROGRAM-NEXT: machine value 00000000c0000000
+; PROGRAM-NEXT: machine cause 0000000000000009
+; PROGRAM-NEXT: instret grows 0000000000000001
+
+; TRACE: isakit-system: exception 2, value 0xc0001073, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} in machine mode
+; TRACE-NEXT: isakit-system: exception 7,
+; TRACE-NEXT: isakit-system: interrupt 7,
+; TRACE-NEXT: isakit-system: exception 13, value 0x40001008, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} in supervisor mode
+; TRACE-NEXT: isakit-system: exception 7, value 0x40002000,
+; TRACE-NEXT: isakit-system: exception 5, value 0xc0000000,
+; TRACE-NEXT: isakit-system: exception 9, value 0x0,
+
+; LIMIT: isakit-system: the limit of steps was reached at PC 0x{{[0-9a-f]+}} after 100 steps

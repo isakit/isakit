@@ -1,0 +1,166 @@
+# The instructions of the programs of riscv-tests that riscv-tests.test runs:
+# those of linux-system.yaml, with only the CSR instructions that the programs
+# hold.
+include: ../../../spec/riscv/system-roots.yaml
+encodings:
+  - I
+  - M
+  - A
+  - C
+  - Zifencei
+  - B
+  - Zicond
+  - Zicbom
+  - Zicboz
+  - Zicbop
+  - FD
+  - encoding: '000000000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_fflags
+  - encoding: '000000000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_fflags
+  - encoding: '000000000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_fflags
+  - encoding: '000000000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_frm
+  - encoding: '000000000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_fcsr
+  - encoding: '000000000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_fcsr
+  - encoding: '000000000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_fcsr
+  - encoding: '000100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sstatus
+  - encoding: '000100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sstatus
+  - encoding: '000100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sstatus
+  - encoding: '000100000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sstatus
+  - encoding: '000100000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sie
+  - encoding: '000100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_stvec
+  - encoding: '000100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_stvec
+  - encoding: '000100000110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_scounteren
+  - encoding: '000100000110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_scounteren
+  - encoding: '000100000110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_scounteren
+  - encoding: '000101000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sscratch
+  - encoding: '000101000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sscratch
+  - encoding: '000101000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sscratch
+  - encoding: '000101000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_sscratch
+  - encoding: '000101000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sscratch
+  - encoding: '000101000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sscratch
+  - encoding: '000101000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sepc
+  - encoding: '000101000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sepc
+  - encoding: '000101000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_scause
+  - encoding: '000101000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_stval
+  - encoding: '000101000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sip
+  - encoding: '000110000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_satp
+  - encoding: '000110000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_satp
+  - encoding: '000110000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_satp
+  - encoding: '001100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mstatus
+  - encoding: '001100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mstatus
+  - encoding: '001100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mstatus
+  - encoding: '001100000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mstatus
+  - encoding: '001100000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mstatus
+  - encoding: '001100000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_misa
+  - encoding: '001100000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_misa
+  - encoding: '001100000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_misa
+  - encoding: '001100000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_medeleg
+  - encoding: '001100000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_medeleg
+  - encoding: '001100000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mideleg
+  - encoding: '001100000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mideleg
+  - encoding: '001100000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mie
+  - encoding: '001100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mtvec
+  - encoding: '001100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mtvec
+  - encoding: '001100000110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mcounteren
+  - encoding: '001100100000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mcountinhibit
+  - encoding: '001101000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mscratch
+  - encoding: '001101000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mscratch
+  - encoding: '001101000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mscratch
+  - encoding: '001101000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mscratch
+  - encoding: '001101000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mscratch
+  - encoding: '001101000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mscratch
+  - encoding: '001101000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mepc
+  - encoding: '001101000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mepc
+  - encoding: '001101000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mepc
+  - encoding: '001101000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcause
+  - encoding: '001101000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mtval
+  - encoding: '001101000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mip
+  - encoding: '101100000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_minstret
+  - encoding: '101100000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_minstret
+  - encoding: '110000000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_cycle
+  - encoding: '110000000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_cycle
+  - encoding: '110000000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_cycle
+  - encoding: '110000000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_cycle
+  - encoding: '110000000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_cycle
+  - encoding: '110000000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_instret
+  - encoding: '110000000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_instret
+  - encoding: '110000000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_instret
+  - encoding: '110000000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_instret
+  - encoding: '111100010001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mvendorid
+  - encoding: '111100010010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_marchid
+  - encoding: '111100010011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mimpid
+  - encoding: '111100010100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhartid

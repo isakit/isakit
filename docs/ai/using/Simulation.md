@@ -32,6 +32,33 @@ architecture with the ELF loader, the step loop, and the definitions of the
 model's cuts. RISC-V and x86-64 use Berkeley SoftFloat (`runtime/softfloat`)
 for the floating-point operations that their configurations cut.
 
+## System-mode simulator
+
+With `--c-runtime=system`, `--c-project` builds `DIR/isakit-system`, which runs
+a bare-metal RISC-V program from reset in machine mode, with supervisor and
+user mode, Sv39, and timer interrupts.
+
+```
+isakit --target=riscv64 \
+    --config=$(isakit --print-sysroot)/riscv64/configs/linux-system.yaml \
+    --c-project=rv64-sys --c-runtime=system
+make -C rv64-sys -j$(nproc)
+./rv64-sys/isakit-system [-m MIB] [-n STEPS] [-t] ./program
+```
+
+The program is an ELF executable whose segments have physical addresses in the
+RAM, which starts at `0x80000000`. `-m` sets the size of the RAM, `-n` stops
+with an error after a number of steps, and `-t` reports each trap. The machine
+has a CLINT at `0x2000000` with a 10 MHz timer and a 16550 serial port at
+`0x10000000`, which has no interrupt line and must be polled. Timer ticks count
+instructions, so a run without input is repeatable. A position-independent
+executable linked at address 0 is loaded at the start of the RAM. A program
+with the symbol `tohost` ends the run by storing an odd value there, whose
+upper bits are the exit status, as the programs of riscv-tests do. The
+configuration must include `system-roots.yaml`, as `linux-system.yaml` does.
+
+## Checks
+
 `--c-checks=N` adds a program that compares the C model with the interpreter on
 random inputs, which is the way to find disagreements between the C backend
 and the specification.

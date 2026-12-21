@@ -208,6 +208,13 @@ if cc and shutil.which("ld.lld"):
             )
         )
 
+# The programs of riscv-tests run on the system-mode runtime after
+# setup-riscv-tests.sh has checked them out.
+riscv_tests = os.path.join(config.isakit_src_root, "external", "riscv-tests")
+if os.path.exists(os.path.join(riscv_tests, "env", "v", "vm.c")):
+    config.available_features.add("riscv-tests")
+    config.substitutions.append(("%riscv_tests", riscv_tests))
+
 # The user-mode runtime runs programs built by an AArch64 Linux compiler.
 aarch64_cc = shutil.which("aarch64-linux-gnu-gcc")
 if aarch64_cc:
