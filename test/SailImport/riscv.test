@@ -6,6 +6,7 @@
 ; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %isakit_src/spec/riscv/addi.yaml --check 100 --emit mlir 2>%t.err | FileCheck %s
 ; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %isakit_src/spec/riscv/rv64.yaml --select ADDI --check 100 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYMBOLIC
 ; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %S/Inputs/riscv-user.yaml --check 50 --emit mlir 2>%t.err | FileCheck %s --check-prefix=USER
+; RUN: isakit --spec %riscv_ast --encodings %riscv_encodings --config %S/Inputs/riscv-system.yaml --check 50 --emit mlir 2>%t.err | FileCheck %s --check-prefix=SYSTEM
 ; REQUIRES: riscv-spec
 
 ; The operations of the class itype are encodings of their own, and the prefetch hints
@@ -79,3 +80,38 @@
 ; USER-SAME: -> (!isa.enum<"Outcome", ["Cut_isakit_trap", "Retired"]>
 ; USER: %[[TWO:.*]] = hw.constant 2 : i64
 ; USER: comb.add %{{.*}}, %[[TWO]] : i64
+
+; In system mode the privilege holds one of the modes of the hart, and loads,
+; stores, and atomics reach memory through the cut of address translation.
+; SYSTEM-LABEL: func.func @LD(
+; SYSTEM-SAME: isa.input = "global:cur_privilege", isa.labels = ["User", "Supervisor", "Machine"]
+; SYSTEM: isa.cut @translateAddr(
+; SYSTEM: isa.cut @mem_read(
+; SYSTEM-LABEL: func.func @SD(
+; SYSTEM: isa.cut @translateAddr(
+; SYSTEM: isa.cut @mem_write_value(
+; SYSTEM-LABEL: func.func @LR_D(
+; SYSTEM: isa.cut @translateAddr(
+; SYSTEM: isa.cut @load_reservation(
+; SYSTEM-LABEL: func.func @AMOADD_D(
+; SYSTEM: isa.cut @translateAddr(
+; SYSTEM: isa.cut @mem_write_value(
+
+; MRET and SRET retire to the privilege that mstatus holds, and WFI waits.
+; SYSTEM-LABEL: func.func @MRET(
+; SYSTEM-SAME: "Retired"
+; SYSTEM-SAME: isa.output = "global:cur_privilege"
+; SYSTEM-LABEL: func.func @SRET(
+; SYSTEM-SAME: "Retired"
+; SYSTEM-SAME: isa.output = "global:cur_privilege"
+; SYSTEM-LABEL: func.func @WFI(
+; SYSTEM-SAME: "Cut_isakit_unretired"
+
+; Writes of mstatus and satp retire with the legalized values. A write of
+; mstatus keeps the bits that system.yaml pins without a test at run time.
+; SYSTEM-LABEL: func.func @csrrw_mstatus(
+; SYSTEM-SAME: -> (!isa.enum<"Outcome", ["Cut_isakit_trap", "Retired"]>
+; SYSTEM-SAME: isa.output = "global:mstatus.bits"
+; SYSTEM-LABEL: func.func @csrrw_satp(
+; SYSTEM-SAME: "Retired"
+; SYSTEM-SAME: isa.output = "global:satp"

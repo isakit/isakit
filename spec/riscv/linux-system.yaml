@@ -1,0 +1,1528 @@
+# The instructions that a Linux system runs on the hart of system.yaml: the
+# integer instructions of integer.yaml, the single- and double-precision
+# floating-point instructions with Zfa and Zfhmin as in linux-user.yaml, the
+# privileged instructions, and the Zicsr instructions on each CSR that the
+# hart implements, with one root for each instruction and CSR. SFENCE.VMA is
+# left out, since the operand of the flush of the model's TLB that names the
+# virtual machine has no residual type when the hart has no hypervisor.
+include: system.yaml
+exclude:
+  - SFENCE_VMA
+encodings:
+  - I
+  - M
+  - A
+  - C
+  - Zifencei
+  - Zihintntl
+  - B
+  - Zicond
+  - Zimop
+  - Zcmop
+  - Zihintpause
+  - Zawrs
+  - Zicbom
+  - Zicboz
+  - Zicbop
+  - cfi
+  - FD
+  - encoding: '000000000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_fflags
+  - encoding: '000000000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_fflags
+  - encoding: '000000000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_fflags
+  - encoding: '000000000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_fflags
+  - encoding: '000000000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_fflags
+  - encoding: '000000000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_fflags
+  - encoding: '000000000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_frm
+  - encoding: '000000000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_frm
+  - encoding: '000000000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_frm
+  - encoding: '000000000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_frm
+  - encoding: '000000000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_frm
+  - encoding: '000000000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_frm
+  - encoding: '000000000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_fcsr
+  - encoding: '000000000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_fcsr
+  - encoding: '000000000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_fcsr
+  - encoding: '000000000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_fcsr
+  - encoding: '000000000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_fcsr
+  - encoding: '000000000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_fcsr
+  - encoding: '000100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sstatus
+  - encoding: '000100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sstatus
+  - encoding: '000100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sstatus
+  - encoding: '000100000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_sstatus
+  - encoding: '000100000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sstatus
+  - encoding: '000100000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sstatus
+  - encoding: '000100000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sie
+  - encoding: '000100000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sie
+  - encoding: '000100000100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sie
+  - encoding: '000100000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_sie
+  - encoding: '000100000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sie
+  - encoding: '000100000100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sie
+  - encoding: '000100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_stvec
+  - encoding: '000100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_stvec
+  - encoding: '000100000101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_stvec
+  - encoding: '000100000101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_stvec
+  - encoding: '000100000101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_stvec
+  - encoding: '000100000101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_stvec
+  - encoding: '000100000110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_scounteren
+  - encoding: '000100000110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_scounteren
+  - encoding: '000100000110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_scounteren
+  - encoding: '000100000110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_scounteren
+  - encoding: '000100000110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_scounteren
+  - encoding: '000100000110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_scounteren
+  - encoding: '000100001010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_senvcfg
+  - encoding: '000100001010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_senvcfg
+  - encoding: '000100001010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_senvcfg
+  - encoding: '000100001010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_senvcfg
+  - encoding: '000100001010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_senvcfg
+  - encoding: '000100001010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_senvcfg
+  - encoding: '000101000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sscratch
+  - encoding: '000101000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sscratch
+  - encoding: '000101000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sscratch
+  - encoding: '000101000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_sscratch
+  - encoding: '000101000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sscratch
+  - encoding: '000101000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sscratch
+  - encoding: '000101000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sepc
+  - encoding: '000101000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sepc
+  - encoding: '000101000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sepc
+  - encoding: '000101000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_sepc
+  - encoding: '000101000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sepc
+  - encoding: '000101000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sepc
+  - encoding: '000101000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_scause
+  - encoding: '000101000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_scause
+  - encoding: '000101000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_scause
+  - encoding: '000101000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_scause
+  - encoding: '000101000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_scause
+  - encoding: '000101000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_scause
+  - encoding: '000101000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_stval
+  - encoding: '000101000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_stval
+  - encoding: '000101000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_stval
+  - encoding: '000101000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_stval
+  - encoding: '000101000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_stval
+  - encoding: '000101000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_stval
+  - encoding: '000101000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_sip
+  - encoding: '000101000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sip
+  - encoding: '000101000100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sip
+  - encoding: '000101000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_sip
+  - encoding: '000101000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_sip
+  - encoding: '000101000100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_sip
+  - encoding: '000110000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_satp
+  - encoding: '000110000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_satp
+  - encoding: '000110000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_satp
+  - encoding: '000110000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_satp
+  - encoding: '000110000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_satp
+  - encoding: '000110000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_satp
+  - encoding: '001100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mstatus
+  - encoding: '001100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mstatus
+  - encoding: '001100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mstatus
+  - encoding: '001100000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mstatus
+  - encoding: '001100000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mstatus
+  - encoding: '001100000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mstatus
+  - encoding: '001100000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_misa
+  - encoding: '001100000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_misa
+  - encoding: '001100000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_misa
+  - encoding: '001100000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_misa
+  - encoding: '001100000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_misa
+  - encoding: '001100000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_misa
+  - encoding: '001100000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_medeleg
+  - encoding: '001100000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_medeleg
+  - encoding: '001100000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_medeleg
+  - encoding: '001100000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_medeleg
+  - encoding: '001100000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_medeleg
+  - encoding: '001100000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_medeleg
+  - encoding: '001100000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mideleg
+  - encoding: '001100000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mideleg
+  - encoding: '001100000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mideleg
+  - encoding: '001100000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mideleg
+  - encoding: '001100000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mideleg
+  - encoding: '001100000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mideleg
+  - encoding: '001100000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mie
+  - encoding: '001100000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mie
+  - encoding: '001100000100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mie
+  - encoding: '001100000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mie
+  - encoding: '001100000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mie
+  - encoding: '001100000100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mie
+  - encoding: '001100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mtvec
+  - encoding: '001100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mtvec
+  - encoding: '001100000101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mtvec
+  - encoding: '001100000101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mtvec
+  - encoding: '001100000101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mtvec
+  - encoding: '001100000101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mtvec
+  - encoding: '001100000110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcounteren
+  - encoding: '001100000110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcounteren
+  - encoding: '001100000110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mcounteren
+  - encoding: '001100000110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mcounteren
+  - encoding: '001100000110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mcounteren
+  - encoding: '001100000110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mcounteren
+  - encoding: '001100001010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_menvcfg
+  - encoding: '001100001010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_menvcfg
+  - encoding: '001100001010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_menvcfg
+  - encoding: '001100001010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_menvcfg
+  - encoding: '001100001010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_menvcfg
+  - encoding: '001100001010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_menvcfg
+  - encoding: '001100100000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcountinhibit
+  - encoding: '001100100000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcountinhibit
+  - encoding: '001100100000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mcountinhibit
+  - encoding: '001100100000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mcountinhibit
+  - encoding: '001100100000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mcountinhibit
+  - encoding: '001100100000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mcountinhibit
+  - encoding: '001100100011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent3
+  - encoding: '001100100011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent3
+  - encoding: '001100100011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent3
+  - encoding: '001100100011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent3
+  - encoding: '001100100011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent3
+  - encoding: '001100100011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent3
+  - encoding: '001100100100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent4
+  - encoding: '001100100100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent4
+  - encoding: '001100100100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent4
+  - encoding: '001100100100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent4
+  - encoding: '001100100100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent4
+  - encoding: '001100100100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent4
+  - encoding: '001100100101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent5
+  - encoding: '001100100101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent5
+  - encoding: '001100100101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent5
+  - encoding: '001100100101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent5
+  - encoding: '001100100101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent5
+  - encoding: '001100100101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent5
+  - encoding: '001100100110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent6
+  - encoding: '001100100110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent6
+  - encoding: '001100100110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent6
+  - encoding: '001100100110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent6
+  - encoding: '001100100110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent6
+  - encoding: '001100100110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent6
+  - encoding: '001100100111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent7
+  - encoding: '001100100111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent7
+  - encoding: '001100100111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent7
+  - encoding: '001100100111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent7
+  - encoding: '001100100111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent7
+  - encoding: '001100100111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent7
+  - encoding: '001100101000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent8
+  - encoding: '001100101000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent8
+  - encoding: '001100101000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent8
+  - encoding: '001100101000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent8
+  - encoding: '001100101000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent8
+  - encoding: '001100101000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent8
+  - encoding: '001100101001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent9
+  - encoding: '001100101001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent9
+  - encoding: '001100101001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent9
+  - encoding: '001100101001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent9
+  - encoding: '001100101001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent9
+  - encoding: '001100101001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent9
+  - encoding: '001100101010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent10
+  - encoding: '001100101010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent10
+  - encoding: '001100101010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent10
+  - encoding: '001100101010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent10
+  - encoding: '001100101010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent10
+  - encoding: '001100101010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent10
+  - encoding: '001100101011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent11
+  - encoding: '001100101011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent11
+  - encoding: '001100101011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent11
+  - encoding: '001100101011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent11
+  - encoding: '001100101011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent11
+  - encoding: '001100101011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent11
+  - encoding: '001100101100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent12
+  - encoding: '001100101100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent12
+  - encoding: '001100101100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent12
+  - encoding: '001100101100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent12
+  - encoding: '001100101100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent12
+  - encoding: '001100101100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent12
+  - encoding: '001100101101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent13
+  - encoding: '001100101101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent13
+  - encoding: '001100101101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent13
+  - encoding: '001100101101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent13
+  - encoding: '001100101101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent13
+  - encoding: '001100101101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent13
+  - encoding: '001100101110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent14
+  - encoding: '001100101110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent14
+  - encoding: '001100101110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent14
+  - encoding: '001100101110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent14
+  - encoding: '001100101110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent14
+  - encoding: '001100101110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent14
+  - encoding: '001100101111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent15
+  - encoding: '001100101111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent15
+  - encoding: '001100101111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent15
+  - encoding: '001100101111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent15
+  - encoding: '001100101111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent15
+  - encoding: '001100101111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent15
+  - encoding: '001100110000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent16
+  - encoding: '001100110000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent16
+  - encoding: '001100110000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent16
+  - encoding: '001100110000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent16
+  - encoding: '001100110000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent16
+  - encoding: '001100110000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent16
+  - encoding: '001100110001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent17
+  - encoding: '001100110001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent17
+  - encoding: '001100110001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent17
+  - encoding: '001100110001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent17
+  - encoding: '001100110001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent17
+  - encoding: '001100110001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent17
+  - encoding: '001100110010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent18
+  - encoding: '001100110010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent18
+  - encoding: '001100110010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent18
+  - encoding: '001100110010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent18
+  - encoding: '001100110010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent18
+  - encoding: '001100110010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent18
+  - encoding: '001100110011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent19
+  - encoding: '001100110011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent19
+  - encoding: '001100110011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent19
+  - encoding: '001100110011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent19
+  - encoding: '001100110011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent19
+  - encoding: '001100110011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent19
+  - encoding: '001100110100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent20
+  - encoding: '001100110100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent20
+  - encoding: '001100110100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent20
+  - encoding: '001100110100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent20
+  - encoding: '001100110100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent20
+  - encoding: '001100110100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent20
+  - encoding: '001100110101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent21
+  - encoding: '001100110101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent21
+  - encoding: '001100110101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent21
+  - encoding: '001100110101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent21
+  - encoding: '001100110101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent21
+  - encoding: '001100110101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent21
+  - encoding: '001100110110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent22
+  - encoding: '001100110110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent22
+  - encoding: '001100110110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent22
+  - encoding: '001100110110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent22
+  - encoding: '001100110110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent22
+  - encoding: '001100110110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent22
+  - encoding: '001100110111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent23
+  - encoding: '001100110111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent23
+  - encoding: '001100110111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent23
+  - encoding: '001100110111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent23
+  - encoding: '001100110111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent23
+  - encoding: '001100110111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent23
+  - encoding: '001100111000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent24
+  - encoding: '001100111000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent24
+  - encoding: '001100111000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent24
+  - encoding: '001100111000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent24
+  - encoding: '001100111000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent24
+  - encoding: '001100111000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent24
+  - encoding: '001100111001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent25
+  - encoding: '001100111001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent25
+  - encoding: '001100111001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent25
+  - encoding: '001100111001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent25
+  - encoding: '001100111001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent25
+  - encoding: '001100111001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent25
+  - encoding: '001100111010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent26
+  - encoding: '001100111010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent26
+  - encoding: '001100111010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent26
+  - encoding: '001100111010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent26
+  - encoding: '001100111010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent26
+  - encoding: '001100111010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent26
+  - encoding: '001100111011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent27
+  - encoding: '001100111011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent27
+  - encoding: '001100111011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent27
+  - encoding: '001100111011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent27
+  - encoding: '001100111011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent27
+  - encoding: '001100111011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent27
+  - encoding: '001100111100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent28
+  - encoding: '001100111100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent28
+  - encoding: '001100111100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent28
+  - encoding: '001100111100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent28
+  - encoding: '001100111100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent28
+  - encoding: '001100111100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent28
+  - encoding: '001100111101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent29
+  - encoding: '001100111101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent29
+  - encoding: '001100111101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent29
+  - encoding: '001100111101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent29
+  - encoding: '001100111101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent29
+  - encoding: '001100111101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent29
+  - encoding: '001100111110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent30
+  - encoding: '001100111110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent30
+  - encoding: '001100111110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent30
+  - encoding: '001100111110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent30
+  - encoding: '001100111110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent30
+  - encoding: '001100111110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent30
+  - encoding: '001100111111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmevent31
+  - encoding: '001100111111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmevent31
+  - encoding: '001100111111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmevent31
+  - encoding: '001100111111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmevent31
+  - encoding: '001100111111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmevent31
+  - encoding: '001100111111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmevent31
+  - encoding: '001101000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mscratch
+  - encoding: '001101000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mscratch
+  - encoding: '001101000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mscratch
+  - encoding: '001101000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mscratch
+  - encoding: '001101000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mscratch
+  - encoding: '001101000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mscratch
+  - encoding: '001101000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mepc
+  - encoding: '001101000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mepc
+  - encoding: '001101000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mepc
+  - encoding: '001101000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mepc
+  - encoding: '001101000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mepc
+  - encoding: '001101000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mepc
+  - encoding: '001101000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcause
+  - encoding: '001101000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcause
+  - encoding: '001101000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mcause
+  - encoding: '001101000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mcause
+  - encoding: '001101000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mcause
+  - encoding: '001101000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mcause
+  - encoding: '001101000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mtval
+  - encoding: '001101000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mtval
+  - encoding: '001101000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mtval
+  - encoding: '001101000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mtval
+  - encoding: '001101000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mtval
+  - encoding: '001101000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mtval
+  - encoding: '001101000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mip
+  - encoding: '001101000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mip
+  - encoding: '001101000100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mip
+  - encoding: '001101000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mip
+  - encoding: '001101000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mip
+  - encoding: '001101000100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mip
+  - encoding: '101100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcycle
+  - encoding: '101100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcycle
+  - encoding: '101100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mcycle
+  - encoding: '101100000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mcycle
+  - encoding: '101100000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mcycle
+  - encoding: '101100000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mcycle
+  - encoding: '101100000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_minstret
+  - encoding: '101100000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_minstret
+  - encoding: '101100000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_minstret
+  - encoding: '101100000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_minstret
+  - encoding: '101100000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_minstret
+  - encoding: '101100000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_minstret
+  - encoding: '101100000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter3
+  - encoding: '101100000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter3
+  - encoding: '101100000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter3
+  - encoding: '101100000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter3
+  - encoding: '101100000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter3
+  - encoding: '101100000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter3
+  - encoding: '101100000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter4
+  - encoding: '101100000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter4
+  - encoding: '101100000100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter4
+  - encoding: '101100000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter4
+  - encoding: '101100000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter4
+  - encoding: '101100000100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter4
+  - encoding: '101100000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter5
+  - encoding: '101100000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter5
+  - encoding: '101100000101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter5
+  - encoding: '101100000101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter5
+  - encoding: '101100000101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter5
+  - encoding: '101100000101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter5
+  - encoding: '101100000110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter6
+  - encoding: '101100000110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter6
+  - encoding: '101100000110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter6
+  - encoding: '101100000110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter6
+  - encoding: '101100000110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter6
+  - encoding: '101100000110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter6
+  - encoding: '101100000111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter7
+  - encoding: '101100000111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter7
+  - encoding: '101100000111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter7
+  - encoding: '101100000111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter7
+  - encoding: '101100000111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter7
+  - encoding: '101100000111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter7
+  - encoding: '101100001000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter8
+  - encoding: '101100001000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter8
+  - encoding: '101100001000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter8
+  - encoding: '101100001000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter8
+  - encoding: '101100001000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter8
+  - encoding: '101100001000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter8
+  - encoding: '101100001001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter9
+  - encoding: '101100001001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter9
+  - encoding: '101100001001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter9
+  - encoding: '101100001001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter9
+  - encoding: '101100001001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter9
+  - encoding: '101100001001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter9
+  - encoding: '101100001010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter10
+  - encoding: '101100001010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter10
+  - encoding: '101100001010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter10
+  - encoding: '101100001010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter10
+  - encoding: '101100001010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter10
+  - encoding: '101100001010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter10
+  - encoding: '101100001011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter11
+  - encoding: '101100001011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter11
+  - encoding: '101100001011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter11
+  - encoding: '101100001011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter11
+  - encoding: '101100001011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter11
+  - encoding: '101100001011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter11
+  - encoding: '101100001100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter12
+  - encoding: '101100001100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter12
+  - encoding: '101100001100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter12
+  - encoding: '101100001100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter12
+  - encoding: '101100001100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter12
+  - encoding: '101100001100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter12
+  - encoding: '101100001101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter13
+  - encoding: '101100001101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter13
+  - encoding: '101100001101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter13
+  - encoding: '101100001101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter13
+  - encoding: '101100001101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter13
+  - encoding: '101100001101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter13
+  - encoding: '101100001110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter14
+  - encoding: '101100001110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter14
+  - encoding: '101100001110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter14
+  - encoding: '101100001110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter14
+  - encoding: '101100001110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter14
+  - encoding: '101100001110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter14
+  - encoding: '101100001111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter15
+  - encoding: '101100001111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter15
+  - encoding: '101100001111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter15
+  - encoding: '101100001111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter15
+  - encoding: '101100001111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter15
+  - encoding: '101100001111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter15
+  - encoding: '101100010000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter16
+  - encoding: '101100010000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter16
+  - encoding: '101100010000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter16
+  - encoding: '101100010000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter16
+  - encoding: '101100010000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter16
+  - encoding: '101100010000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter16
+  - encoding: '101100010001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter17
+  - encoding: '101100010001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter17
+  - encoding: '101100010001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter17
+  - encoding: '101100010001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter17
+  - encoding: '101100010001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter17
+  - encoding: '101100010001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter17
+  - encoding: '101100010010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter18
+  - encoding: '101100010010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter18
+  - encoding: '101100010010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter18
+  - encoding: '101100010010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter18
+  - encoding: '101100010010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter18
+  - encoding: '101100010010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter18
+  - encoding: '101100010011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter19
+  - encoding: '101100010011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter19
+  - encoding: '101100010011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter19
+  - encoding: '101100010011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter19
+  - encoding: '101100010011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter19
+  - encoding: '101100010011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter19
+  - encoding: '101100010100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter20
+  - encoding: '101100010100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter20
+  - encoding: '101100010100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter20
+  - encoding: '101100010100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter20
+  - encoding: '101100010100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter20
+  - encoding: '101100010100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter20
+  - encoding: '101100010101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter21
+  - encoding: '101100010101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter21
+  - encoding: '101100010101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter21
+  - encoding: '101100010101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter21
+  - encoding: '101100010101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter21
+  - encoding: '101100010101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter21
+  - encoding: '101100010110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter22
+  - encoding: '101100010110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter22
+  - encoding: '101100010110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter22
+  - encoding: '101100010110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter22
+  - encoding: '101100010110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter22
+  - encoding: '101100010110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter22
+  - encoding: '101100010111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter23
+  - encoding: '101100010111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter23
+  - encoding: '101100010111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter23
+  - encoding: '101100010111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter23
+  - encoding: '101100010111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter23
+  - encoding: '101100010111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter23
+  - encoding: '101100011000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter24
+  - encoding: '101100011000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter24
+  - encoding: '101100011000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter24
+  - encoding: '101100011000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter24
+  - encoding: '101100011000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter24
+  - encoding: '101100011000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter24
+  - encoding: '101100011001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter25
+  - encoding: '101100011001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter25
+  - encoding: '101100011001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter25
+  - encoding: '101100011001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter25
+  - encoding: '101100011001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter25
+  - encoding: '101100011001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter25
+  - encoding: '101100011010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter26
+  - encoding: '101100011010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter26
+  - encoding: '101100011010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter26
+  - encoding: '101100011010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter26
+  - encoding: '101100011010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter26
+  - encoding: '101100011010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter26
+  - encoding: '101100011011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter27
+  - encoding: '101100011011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter27
+  - encoding: '101100011011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter27
+  - encoding: '101100011011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter27
+  - encoding: '101100011011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter27
+  - encoding: '101100011011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter27
+  - encoding: '101100011100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter28
+  - encoding: '101100011100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter28
+  - encoding: '101100011100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter28
+  - encoding: '101100011100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter28
+  - encoding: '101100011100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter28
+  - encoding: '101100011100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter28
+  - encoding: '101100011101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter29
+  - encoding: '101100011101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter29
+  - encoding: '101100011101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter29
+  - encoding: '101100011101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter29
+  - encoding: '101100011101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter29
+  - encoding: '101100011101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter29
+  - encoding: '101100011110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter30
+  - encoding: '101100011110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter30
+  - encoding: '101100011110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter30
+  - encoding: '101100011110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter30
+  - encoding: '101100011110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter30
+  - encoding: '101100011110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter30
+  - encoding: '101100011111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhpmcounter31
+  - encoding: '101100011111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter31
+  - encoding: '101100011111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhpmcounter31
+  - encoding: '101100011111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhpmcounter31
+  - encoding: '101100011111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhpmcounter31
+  - encoding: '101100011111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhpmcounter31
+  - encoding: '110000000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_cycle
+  - encoding: '110000000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_cycle
+  - encoding: '110000000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_cycle
+  - encoding: '110000000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_cycle
+  - encoding: '110000000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_cycle
+  - encoding: '110000000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_cycle
+  - encoding: '110000000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_time
+  - encoding: '110000000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_time
+  - encoding: '110000000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_time
+  - encoding: '110000000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_time
+  - encoding: '110000000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_time
+  - encoding: '110000000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_time
+  - encoding: '110000000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_instret
+  - encoding: '110000000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_instret
+  - encoding: '110000000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_instret
+  - encoding: '110000000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_instret
+  - encoding: '110000000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_instret
+  - encoding: '110000000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_instret
+  - encoding: '110000000011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter3
+  - encoding: '110000000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter3
+  - encoding: '110000000011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter3
+  - encoding: '110000000011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter3
+  - encoding: '110000000011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter3
+  - encoding: '110000000011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter3
+  - encoding: '110000000100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter4
+  - encoding: '110000000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter4
+  - encoding: '110000000100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter4
+  - encoding: '110000000100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter4
+  - encoding: '110000000100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter4
+  - encoding: '110000000100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter4
+  - encoding: '110000000101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter5
+  - encoding: '110000000101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter5
+  - encoding: '110000000101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter5
+  - encoding: '110000000101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter5
+  - encoding: '110000000101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter5
+  - encoding: '110000000101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter5
+  - encoding: '110000000110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter6
+  - encoding: '110000000110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter6
+  - encoding: '110000000110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter6
+  - encoding: '110000000110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter6
+  - encoding: '110000000110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter6
+  - encoding: '110000000110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter6
+  - encoding: '110000000111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter7
+  - encoding: '110000000111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter7
+  - encoding: '110000000111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter7
+  - encoding: '110000000111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter7
+  - encoding: '110000000111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter7
+  - encoding: '110000000111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter7
+  - encoding: '110000001000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter8
+  - encoding: '110000001000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter8
+  - encoding: '110000001000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter8
+  - encoding: '110000001000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter8
+  - encoding: '110000001000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter8
+  - encoding: '110000001000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter8
+  - encoding: '110000001001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter9
+  - encoding: '110000001001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter9
+  - encoding: '110000001001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter9
+  - encoding: '110000001001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter9
+  - encoding: '110000001001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter9
+  - encoding: '110000001001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter9
+  - encoding: '110000001010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter10
+  - encoding: '110000001010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter10
+  - encoding: '110000001010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter10
+  - encoding: '110000001010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter10
+  - encoding: '110000001010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter10
+  - encoding: '110000001010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter10
+  - encoding: '110000001011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter11
+  - encoding: '110000001011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter11
+  - encoding: '110000001011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter11
+  - encoding: '110000001011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter11
+  - encoding: '110000001011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter11
+  - encoding: '110000001011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter11
+  - encoding: '110000001100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter12
+  - encoding: '110000001100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter12
+  - encoding: '110000001100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter12
+  - encoding: '110000001100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter12
+  - encoding: '110000001100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter12
+  - encoding: '110000001100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter12
+  - encoding: '110000001101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter13
+  - encoding: '110000001101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter13
+  - encoding: '110000001101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter13
+  - encoding: '110000001101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter13
+  - encoding: '110000001101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter13
+  - encoding: '110000001101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter13
+  - encoding: '110000001110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter14
+  - encoding: '110000001110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter14
+  - encoding: '110000001110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter14
+  - encoding: '110000001110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter14
+  - encoding: '110000001110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter14
+  - encoding: '110000001110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter14
+  - encoding: '110000001111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter15
+  - encoding: '110000001111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter15
+  - encoding: '110000001111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter15
+  - encoding: '110000001111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter15
+  - encoding: '110000001111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter15
+  - encoding: '110000001111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter15
+  - encoding: '110000010000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter16
+  - encoding: '110000010000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter16
+  - encoding: '110000010000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter16
+  - encoding: '110000010000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter16
+  - encoding: '110000010000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter16
+  - encoding: '110000010000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter16
+  - encoding: '110000010001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter17
+  - encoding: '110000010001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter17
+  - encoding: '110000010001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter17
+  - encoding: '110000010001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter17
+  - encoding: '110000010001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter17
+  - encoding: '110000010001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter17
+  - encoding: '110000010010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter18
+  - encoding: '110000010010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter18
+  - encoding: '110000010010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter18
+  - encoding: '110000010010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter18
+  - encoding: '110000010010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter18
+  - encoding: '110000010010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter18
+  - encoding: '110000010011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter19
+  - encoding: '110000010011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter19
+  - encoding: '110000010011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter19
+  - encoding: '110000010011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter19
+  - encoding: '110000010011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter19
+  - encoding: '110000010011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter19
+  - encoding: '110000010100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter20
+  - encoding: '110000010100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter20
+  - encoding: '110000010100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter20
+  - encoding: '110000010100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter20
+  - encoding: '110000010100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter20
+  - encoding: '110000010100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter20
+  - encoding: '110000010101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter21
+  - encoding: '110000010101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter21
+  - encoding: '110000010101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter21
+  - encoding: '110000010101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter21
+  - encoding: '110000010101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter21
+  - encoding: '110000010101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter21
+  - encoding: '110000010110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter22
+  - encoding: '110000010110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter22
+  - encoding: '110000010110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter22
+  - encoding: '110000010110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter22
+  - encoding: '110000010110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter22
+  - encoding: '110000010110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter22
+  - encoding: '110000010111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter23
+  - encoding: '110000010111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter23
+  - encoding: '110000010111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter23
+  - encoding: '110000010111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter23
+  - encoding: '110000010111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter23
+  - encoding: '110000010111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter23
+  - encoding: '110000011000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter24
+  - encoding: '110000011000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter24
+  - encoding: '110000011000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter24
+  - encoding: '110000011000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter24
+  - encoding: '110000011000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter24
+  - encoding: '110000011000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter24
+  - encoding: '110000011001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter25
+  - encoding: '110000011001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter25
+  - encoding: '110000011001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter25
+  - encoding: '110000011001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter25
+  - encoding: '110000011001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter25
+  - encoding: '110000011001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter25
+  - encoding: '110000011010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter26
+  - encoding: '110000011010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter26
+  - encoding: '110000011010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter26
+  - encoding: '110000011010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter26
+  - encoding: '110000011010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter26
+  - encoding: '110000011010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter26
+  - encoding: '110000011011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter27
+  - encoding: '110000011011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter27
+  - encoding: '110000011011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter27
+  - encoding: '110000011011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter27
+  - encoding: '110000011011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter27
+  - encoding: '110000011011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter27
+  - encoding: '110000011100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter28
+  - encoding: '110000011100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter28
+  - encoding: '110000011100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter28
+  - encoding: '110000011100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter28
+  - encoding: '110000011100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter28
+  - encoding: '110000011100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter28
+  - encoding: '110000011101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter29
+  - encoding: '110000011101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter29
+  - encoding: '110000011101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter29
+  - encoding: '110000011101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter29
+  - encoding: '110000011101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter29
+  - encoding: '110000011101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter29
+  - encoding: '110000011110 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter30
+  - encoding: '110000011110 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter30
+  - encoding: '110000011110 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter30
+  - encoding: '110000011110 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter30
+  - encoding: '110000011110 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter30
+  - encoding: '110000011110 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter30
+  - encoding: '110000011111 xxxxx 001 xxxxx 1110011'
+    name: csrrw_hpmcounter31
+  - encoding: '110000011111 xxxxx 010 xxxxx 1110011'
+    name: csrrs_hpmcounter31
+  - encoding: '110000011111 xxxxx 011 xxxxx 1110011'
+    name: csrrc_hpmcounter31
+  - encoding: '110000011111 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_hpmcounter31
+  - encoding: '110000011111 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_hpmcounter31
+  - encoding: '110000011111 xxxxx 111 xxxxx 1110011'
+    name: csrrci_hpmcounter31
+  - encoding: '111100010001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mvendorid
+  - encoding: '111100010001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mvendorid
+  - encoding: '111100010001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mvendorid
+  - encoding: '111100010001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mvendorid
+  - encoding: '111100010001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mvendorid
+  - encoding: '111100010001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mvendorid
+  - encoding: '111100010010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_marchid
+  - encoding: '111100010010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_marchid
+  - encoding: '111100010010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_marchid
+  - encoding: '111100010010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_marchid
+  - encoding: '111100010010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_marchid
+  - encoding: '111100010010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_marchid
+  - encoding: '111100010011 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mimpid
+  - encoding: '111100010011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mimpid
+  - encoding: '111100010011 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mimpid
+  - encoding: '111100010011 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mimpid
+  - encoding: '111100010011 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mimpid
+  - encoding: '111100010011 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mimpid
+  - encoding: '111100010100 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mhartid
+  - encoding: '111100010100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhartid
+  - encoding: '111100010100 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mhartid
+  - encoding: '111100010100 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mhartid
+  - encoding: '111100010100 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mhartid
+  - encoding: '111100010100 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mhartid
+  - encoding: '111100010101 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mconfigptr
+  - encoding: '111100010101 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mconfigptr
+  - encoding: '111100010101 xxxxx 011 xxxxx 1110011'
+    name: csrrc_mconfigptr
+  - encoding: '111100010101 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_mconfigptr
+  - encoding: '111100010101 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_mconfigptr
+  - encoding: '111100010101 xxxxx 111 xxxxx 1110011'
+    name: csrrci_mconfigptr

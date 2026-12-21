@@ -1,0 +1,14 @@
+include: ../../../spec/riscv/system.yaml
+encodings:
+  - LD
+  - SD
+  - LR_D
+  - AMOADD_D
+  - MRET
+  - SRET
+  - WFI
+  - ECALL
+  - encoding: '001100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mstatus
+  - encoding: '000110000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_satp

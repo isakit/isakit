@@ -1,0 +1,25 @@
+# The hart of hart.yaml running a whole system, in machine, supervisor, or
+# user mode. The privilege, the address translation of satp, and the fields
+# of mstatus and the envcfg registers that the hart implements are inputs. The
+# fields that the model keeps constant on this hart are pinned: in mstatus the
+# fields of the hypervisor, double trap, and control-flow integrity
+# extensions, the extension and vector context status, which are off, the
+# endianness, which is little, and the 64-bit XLEN of supervisor and user
+# mode, in satp the modes other than Bare and Sv39, in menvcfg and senvcfg
+# every field other than the cache block enables and FIOM, and all of
+# mseccfg, which without Zkr, Zicfilp, or pointer masking has no writable
+# field.
+#
+# Address translation is cut, along with the flush of the model's TLB, which
+# is not part of the architecture.
+include: hart.yaml
+pinned:
+  cur_privilege: 'User | Supervisor | Machine'
+  mstatus.bits: 'x0000000000000000000000000001010000000000xxxxxx00xxxx00xx0x0x0x0'
+  satp: 'x000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+  menvcfg.bits: '00000000000000000000000000000000000000000000000000000000xxxx000x'
+  senvcfg.bits: '00000000000000000000000000000000000000000000000000000000xxxx000x'
+  mseccfg.bits: '0000000000000000000000000000000000000000000000000000000000000000'
+cuts:
+  - translateAddr
+  - flush_TLB

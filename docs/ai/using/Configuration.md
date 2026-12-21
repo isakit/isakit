@@ -85,8 +85,8 @@ replacement still reach the original.
 
 Included files are read first. A feature, choice, or pinned path in the
 including file replaces the included value, and lists append without
-duplicates. `spec/aarch64/el0.yaml`, `spec/riscv/rv64.yaml`, and
-`spec/x86_64/user.yaml` are the shared bases.
+duplicates. `spec/aarch64/el0.yaml`, `spec/riscv/rv64.yaml`,
+`spec/riscv/hart.yaml`, and `spec/x86_64/user.yaml` are the shared bases.
 
 ## Selections
 
