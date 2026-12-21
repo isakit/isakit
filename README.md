@@ -309,12 +309,15 @@ snapshots, like Sail appears to have). The `isakit-sysroot` binary can
 automatically download the specifications from the vendor and process them into
 the ISAKit format.
 
+We recommend downloading the release with curl (at least on macOS, to avoid
+binary quarantining).
 
 ```sh
-tar -xJf isakit-0.1.0-linux-x86_64.tar.xz
-tar -xJf isakit-0.1.0-sysroot.tar.xz # contains the RISC-V spec
-mv isakit-0.1.0-sysroot isakit-0.1.0-linux-x86_64/share/isakit/sysroot
-isakit-0.1.0-linux-x86_64/bin/isakit-sysroot # builds the AArch64 and x86-64 specs
+curl -LO https://github.com/isakit/isakit/releases/download/TAG/isakit-X-Y-Z.tar.xz
+tar -xJf isakit-X-Y-Z.tar.xz
+tar -xJf isakit-X-sysroot.tar.xz # contains the RISC-V spec
+mv isakit-X-sysroot isakit-X-Y-Z/share/isakit/sysroot
+isakit-X-Y-Z/bin/isakit-sysroot # builds the AArch64 and x86-64 specs
 ```
 
 You can check where `isakit` looks for the sysroot with `isakit
