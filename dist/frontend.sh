@@ -77,12 +77,15 @@ bundle_macos() {
     local exe path file dep name rpath
     for exe in "$@"; do
         { DYLD_PRINT_LIBRARIES=1 "$exe" --help 2>&1 > /dev/null || true; } |
-            sed -n 's/^dyld[^:]*: //p' | while read -r path; do
-            case $path in
-            /usr/lib/* | /System/* | "$LIBEXEC"/*) ;;
-            *) install -m 644 "$path" "$LIBEXEC/lib/$(basename "$path")" ;;
-            esac
-        done
+            sed -n 's/^dyld[^:]*: \(<[^>]*> \)*\(\/.*\)$/\2/p' |
+            while read -r path; do
+                case $path in
+                /usr/lib/* | /System/*) ;;
+                *.dylib)
+                    install -m 644 "$path" "$LIBEXEC/lib/$(basename "$path")"
+                    ;;
+                esac
+            done
     done
     for file in "$@" "$LIBEXEC/lib"/*; do
         [ -e "$file" ] || continue
