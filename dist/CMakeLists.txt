@@ -153,9 +153,9 @@ elseif(ISAKIT_X86_64_AST AND ISAKIT_X86_64_ENCODINGS)
 elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
        EXISTS ${ISAKIT_ISA_TOOLS_DIR}/stdlib.isa AND
        EXISTS ${ISAKIT_III_SERIALIZE})
-  # The specification is extracted from the SDM, with the decoder and the
-  # encoding tree that the scripts of spec/x86_64 generate from it, and
-  # serialized together with the supplement.
+  # The specification is extracted from the SDM and corrected with sdm.patch,
+  # with the decoder and the encoding tree that the scripts of spec/x86_64
+  # generate from it, and serialized together with the supplement.
   set(x86_64_work ${CMAKE_CURRENT_BINARY_DIR}/x86_64-spec)
   set(x86_64_scripts extract.py decoder.py encodings.py serialize.sh)
   list(TRANSFORM x86_64_scripts PREPEND ${ISAKIT_SOURCE_DIR}/spec/x86_64/
@@ -174,6 +174,8 @@ elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
     COMMAND ${Python3_EXECUTABLE}
             ${ISAKIT_SOURCE_DIR}/spec/x86_64/extract.py ${ISAKIT_SDM_DIR}
             ${x86_64_work}
+    COMMAND ${CMAKE_COMMAND} -E chdir ${x86_64_work}
+            git apply ${ISAKIT_SOURCE_DIR}/spec/x86_64/sdm.patch
     COMMAND ${Python3_EXECUTABLE}
             ${ISAKIT_SOURCE_DIR}/spec/x86_64/decoder.py ${x86_64_work}
     COMMAND ${Python3_EXECUTABLE}
@@ -183,8 +185,8 @@ elseif(Python3_FOUND AND EXISTS ${ISAKIT_SDM_DIR}/data/versions.json AND
             ISA_PATH=${ISAKIT_ISA_TOOLS_DIR}
             sh ${ISAKIT_SOURCE_DIR}/spec/x86_64/serialize.sh ${x86_64_work}
             ${ISAKIT_RESOURCE_DIR}/${x86_64_ast}
-    DEPENDS ${x86_64_script_paths} ${x86_64_supplement} ${sdm_files}
-            ${ISAKIT_III_SERIALIZE}
+    DEPENDS ${x86_64_script_paths} ${ISAKIT_SOURCE_DIR}/spec/x86_64/sdm.patch
+            ${x86_64_supplement} ${sdm_files} ${ISAKIT_III_SERIALIZE}
     COMMENT "Extracting and serializing the x86-64 specification")
   isakit_add_resource(${x86_64_ast})
   isakit_add_resource(${x86_64_tree})

@@ -1,0 +1,118 @@
+Corrects the code that spec/x86_64/extract.py extracts from the SDM.
+
+Get_Target_From_Gate returns the error code of a selector for an error in the
+upper half of an interrupt gate, which is not a selector, and it does not mark
+an external event for an error in the code segment of the gate.
+
+Read_Segment ends the model with an error for a reserved register number, since
+MOV reads the register before it checks the number and raises #UD.
+
+The page walks of 64-bit mode set the dirty flag for a write before the check of
+the permission to write. A write that faults does not set the flag.
+
+The comparisons of ST(0) with memory read ST(0) before the operand. The read of
+an empty register sets FP87_Status.SF, which a fault of the operand then leaves
+set.
+
+--- a/definitions.isa
++++ b/definitions.isa
+@@ -7171,2 +7171,5 @@
+             if not Is_Zero(gate_descriptor_high.Type2) then
++                if gate_type != System_Call_Gate then
++                    Report_General_Protection_Exception!(Get_IDT_Error_Code(event_type, vector));
++                endif;
+                 Report_General_Protection_Exception!(Get_Error_Code_From_Selector(gate.selector));
+@@ -7176,3 +7179,3 @@
+         if Is_Null_Segment_Selector(new_cs_selector) then
+-            Report_General_Protection_Exception!(Get_Error_Code_From_Selector(new_cs_selector));
++            Report_General_Protection_Exception!(Get_Event_Error_Code_From_Selector(event_type, new_cs_selector));
+         endif;
+@@ -7184,3 +7187,3 @@
+         then
+-            Report_General_Protection_Exception!(Get_Error_Code_From_Selector(new_cs.selector));
++            Report_General_Protection_Exception!(Get_Event_Error_Code_From_Selector(event_type, new_cs.selector));
+         endif;
+@@ -7188,3 +7191,3 @@
+         if IA32_EFER.LMA == 0b1 and not Is_64Bit_Code_Segment(new_cs) then
+-            Report_General_Protection_Exception!(Get_Error_Code_From_Selector(new_cs.selector));
++            Report_General_Protection_Exception!(Get_Event_Error_Code_From_Selector(event_type, new_cs.selector));
+         endif;
+@@ -9891,3 +9894,3 @@
+         when 0b101 => return GS.selector;
+-        otherwise => Std::Unreachable();
++        otherwise => Report_Invalid_Opcode!();
+     endcase;
+@@ -11781,2 +11784,3 @@
+         if access_type in { Memory_Write, Memory_Read_Modify_Write } then
++            Check_Access_Rights_Permission?(translation, linear, access_type);
+             Page_AD_Bit_Update?(linear.linear_address, pdpte_address, pml4e_pat, pdpte[0 +: 8], PDPTE, update_D_bit=>True);
+@@ -11870,2 +11874,3 @@
+         if access_type in { Memory_Write, Memory_Read_Modify_Write } then
++            Check_Access_Rights_Permission?(translation, linear, access_type);
+             Page_AD_Bit_Update?(linear.linear_address, pde_address, pdpte_pat, pde[0 +: 8], PDE, update_D_bit=>True);
+@@ -11950,2 +11955,3 @@
+     if access_type in { Memory_Write, Memory_Read_Modify_Write } then
++        Check_Access_Rights_Permission?(translation, linear, access_type);
+         Page_AD_Bit_Update?(linear.linear_address, pte_address, pde_pat, pte[0 +: 8], PTE, update_D_bit=>True);
+@@ -12121,2 +12127,3 @@
+         if access_type in { Memory_Write, Memory_Read_Modify_Write } then
++            Check_Access_Rights_Permission?(translation, linear, access_type);
+             Page_AD_Bit_Update?(linear.linear_address, pdpte_address, pml4e_pat, pdpte[0 +: 8], PDPTE, update_D_bit=>True);
+@@ -12214,2 +12221,3 @@
+         if access_type in { Memory_Write, Memory_Read_Modify_Write } then
++            Check_Access_Rights_Permission?(translation, linear, access_type);
+             Page_AD_Bit_Update?(linear.linear_address, pde_address, pdpte_pat, pde[0 +: 8], PDE, update_D_bit=>True);
+@@ -12298,2 +12306,3 @@
+     if access_type in { Memory_Write, Memory_Read_Modify_Write } then
++        Check_Access_Rights_Permission?(translation, linear, access_type);
+         Page_AD_Bit_Update?(linear.linear_address, pte_address, pde_pat, pte[0 +: 8], PTE, update_D_bit=>True);
+--- a/iforms.isa
++++ b/iforms.isa
+@@ -17487,4 +17487,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 32);
++    let src1 := ST[0];
+     let (src2, is_denormal) := FP87::Convert_From_Float(_src2);
+@@ -17506,4 +17506,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 32);
++    let src1 := ST[0];
+     let (src2, is_denormal) := FP87::Convert_From_Float(_src2);
+@@ -17526,4 +17526,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 64);
++    let src1 := ST[0];
+     let (src2, is_denormal) := FP87::Convert_From_Float(_src2);
+@@ -17545,4 +17545,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 64);
++    let src1 := ST[0];
+     let (src2, is_denormal) := FP87::Convert_From_Float(_src2);
+@@ -18149,4 +18149,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 16);
++    let src1 := ST[0];
+     let src2 := FP87::Convert_From_Integer(_src2);
+@@ -18170,4 +18170,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 16);
++    let src1 := ST[0];
+     let src2 := FP87::Convert_From_Integer(_src2);
+@@ -18192,4 +18192,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 32);
++    let src1 := ST[0];
+     let src2 := FP87::Convert_From_Integer(_src2);
+@@ -18213,4 +18213,4 @@
+     if True then FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions?(); endif;
+-    let src1 := ST[0];
+     let _src2 := Logical_Mem_Read?(segment, effective_address, 32);
++    let src1 := ST[0];
+     let src2 := FP87::Convert_From_Integer(_src2);

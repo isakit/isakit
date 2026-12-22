@@ -1,7 +1,7 @@
 #!/bin/sh
-# Extracts the x86-64 specification from a checkout of the Intel SDM, generates
-# its decoder and encoding tree, and serializes it together with the
-# supplement. It writes OUT_DIR/x86_64.msgpack, the encoding tree
+# Extracts the x86-64 specification from a checkout of the Intel SDM, corrects
+# it with sdm.patch, generates its decoder and encoding tree, and serializes it
+# together with the supplement. It writes OUT_DIR/x86_64.msgpack, the encoding tree
 # OUT_DIR/x86_64-encodings.json, and the notices of the SDM and the license of
 # the supplement to OUT_DIR/notices/x86_64.
 #
@@ -25,6 +25,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/isakit-x86_64.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 python3 -I "$here/extract.py" "$sdm" "$work" > /dev/null
+(cd "$work" && git apply "$here/sdm.patch")
 python3 -I "$here/decoder.py" "$work"
 python3 -I "$here/encodings.py" "$work" "$out/x86_64-encodings.json" \
     --sdm "$sdm"

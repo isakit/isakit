@@ -3,7 +3,8 @@
 # dependencies of isa-tools into a dedicated opam switch, builds iii-serialize
 # and the iii interpreter of isa-tools with spec/x86_64/serialize/build.sh,
 # and generates the x86-64 specification in external with
-# spec/x86_64/generate.sh. That writes the specification, type-checked and
+# spec/x86_64/generate.sh, which corrects the code of the SDM with
+# spec/x86_64/sdm.patch. That writes the specification, type-checked and
 # serialized together with the supplement, to external/x86_64.msgpack, its
 # encoding tree to external/x86_64-encodings.json, and the notices of the SDM
 # and the license of the supplement to external/notices/x86_64. With the

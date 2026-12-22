@@ -132,7 +132,7 @@ install -m 644 spec/aarch64/generate.sh spec/aarch64/encodings.py \
     "$FRONTEND/spec/aarch64"
 install -m 644 spec/x86_64/generate.sh spec/x86_64/serialize.sh \
     spec/x86_64/extract.py spec/x86_64/decoder.py spec/x86_64/encodings.py \
-    spec/x86_64/*.yaml "$FRONTEND/spec/x86_64"
+    spec/x86_64/sdm.patch spec/x86_64/*.yaml "$FRONTEND/spec/x86_64"
 cp -R spec/x86_64/supplement "$FRONTEND/spec/x86_64/supplement"
 git -C "$HERDTOOLS7" archive --format=tar HEAD:herd/libdir/asl-pseudocode |
     tar -x -C "$FRONTEND/asl-pseudocode"

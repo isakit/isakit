@@ -84,11 +84,11 @@ and give them the pinned bits.
 
 The SDM XML holds instruction operations and shared definitions as fragments of
 Intel's ISA language, which derives from ASL. `spec/x86_64/extract.py` turns
-them into `.isa` files, `spec/x86_64/decoder.py` generates the decoder, and
-`spec/x86_64/serialize.sh` type-checks them with the isa-tools standard library
-and serializes the AST with `spec/x86_64/serialize/` (an OCaml serializer
-built by `serialize/build.sh`). `spec/x86_64/encodings.py` writes the encoding
-tree.
+them into `.isa` files, `spec/x86_64/sdm.patch` corrects errors in them,
+`spec/x86_64/decoder.py` generates the decoder, and `spec/x86_64/serialize.sh`
+type-checks them with the isa-tools standard library and serializes the AST with
+`spec/x86_64/serialize/` (an OCaml serializer built by `serialize/build.sh`).
+`spec/x86_64/encodings.py` writes the encoding tree.
 
 The published specification is incomplete. `spec/x86_64/supplement/` provides
 the missing parts: architectural registers and MSRs, the instruction execute
