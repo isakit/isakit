@@ -208,7 +208,7 @@ static cl::opt<Runtime> cRuntime(
     cl::values(clEnumValN(Runtime::User, "user",
                           "runs a Linux program in user mode (default)"),
                clEnumValN(Runtime::System, "system",
-                          "runs a bare-metal RISC-V program")),
+                          "runs a bare-metal program or an operating system")),
     cl::init(Runtime::User), cl::cat(category));
 
 static cl::opt<unsigned>
@@ -1386,16 +1386,17 @@ static bool writeCModel(const isakit::c::Files &files,
 
 /// Returns whether a file of the runtime directory belongs to the runtime of
 /// the options. The user-mode runtime is its common part and the part of the
-/// guest architecture, and the system-mode runtime is a part of its own with
-/// the floating-point cuts of the user-mode one. Both take the SoftFloat
-/// library for the architectures whose floating-point cuts use it.
+/// guest architecture, and the system-mode runtime its own two and the files
+/// that it shares with the user-mode one. Both take the SoftFloat library for
+/// the architectures whose floating-point cuts use it.
 static bool inRuntime(StringRef file) {
   StringRef arch = guestArch();
   StringRef part = *sys::path::begin(file);
   if (part == "softfloat")
     return arch == "riscv64" || arch == "x86_64";
   if (cRuntime == Runtime::System)
-    return part == "riscv64-system" || file == "riscv64/float.c";
+    return part == "system" || part == (arch + "-system").str() ||
+           file == "riscv64/float.c";
   return part == "common" || part == arch;
 }
 

@@ -8,7 +8,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "system.h"
+#include "hart.h"
 
 #include <stdlib.h>
 #include <string.h>
