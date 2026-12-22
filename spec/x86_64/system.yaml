@@ -1,0 +1,95 @@
+# An x86-64 processor running a system in 64-bit mode at every CPL, as a 64-bit
+# operating system does after its boot. Protected mode, paging with four levels,
+# and IA-32e mode stay enabled, and the code segment is a 64-bit segment, so that
+# compatibility mode ends with the outcome Unpinned. Breakpoints stay disabled.
+# The processor adds to base.yaml the features that a kernel uses: global and
+# large pages, SMEP, SMAP, FSGSBASE, and CMPXCHG16B.
+#
+# The supplement provides the privileged functions that the SDM declares without
+# bodies, and the instructions that it does not publish. An instruction accesses
+# linear addresses, which X86::Read_Linear, X86::Write_Linear, and
+# X86::Check_Linear leave to the simulator to translate and access, and an exception ends it with X86::Event,
+# which the simulator delivers. A software interrupt delivers its event itself.
+# The invalidation of cached translations, the stop of HLT, the shutdown of a
+# triple fault, the time-stamp counter, and the physical memory of the paging
+# structures are also left to the simulator.
+include: base.yaml
+replace:
+  Translate_Linear_To_Physical: X86::Defer_Translation
+  Physical_Mem_Read: X86::Linear_Read
+  Physical_Mem_Write: X86::Linear_Write
+  Check_Logical_Address_Is_Readable: X86::Check_Logical_Address_Is_Readable
+  Check_Logical_Address_Is_Writable: X86::Check_Logical_Address_Is_Writable
+  Instr_IN_STRING: X86::Instr_IN_STRING
+  Physical_Mem_Read_PTW: X86::Physical_Mem_Read_PTW
+  Physical_Mem_Write_PTW: X86::Physical_Mem_Write_PTW
+  Get_Memory_Type: X86::Get_Memory_Type
+  Handle_Exception: X86::Deliver_Exception
+  Flags_To_Save_On_Exception: X86::Flags_To_Save_On_Exception
+  Iret_Pop_RIP_CS_Flags: X86::Iret_Pop_RIP_CS_Flags
+  Iret_Protected_Or_IA32e_Mode: X86::Iret_Protected_Or_IA32e_Mode
+  Write_CR: X86::Write_CR
+  Write_DR: X86::Write_DR
+  Is_RDMSR_Allowed: X86::Is_RDMSR_Allowed
+  RDMSR_Behavior: X86::RDMSR_Behavior
+  Is_WRMSR_Allowed: X86::Is_WRMSR_Allowed
+  WRMSR_Behavior: X86::WRMSR_Behavior
+  MSR_Write: X86::MSR_Write
+  Handle_Virtual_8086_Mode_Interrupt_Redirection_Bitmap: X86::No_Interrupt_Redirection
+  Cache::Invalidate: X86::No_Cache_Invalidate
+  Cache::Writeback: X86::No_Cache_Writeback
+cuts:
+  - X86::Read_Linear
+  - X86::Write_Linear
+  - X86::Check_Linear
+  - X86::Read_Physical
+  - X86::Write_Physical
+  - X86::Write_Time_Stamp_Counter
+  - TLB::Invalidate_All_Entries
+  - TLB::Invalidate_By_PCID
+  - TLB::Invalidate_By_PCID_And_Address
+  - Instr_HLT
+  - Triple_Fault_Shutdown
+pinned:
+  # Protection, paging, and native x87 errors, with the other bits as inputs.
+  CR0: '000000000000000000000000000000001xx0000000000x0x000000000011xxx1'
+  # Physical-address extensions, and the features below as inputs.
+  CR4: '000000000000000000000000000000000000000000xx000x00000xxxx01xxx00'
+  # IA-32e mode, with SYSCALL and execute-disable as inputs.
+  IA32_EFER: '0000000000000000000000000000000000000000000000000000x1010000000x'
+  DR7: '0000000000000000000000000000000000000000000000000000010000000000'
+  CS.descriptor: 'xxxxxxxxx01xxxxxxxx11xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+  CS.descriptor_valid: true
+  CS.is_stack: false
+  CS.is_code: true
+  CS.is_64bit_mode_data_segment: false
+  SS.is_stack: true
+  SS.is_code: false
+  SS.is_64bit_mode_data_segment: false
+  DS.is_stack: false
+  DS.is_code: false
+  DS.is_64bit_mode_data_segment: false
+  ES.is_stack: false
+  ES.is_code: false
+  ES.is_64bit_mode_data_segment: false
+  FS.is_stack: false
+  FS.is_code: false
+  FS.is_64bit_mode_data_segment: true
+  GS.is_stack: false
+  GS.is_code: false
+  GS.is_64bit_mode_data_segment: true
+  LDTR.is_stack: false
+  LDTR.is_code: false
+  LDTR.is_64bit_mode_data_segment: false
+  TR.is_stack: false
+  TR.is_code: false
+  TR.is_64bit_mode_data_segment: false
+  CPUID_CMPXCHG16B: true
+  CPUID_DE: true
+  CPUID_FSGSBASE: true
+  CPUID_PAE: true
+  CPUID_PGE: true
+  CPUID_PSE: true
+  CPUID_SMAP: true
+  CPUID_SMEP: true
+  CPUID_TSC: true

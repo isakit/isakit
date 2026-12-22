@@ -1,0 +1,12 @@
+; The translation roots of the system configuration of the SDM agree with a page
+; walk written from its description of paging, and all its roots agree with the
+; dynamic execution.
+; REQUIRES: x86-spec, c-compiler
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: isakit --spec=%x86_ast \
+; RUN:   --config=%isakit_src/spec/x86_64/system-roots.yaml --check=100 \
+; RUN:   -o %t/model.c
+; RUN: %cc -O1 -I %t %t/model.c %S/Inputs/x86-translate.c -o %t/translate
+; RUN: %t/translate | FileCheck %s
+
+; CHECK: {{^}}0 wrong, many translated, 18 error codes

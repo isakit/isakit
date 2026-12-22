@@ -1,0 +1,265 @@
+// Functions with the signatures of privileged functions that the SDM declares
+// without bodies, which a configuration of a system substitutes for them, for a
+// processor outside VMX operation.
+
+// Writes a control register with a value that Instr_MOV_to_CR has checked, and
+// invalidates the translations that the write does (SDM Vol. 3A, Operations
+// that Invalidate TLBs and Paging-Structure Caches).
+function X86::Write_CR?(rrrrr : Bits(5), value : Bits(64))
+begin
+    case rrrrr of
+        when 0b00000 =>
+            let new_cr0 : CR0_Type := value;
+            if CR0.PG == 0b1 and new_cr0.PG == 0b0 then
+                TLB::Invalidate_All_Entries(invalidate_global_translations=>True);
+            endif;
+            CR0 := new_cr0;
+        when 0b00010 =>
+            CR2 := value;
+        when 0b00011 =>
+            let pcid := if CR4.PCIDE == 0b1 then value[11:0] else Zero(12);
+            CR3 := value;
+            TLB::Invalidate_By_PCID(pcid, invalidate_global_translations=>False);
+        when 0b00100 =>
+            let new_cr4 : CR4_Type := value;
+            let pcid := if CR4.PCIDE == 0b1 then CR3[11:0] else Zero(12);
+            if CR4.PGE != new_cr4.PGE or (CR4.PCIDE == 0b1 and new_cr4.PCIDE == 0b0) then
+                TLB::Invalidate_All_Entries(invalidate_global_translations=>True);
+            elsif CR4.PAE != new_cr4.PAE or (CR4.SMEP == 0b0 and new_cr4.SMEP == 0b1) then
+                TLB::Invalidate_By_PCID(pcid, invalidate_global_translations=>True);
+            endif;
+            CR4 := new_cr4;
+        when 0b01000 =>
+            CR8 := value;
+        otherwise =>
+            Report_Invalid_Opcode!();
+    endcase;
+end
+
+// Writes a debug register, where DR4 and DR5 are aliases of DR6 and DR7 without
+// CR4.DE, and gives the reserved bits of DR6 and DR7 their fixed values (SDM
+// Vol. 3B, Debug Registers).
+function X86::Write_DR?(rrrrr : Bits(5), value : Bits(64))
+begin
+    case rrrrr of
+        when 0b00000 => DR0 := value;
+        when 0b00001 => DR1 := value;
+        when 0b00010 => DR2 := value;
+        when 0b00011 => DR3 := value;
+        when 0b00100, 0b00110 =>
+            DR6 := (value and 0x0000_0000_0000_E00F) or 0x0000_0000_FFFF_0FF0;
+        when 0b00101, 0b00111 =>
+            DR7 := (value and 0x0000_0000_FFFF_23FF) or 0x0000_0000_0000_0400;
+        otherwise =>
+            Report_Invalid_Opcode!();
+    endcase;
+end
+
+// The page attribute table (SDM Vol. 3A, Page Attribute Table).
+var IA32_PAT : Bits(64);
+
+// The target of SYSCALL in compatibility mode, which only holds its value (SDM
+// Vol. 4, IA32_CSTAR).
+var IA32_CSTAR : Bits(64);
+
+// The signature of the microcode update (SDM Vol. 4, IA32_BIOS_SIGN_ID).
+var IA32_BIOS_SIGN_ID : Bits(64);
+
+// Writes the time-stamp counter.
+__builtin function X86::Write_Time_Stamp_Counter(value : Bits(64));
+
+// Returns whether the processor has an MSR (SDM Vol. 4, Architectural MSRs).
+function X86::Is_MSR(msr : Bits(32)) -> Boolean
+begin
+    case msr of
+        when 0x0000_0010 => return CPUID_TSC;
+        // IA32_BIOS_SIGN_ID, IA32_MISC_ENABLE, and IA32_PAT.
+        when 0x0000_008B, 0x0000_01A0, 0x0000_0277 => return True;
+        // IA32_EFER, IA32_STAR, IA32_LSTAR, IA32_CSTAR, and IA32_FMASK.
+        when 0xC000_0080, 0xC000_0081, 0xC000_0082, 0xC000_0083, 0xC000_0084 => return True;
+        // IA32_FS_BASE, IA32_GS_BASE, and IA32_KERNEL_GS_BASE.
+        when 0xC000_0100, 0xC000_0101, 0xC000_0102 => return True;
+        when 0xC000_0103 => return CPUID_RDTSCP or CPUID_RDPID;
+        otherwise => return False;
+    endcase;
+end
+
+function X86::Is_RDMSR_Allowed(msr_address : Integer) -> Boolean
+begin
+    return X86::Is_MSR(msr_address[31:0]);
+end
+
+function X86::RDMSR_Behavior(msr_address : Integer) -> Bits(64)
+begin
+    case msr_address[31:0] of
+        when 0x0000_0010 => return Read_Time_Stamp_Counter();
+        when 0x0000_008B => return IA32_BIOS_SIGN_ID;
+        when 0x0000_01A0 => return IA32_MISC_ENABLE;
+        when 0x0000_0277 => return IA32_PAT;
+        when 0xC000_0080 => return IA32_EFER;
+        when 0xC000_0081 => return IA32_STAR;
+        when 0xC000_0082 => return IA32_LSTAR;
+        when 0xC000_0083 => return IA32_CSTAR;
+        when 0xC000_0084 => return IA32_FMASK;
+        when 0xC000_0100 => return Get_Segment_Base(FS);
+        when 0xC000_0101 => return Get_Segment_Base(GS);
+        when 0xC000_0102 => return IA32_KERNEL_GS_BASE;
+        when 0xC000_0103 => return IA32_TSC_AUX;
+        otherwise => Std::Unreachable();
+    endcase;
+end
+
+// Returns whether a value has a memory type in each of the eight entries of the
+// page attribute table, of which 2, 3, and 8 to 255 are reserved.
+function X86::Is_PAT_Valid(value : Bits(64)) -> Boolean
+begin
+    for i := 0 to 7 do
+        if value[i *: 8] not in {0x00, 0x01, 0x04, 0x05, 0x06, 0x07} then
+            return False;
+        endif;
+    endfor;
+    return True;
+end
+
+// Returns whether an MSR takes a value. An address has to be canonical, and the
+// reserved bits have to be zero. IA32_EFER.LME cannot change while paging is on
+// (SDM Vol. 3A, Initializing IA-32e Mode, and Vol. 2, WRMSR).
+function X86::Is_WRMSR_Allowed(msr_address : Integer, new_value : Bits(64)) -> Boolean
+begin
+    let msr := msr_address[31:0];
+    if not X86::Is_MSR(msr) then
+        return False;
+    endif;
+    case msr of
+        when 0x0000_0277 =>
+            return X86::Is_PAT_Valid(new_value);
+        when 0xC000_0080 =>
+            let new_efer : IA32_EFER_Type := new_value;
+            return Is_Zero(new_value and 0xFFFF_FFFF_FFFF_F2FE)
+                and (CR0.PG == 0b0 or new_efer.LME == IA32_EFER.LME);
+        when 0xC000_0082, 0xC000_0083, 0xC000_0100, 0xC000_0101, 0xC000_0102 =>
+            return Is_Canonical_Wrt_Max_Size(new_value);
+        when 0xC000_0084, 0xC000_0103 =>
+            return Is_Zero(new_value[63:32]);
+        otherwise =>
+            return True;
+    endcase;
+end
+
+// Returns the value that an MSR holds after a write. IA32_EFER.LMA is read-only.
+function X86::WRMSR_Behavior(msr_address : Integer, value : Bits(64)) -> Bits(64)
+begin
+    var result := value;
+    if msr_address[31:0] == 0xC000_0080 then
+        result[10] := IA32_EFER.LMA;
+    endif;
+    return result;
+end
+
+function X86::MSR_Write(msr_address : Integer, value : Bits(64))
+begin
+    case msr_address[31:0] of
+        when 0x0000_0010 => X86::Write_Time_Stamp_Counter(value);
+        when 0x0000_008B => IA32_BIOS_SIGN_ID := value;
+        when 0x0000_01A0 => IA32_MISC_ENABLE := value;
+        when 0x0000_0277 => IA32_PAT := value;
+        when 0xC000_0080 => IA32_EFER := value;
+        when 0xC000_0081 => IA32_STAR := value;
+        when 0xC000_0082 => IA32_LSTAR := value;
+        when 0xC000_0083 => IA32_CSTAR := value;
+        when 0xC000_0084 => IA32_FMASK := value;
+        when 0xC000_0100 => FS := Set_Segment_Base(value, FS);
+        when 0xC000_0101 => GS := Set_Segment_Base(value, GS);
+        when 0xC000_0102 => IA32_KERNEL_GS_BASE := value;
+        when 0xC000_0103 => IA32_TSC_AUX := value;
+        otherwise => Std::Unreachable();
+    endcase;
+end
+
+// Pops the return address, the selector of the code segment, and the flags of
+// the frame of IRET, and returns them with the stack pointer after them (SDM
+// Vol. 2, IRET).
+function X86::Iret_Pop_RIP_CS_Flags?(operand_size : Integer) -> (Bits(64), Segment_Selector, Bits(64), Bits(64))
+begin
+    let (rip, rsp1) := Pop_Stack?(SS, RSP, operand_size, operand_size);
+    let (cs_selector, rsp2) := Pop_Stack?(SS, rsp1, 16, operand_size);
+    let (flags, rsp3) := Pop_Stack?(SS, rsp2, operand_size, operand_size);
+    return (Zero_Extend(rip, 64), cs_selector, Zero_Extend(flags, 64), rsp3);
+end
+
+// Returns to the code segment of the frame of IRET outside virtual-8086 mode.
+// 64-bit mode pops the stack pointer also without a change of privilege. The
+// privilege before the return decides which flags the frame changes (SDM Vol. 2,
+// IRET).
+function X86::Iret_Protected_Or_IA32e_Mode?(
+        operand_size : Integer, new_cs_selector : Segment_Selector, new_rip : Bits(64), new_flags : RFLAGS_Type, curr_rsp : Bits(64)
+    )
+begin
+    if Is_Null_Segment_Selector(new_cs_selector) then
+        Report_General_Protection_Exception!(Zero(32));
+    endif;
+
+    var new_cs := Load_Segment_Descriptor?(new_cs_selector, CS);
+
+    if Unsigned(new_cs.selector.RPL) < CPL
+        or not Is_Valid_Code_Segment(new_cs, Unsigned(new_cs.selector.RPL))
+    then
+        Report_General_Protection_Exception!(Get_Error_Code_From_Selector(new_cs.selector));
+    endif;
+
+    Code_Segment_Checks?(new_cs);
+
+    if new_cs.descriptor.A == 0b0 then
+        new_cs := Set_Segment_Access_Bit?(new_cs);
+    endif;
+
+    var flags := RFLAGS;
+    flags.CF := new_flags.CF;
+    flags.PF := new_flags.PF;
+    flags.AF := new_flags.AF;
+    flags.ZF := new_flags.ZF;
+    flags.SF := new_flags.SF;
+    flags.TF := new_flags.TF;
+    flags.DF := new_flags.DF;
+    flags.OF := new_flags.OF;
+    flags.NT := new_flags.NT;
+    if operand_size != 16 then
+        flags.RF := new_flags.RF;
+        flags.AC := new_flags.AC;
+        flags.ID := new_flags.ID;
+    endif;
+    if CPL <= Unsigned(RFLAGS.IOPL) then
+        flags.IF := new_flags.IF;
+    endif;
+    if CPL == 0 then
+        flags.IOPL := new_flags.IOPL;
+        if operand_size != 16 then
+            flags.VIF := new_flags.VIF;
+            flags.VIP := new_flags.VIP;
+        endif;
+    endif;
+
+    if In_64Bit_Mode() or Unsigned(new_cs.selector.RPL) > CPL then
+        Return_To_Less_Privilege?(new_cs, new_rip, curr_rsp, operand_size, Zero(16));
+    else
+        Return_To_Same_Privilege?(new_cs, new_rip, curr_rsp);
+    endif;
+    RFLAGS := flags;
+end
+
+// Returns the flags that the delivery of an event saves. RF is set for a fault,
+// so that the instruction does not hit its breakpoint again, and for an
+// interrupt between the iterations of a repeated string instruction (SDM
+// Vol. 3B, Instruction-Breakpoint Exception Condition).
+function X86::Flags_To_Save_On_Exception(event_type : Vectored_Event_Type, vector : {0..255}) -> Bits(64)
+begin
+    var flags := RFLAGS;
+    if event_type == Hardware_Exception then
+        if vector != DB_Exception then
+            flags.RF := 0b1;
+        endif;
+    elsif event_type in {External_Interrupt, Non_Maskable_Interrupt} and Repeat_String_Operation then
+        flags.RF := 0b1;
+    endif;
+    return flags;
+end

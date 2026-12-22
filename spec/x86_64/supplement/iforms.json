@@ -1814,6 +1814,339 @@
      "imm8"
     ]
    ]
+  },
+  {
+   "name": "INVLPG_MEMb",
+   "function": "IForm::INVLPG",
+   "xed_iform": "INVLPG_MEMb",
+   "mnemonic": "INVLPG",
+   "encoding": "0F 01 /7",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "CPL_Not0",
+     "#GP"
+    ]
+   ],
+   "context_fields": [
+    "address_size"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ]
+  },
+  {
+   "name": "LTR_GPR16",
+   "function": "IForm::LTR_GPR16",
+   "xed_iform": "LTR_GPR16",
+   "mnemonic": "LTR",
+   "encoding": "0F 00 /3",
+   "rm": "register",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "RealMode",
+     "#UD"
+    ],
+    [
+     "ModeV86",
+     "#UD"
+    ],
+    [
+     "CPL_Not0",
+     "#GP"
+    ]
+   ],
+   "context_fields": [
+    "rex_b3",
+    "rex_b4"
+   ]
+  },
+  {
+   "name": "LTR_MEMw",
+   "function": "IForm::LTR_MEMw",
+   "xed_iform": "LTR_MEMw",
+   "mnemonic": "LTR",
+   "encoding": "0F 00 /3",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "RealMode",
+     "#UD"
+    ],
+    [
+     "ModeV86",
+     "#UD"
+    ],
+    [
+     "CPL_Not0",
+     "#GP"
+    ]
+   ],
+   "context_fields": [
+    "address_size"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ]
+  },
+  {
+   "name": "STR_GPRv",
+   "function": "IForm::STR_GPRv",
+   "xed_iform": "STR_GPRv",
+   "mnemonic": "STR",
+   "encoding": "0F 00 /1",
+   "rm": "register",
+   "sizes": {
+    "operand_size": "16/32/64"
+   },
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "RealMode",
+     "#UD"
+    ],
+    [
+     "ModeV86",
+     "#UD"
+    ],
+    [
+     "CR4_UMIP_1_CPL_Not0",
+     "#GP"
+    ]
+   ],
+   "context_fields": [
+    "operand_size",
+    "rex_b3",
+    "rex_b4"
+   ]
+  },
+  {
+   "name": "STR_MEMw",
+   "function": "IForm::STR_MEMw",
+   "xed_iform": "STR_MEMw",
+   "mnemonic": "STR",
+   "encoding": "0F 00 /1",
+   "rm": "memory",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "RealMode",
+     "#UD"
+    ],
+    [
+     "ModeV86",
+     "#UD"
+    ],
+    [
+     "CR4_UMIP_1_CPL_Not0",
+     "#GP"
+    ]
+   ],
+   "context_fields": [
+    "address_size"
+   ],
+   "helper_context_fields": [
+    "is_mode64",
+    "rex_b3",
+    "rex_b4",
+    "rex_x3",
+    "rex_x4",
+    "seg_prefix_present",
+    "segment"
+   ]
+  },
+  {
+   "name": "SYSRET",
+   "function": "IForm::SYSRET",
+   "xed_iform": "SYSRET",
+   "mnemonic": "SYSRET",
+   "encoding": "0F 07",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ],
+    [
+     "NotMode64",
+     "#UD"
+    ],
+    [
+     "CPL_Not0",
+     "#GP"
+    ]
+   ],
+   "context_fields": [
+    "rex_w"
+   ]
+  },
+  {
+   "name": "IN_AL_IMMb",
+   "function": "IForm::IN_AL_IMMb",
+   "xed_iform": "IN_AL_IMMb",
+   "mnemonic": "IN",
+   "encoding": "E4 ib",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ]
+  },
+  {
+   "name": "IN_OeAX_IMMb",
+   "function": "IForm::IN_OeAX_IMMb",
+   "xed_iform": "IN_OeAX_IMMb",
+   "mnemonic": "IN",
+   "encoding": "E5 ib",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "context_fields": [
+    "operand_size"
+   ]
+  },
+  {
+   "name": "IN_AL_DX",
+   "function": "IForm::IN_AL_DX",
+   "xed_iform": "IN_AL_DX",
+   "mnemonic": "IN",
+   "encoding": "EC",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ]
+  },
+  {
+   "name": "IN_OeAX_DX",
+   "function": "IForm::IN_OeAX_DX",
+   "xed_iform": "IN_OeAX_DX",
+   "mnemonic": "IN",
+   "encoding": "ED",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "context_fields": [
+    "operand_size"
+   ]
+  },
+  {
+   "name": "OUT_IMMb_AL",
+   "function": "IForm::OUT_IMMb_AL",
+   "xed_iform": "OUT_IMMb_AL",
+   "mnemonic": "OUT",
+   "encoding": "E6 ib",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ]
+  },
+  {
+   "name": "OUT_IMMb_OeAX",
+   "function": "IForm::OUT_IMMb_OeAX",
+   "xed_iform": "OUT_IMMb_OeAX",
+   "mnemonic": "OUT",
+   "encoding": "E7 ib",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "context_fields": [
+    "operand_size"
+   ]
+  },
+  {
+   "name": "OUT_DX_AL",
+   "function": "IForm::OUT_DX_AL",
+   "xed_iform": "OUT_DX_AL",
+   "mnemonic": "OUT",
+   "encoding": "EE",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ]
+  },
+  {
+   "name": "OUT_DX_OeAX",
+   "function": "IForm::OUT_DX_OeAX",
+   "xed_iform": "OUT_DX_OeAX",
+   "mnemonic": "OUT",
+   "encoding": "EF",
+   "rm": "unused",
+   "decode_checks": [],
+   "exception_checks": [
+    [
+     "LockPrefix",
+     "#UD"
+    ]
+   ],
+   "context_fields": [
+    "operand_size"
+   ]
   }
  ]
 }

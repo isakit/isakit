@@ -1,0 +1,415 @@
+exceptions
+ud2
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0
+int3
+  vector 3 code 0 cs 8 ss 10 flags 0 rip 1
+int 0x85
+  vector 85 code 0 cs 8 ss 10 flags 0 rip 2
+divide
+  vector 0 code 0 cs 8 ss 10 flags 10000 rip 4
+load
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+store
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+far return
+  vector d code 0 cs 8 ss 10 flags 10000 rip 7
+control registers
+cr0 80010033
+cr4 620
+cr0 = 0x80010023
+cr0 80010033
+cr0 = 0x80010073
+cr0 80010033
+cr0 = 0xc0010033
+cr0 c0010033
+cr0 = 0x10033
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr0 = 0x80010032
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr0 = 0xa0010033
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr0 = 0x180010033
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr4 = 0x600
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr4 = 0x2620
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr4 = 0x1620
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr4 = 0x10000000620
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr0 = CR0
+cr4 = 0x6bc
+cr4 6bc
+cr4 = CR4
+cr3 = READ_CR(3) | 0x18
+cr3 18
+cr3 = READ_CR(3) & ~0x18ul
+cr3 = READ_CR(3) | 1ul << 52
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr8 = 5
+cr8 5
+cr8 = 0x10
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+cr8 = 0
+cr2 = 0x123456789abcdef0
+cr2 123456789abcdef0
+mov cr1
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0
+mov cr5
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0
+lmsw
+cr0 8001003b
+fninit
+  vector 7 code 0 cs 8 ss 10 flags 10000 rip 0
+cr0 80010033
+cr0 = CR0
+fcom
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+status 0
+debug registers
+dr6 = 0
+dr6 ffff0ff0
+dr6 = 0xffffffff
+dr6 ffffefff
+dr6 = 0x100000000
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+dr7 = 0
+dr7 400
+dr7 = 0x100000400
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+dr0 = 0x1234
+dr0 1234
+dr0 = 0
+dr4 = 0
+dr6 ffff0ff0
+cr4 = 0x628
+dr4 = 0
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0
+cr4 = CR4
+model-specific registers
+efer 500
+EFER = 0xd01
+efer d01
+EFER = 0x901
+efer d01
+EFER = 0xc01
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+EFER = 0xd03
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+EFER = 0x10000000d01
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+LSTAR = NONCANONICAL
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+CSTAR = NONCANONICAL
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+FMASK = 0x100000000
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+FS_BASE = NONCANONICAL
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+KERNEL_GS_BASE = NONCANONICAL
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+PAT = 0x0007040600070402
+  vector d code 0 cs 8 ss 10 flags 10000 rip e
+PAT = 0x0007040600070405
+pat 7040600070405
+star 18000800000000
+fmask 700
+sysret
+  vector d code 0 cs 8 ss 10 flags 10000 rip 3
+fs base 1111
+gs base 3333
+kernel gs base 2222
+wrfsbase
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0
+cr4 = 0x10620
+wrfsbase
+fs base 5555
+cr4 = CR4
+paging
+load
+  vector e code 0 cs 8 ss 10 flags 10000 rip 0 cr2 1000008
+store
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1000008
+load
+entry 21
+store
+  vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000010
+entry 21
+store
+entry 63
+lock add
+  vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000010
+cr0 = 0x80000033
+store
+entry 61
+cr0 = CR0
+load
+call
+  vector e code 11 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+load
+  vector e code 9 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+load
+call
+cr4 = 0x100620
+call
+  vector e code 11 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+cr4 = 0x200620
+load
+  vector e code 1 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+stac
+cr4 = CR4
+store
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1000ffc
+store
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1001000
+first part 0
+cr3 = READ_CR(3)
+store
+  vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+load
+directory 25
+cr3 = READ_CR(3)
+load
+directory a3
+store
+directory e3
+load
+  vector e code 9 cs 8 ss 10 flags 10000 rip 0 cr2 1200000
+cr4 = 0x6a0
+load
+cr4 = CR4
+invlpg
+segments
+ds = 0x43
+  vector d code 40 cs 8 ss 10 flags 10000 rip 0
+ds = 0x40
+  vector b code 40 cs 8 ss 10 flags 10000 rip 0
+ds = 0x50
+ds = 0x08
+ds = 0x1000
+  vector d code 1000 cs 8 ss 10 flags 10000 rip 0
+ds = 0
+ss = 0x20
+  vector d code 20 cs 8 ss 10 flags 10000 rip 0
+ss = 0x23
+  vector d code 20 cs 8 ss 10 flags 10000 rip 0
+ss = 0x50
+  vector d code 50 cs 8 ss 10 flags 10000 rip 0
+ss = 0
+ss = 0x10
+ltr 0
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+ltr 0x10
+  vector d code 10 cs 8 ss 10 flags 10000 rip 0
+ltr 0x34
+  vector d code 34 cs 8 ss 10 flags 10000 rip 0
+ltr 0x200
+  vector d code 200 cs 8 ss 10 flags 10000 rip 0
+ltr 0x30
+  vector b code 30 cs 8 ss 10 flags 10000 rip 0
+ltr 0x30
+  vector d code 30 cs 8 ss 10 flags 10000 rip 0
+ltr 0x30
+  vector d code 30 cs 8 ss 10 flags 10000 rip 0
+ltr 0x30
+access byte 8b
+ltr 0x30
+  vector d code 30 cs 8 ss 10 flags 10000 rip 0
+str 30
+str 30
+ltr memory
+  vector d code 10 cs 8 ss 10 flags 10000 rip 0
+reserved segment
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0
+lldt 0
+lldt 0x10
+  vector d code 10 cs 8 ss 10 flags 10000 rip 0
+ds = 0x17
+  vector d code 14 cs 8 ss 10 flags 10000 rip 0
+sldt 0
+lar a0fa00
+zf 1
+user
+u_int
+  vector 80 code 0 cs 2b ss 23 flags 200 rip 7 rsp 1001ff0 rax 5 rcx 0 on RSP0
+  vector 80 code 0 cs 2b ss 23 flags 200 rip e rsp 1001ff0 rax 63 rcx 0 on RSP0
+u_gate
+  vector d code 42a cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_int3
+  vector 3 code 0 cs 2b ss 23 flags 0 rip 1 rsp 1001ff0 on RSP0
+u_hlt
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_cli
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_sti
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_cli
+  vector 6 code 0 cs 2b ss 23 flags 13000 rip 1 rsp 1001ff0 on RSP0
+u_sti
+  vector 6 code 0 cs 2b ss 23 flags 13000 rip 3 rsp 1001ff0 on RSP0
+u_in8
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_in8
+  vector 6 code 0 cs 2b ss 23 flags 13000 rip 6 rsp 1001ff0 on RSP0
+u_in8
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_in8
+  vector 6 code 0 cs 2b ss 23 flags 10000 rip 6 rsp 1001ff0 on RSP0
+u_in16
+  vector 6 code 0 cs 2b ss 23 flags 10000 rip 7 rsp 1001ff0 on RSP0
+u_out8
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_in_immediate
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_in_immediate
+  vector 6 code 0 cs 2b ss 23 flags 13000 rip 2 rsp 1001ff0 on RSP0
+u_in_wide
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_in16
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_rdmsr
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_wrmsr
+  vector d code 0 cs 2b ss 23 flags 10000 rip 5 rsp 1001ff0 on RSP0
+u_cr
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_dr
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_lgdt
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_ltr
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_str
+  vector 6 code 0 cs 2b ss 23 flags 10000 rip 8 rsp 1001ff0 on RSP0
+u_invlpg
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_swapgs
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_sysret
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_wbinvd
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_clts
+  vector d code 0 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 on RSP0
+u_read
+  vector e code 5 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 cr2 100000 on RSP0
+u_write
+  vector e code 7 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 cr2 1000000 on RSP0
+u_fetch
+  vector e code 15 cs 2b ss 23 flags 10000 rip 100000 rsp 1001ff0 cr2 100000 on RSP0
+u_canonical
+  vector d code 0 cs 2b ss 23 flags 10000 rip a rsp 1001ff0 on RSP0
+u_popf
+  vector 6 code 0 cs 2b ss 23 flags 10000 rip 6 rsp 1001ff0 on RSP0
+u_popf
+  vector 6 code 0 cs 2b ss 23 flags 13200 rip 6 rsp 1001ff0 on RSP0
+u_iret
+  vector 6 code 0 cs 2b ss 23 flags 210000 rip 17 rsp 1001ff0 on RSP0
+u_iret0
+  vector d code 8 cs 2b ss 23 flags 10000 rip a rsp 1001fc8 on RSP0
+u_syscall
+  system call 7 flags 600 rip 7 cs 8 ss 10 flags 0
+  vector 80 code 0 cs 2b ss 23 flags 600 rip d rsp 1001ff0 rax 1234 rcx 2b on RSP0
+  vector 80 code 0 cs 2b ss 23 flags 600 rip 14 rsp 1001ff0 rax 63 rcx 2b on RSP0
+u_misaligned
+  vector 6 code 0 cs 2b ss 23 flags 50000 rip 4 rsp 1001ff0 on RSP0
+cr0 = 0x80050033
+u_misaligned
+  vector 11 code 0 cs 2b ss 23 flags 50000 rip 0 rsp 1001ff0 on RSP0
+u_misaligned
+  vector 6 code 0 cs 2b ss 23 flags 10000 rip 4 rsp 1001ff0 on RSP0
+cr0 = CR0
+u_segments
+  vector 80 code 0 cs 2b ss 23 flags 0 rip 6 rsp 1001ff0 rax 0 rcx 23 on RSP0
+  vector d code 10 cs 2b ss 23 flags 10000 rip 12 rsp 1001ff0 on RSP0
+interrupt return
+frame 0
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+frame 1
+  vector d code 20 cs 8 ss 10 flags 10000 rip 0
+frame 2
+  vector d code 28 cs 8 ss 10 flags 10000 rip 0
+frame 3
+  vector d code 58 cs 8 ss 10 flags 10000 rip 0
+frame 4
+  vector b code 58 cs 8 ss 10 flags 10000 rip 0
+frame 5
+  vector d code 2000 cs 8 ss 10 flags 10000 rip 0
+frame 6
+  vector d code 10 cs 8 ss 10 flags 10000 rip 0
+frame 7
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+frame 8
+  vector d code 28 cs 8 ss 10 flags 10000 rip 0
+frame 9
+  vector d code 40 cs 8 ss 10 flags 10000 rip 0
+frame a
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+frame b
+  vector d code 8 cs 8 ss 10 flags 10000 rip 0
+frame c
+  vector 6 code 0 cs 4b ss 23 flags 10000 rip 0 rsp 0 on RSP0
+nested task
+  vector d code 0 cs 8 ss 10 flags 14000 rip d
+flags 203602
+ss 0
+delivery
+IST
+  vector 6 code 0 cs 8 ss 10 flags 10000 rip 0 on IST
+trap gate
+  vector 6 code 0 cs 8 ss 10 flags 10200 rip 2 enabled
+interrupt gate
+  vector 6 code 0 cs 8 ss 10 flags 10200 rip 2
+absent gate
+  vector b code 33 cs 8 ss 10 flags 10000 rip 0
+absent gate of #GP
+  vector 8 code 0 cs 8 ss 10 flags 10000 rip 0 on IST
+absent gate of #PF
+  vector 8 code 0 cs 8 ss 10 flags 10000 rip 0 on IST
+wrong type
+  vector d code 33 cs 8 ss 10 flags 10000 rip 0
+data segment
+  vector d code 11 cs 8 ss 10 flags 10000 rip 0
+null segment
+  vector d code 1 cs 8 ss 10 flags 10000 rip 0
+absent segment
+  vector b code 59 cs 8 ss 10 flags 10000 rip 0
+upper half
+  vector d code 33 cs 8 ss 10 flags 10000 rip 0
+absent gate of int
+  vector b code 482 cs 8 ss 10 flags 10000 rip 0
+limit
+  vector d code 482 cs 8 ss 10 flags 10000 rip 0
+missing stack
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1005ff8
+noncanonical stack
+  vector c code 1 cs 8 ss 10 flags 10000 rip 0
+push
+  vector c code 0 cs 8 ss 10 flags 10000 rip 6 on IST
+enter
+  vector e code 3 cs 8 ss 10 flags 10000 rip 9 cr2 10027f8 on IST
+interrupts
+sti
+  vector 20 code 0 cs 8 ss 10 flags 200 rip 2
+sti and ss
+  vector 20 code 0 cs 8 ss 10 flags 200 rip 4
+popf
+  vector 20 code 0 cs 8 ss 10 flags 200 rip 6
+u_int
+  vector 20 code 0 cs 2b ss 23 flags 200 rip 0 rsp 1001ff0 on RSP0
+  vector 80 code 0 cs 2b ss 23 flags 200 rip 7 rsp 1001ff0 rax 5 rcx 0 on RSP0
+  vector 80 code 0 cs 2b ss 23 flags 200 rip e rsp 1001ff0 rax 63 rcx 0 on RSP0
+IST
+  vector 20 code 0 cs 8 ss 10 flags 200 rip 2 on IST enabled
+absent gate
+  vector b code 103 cs 8 ss 10 flags 10200 rip 2
+data segment
+  vector d code 11 cs 8 ss 10 flags 10200 rip 2
+strings
+ins
+  vector e code 2 cs 8 ss 10 flags 10000 rip 5 cr2 1004000
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1004000
+count 10
+destination 1004000
+done

@@ -32,3 +32,19 @@ end
 function X86::No_Fence()
 begin
 end
+
+// The operations of WBINVD and INVD on the caches, which a model does not have.
+function X86::No_Cache_Invalidate()
+begin
+end
+
+function X86::No_Cache_Writeback(invalidate : Boolean)
+begin
+end
+
+// The redirection of a software interrupt to a virtual-8086 program, which takes
+// place only in virtual-8086 mode.
+function X86::No_Interrupt_Redirection(interrupt_type : Vectored_Event_Type, vector : {0..255}, return_ip : Bits(64)) -> Boolean
+begin
+    return False;
+end

@@ -404,3 +404,228 @@ function IForm::VPRORQ_ZMMu64_MASKmskw_MEMu64_IMM8_AVX512?(ip : Bits(64), contex
 begin
     Supplement::VPROR_Memory?(ip, context, mod, rm, 64, 512);
 end
+
+// INVLPG invalidates the translations of a linear address, also global ones. A
+// non-canonical address has none (SDM Vol. 2, INVLPG).
+function IForm::INVLPG?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let address_size := context.address_size;
+    let (ea_offset, segment, next_ip0, is_rip_relative, base_uses_rsp) := Effective_Address?(address_size, context, mod, rm, 1, ip);
+    let effective_address := Handle_RIP_Relative_Address(address_size, is_rip_relative, ea_offset, next_ip0);
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CPL_Not0(context) then Report_General_Protection_Exception!(Zero(32)); endif;
+    Next_IP := next_ip0;
+    let linear_address := Compute_Linear_Address(segment, effective_address);
+    let pcid := if CR4.PCIDE == 0b1 then CR3[11:0] else Zero(12);
+    if not In_64Bit_Mode() or Is_Canonical_Wrt_Paging_Mode(linear_address, 0) then
+        TLB::Invalidate_By_PCID_And_Address(pcid, linear_address, invalidate_global_translations=>True);
+    endif;
+end
+
+// LTR loads the task register with an available TSS, which it marks busy in the
+// descriptor table, and STR stores its selector (SDM Vol. 2, LTR and STR).
+function Supplement::LTR?(segment_selector : Segment_Selector)
+begin
+    let error_code := Get_Error_Code_From_Selector(segment_selector);
+    if Is_Null_Segment_Selector(segment_selector) then
+        Report_General_Protection_Exception!(Zero(32));
+    endif;
+    if Is_Local_Segment_Selector(segment_selector) then
+        Report_General_Protection_Exception!(error_code);
+    endif;
+    var new_task := Load_Segment_Descriptor?(segment_selector, TR);
+    if Get_Segment_Type(new_task) not in {System_TSS_Available, System_16Bit_TSS_Available}
+        or (IA32_EFER.LMA == 0b1 and Get_Segment_Type(new_task) != System_TSS_Available)
+    then
+        Report_General_Protection_Exception!(error_code);
+    endif;
+    if new_task.descriptor.P == 0b0 then
+        Report_Segment_Not_Present!(error_code);
+    endif;
+    if In_64Bit_Mode() then
+        new_task.descriptor_high := Load_Segment_Descriptor_High?(segment_selector);
+        if not Is_Canonical_Wrt_Max_Size(Get_Segment_Base(new_task))
+            or not Is_Zero(new_task.descriptor_high.Type2)
+        then
+            Report_General_Protection_Exception!(error_code);
+        endif;
+    endif;
+    new_task.descriptor.Busy := 0b1;
+    Store_Segment_Descriptor?(new_task, False);
+    TR := new_task;
+end
+
+function Supplement::LTR_Checks?(context : Instruction_Context)
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::RealMode(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::ModeV86(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CPL_Not0(context) then Report_General_Protection_Exception!(Zero(32)); endif;
+end
+
+function IForm::LTR_GPR16?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::LTR_Checks?(context);
+    Next_IP := ip;
+    Supplement::LTR?(Read_GPR(context.rex_b4 ++ context.rex_b3 ++ rm, 16));
+end
+
+function IForm::LTR_MEMw?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let address_size := context.address_size;
+    let (ea_offset, segment, next_ip0, is_rip_relative, base_uses_rsp) := Effective_Address?(address_size, context, mod, rm, 1, ip);
+    let effective_address := Handle_RIP_Relative_Address(address_size, is_rip_relative, ea_offset, next_ip0);
+    Supplement::LTR_Checks?(context);
+    let segment_selector := Logical_Mem_Read?(segment, effective_address, 16);
+    Next_IP := next_ip0;
+    Supplement::LTR?(segment_selector);
+end
+
+function Supplement::STR_Checks?(context : Instruction_Context)
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::RealMode(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::ModeV86(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CR4_UMIP_1_CPL_Not0(context) then Report_General_Protection_Exception!(Zero(32)); endif;
+end
+
+function IForm::STR_GPRv?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Supplement::STR_Checks?(context);
+    Next_IP := ip;
+    Write_GPR(context.rex_b4 ++ context.rex_b3 ++ rm, Zero_Extend(TR.selector, context.operand_size));
+end
+
+function IForm::STR_MEMw?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let address_size := context.address_size;
+    let (ea_offset, segment, next_ip0, is_rip_relative, base_uses_rsp) := Effective_Address?(address_size, context, mod, rm, 1, ip);
+    let effective_address := Handle_RIP_Relative_Address(address_size, is_rip_relative, ea_offset, next_ip0);
+    Supplement::STR_Checks?(context);
+    Next_IP := next_ip0;
+    Logical_Mem_Write?(segment, effective_address, TR.selector);
+end
+
+// SYSRET returns from SYSCALL to CPL 3, to 64-bit mode with REX.W and to
+// compatibility mode without it (SDM Vol. 2, SYSRET).
+function IForm::SYSRET?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::NotMode64(context) then Report_Invalid_Opcode!(); endif;
+    if IA32_EFER.SCE == 0b0 then Report_Invalid_Opcode!(); endif;
+    if Exception_Condition::CPL_Not0(context) then Report_General_Protection_Exception!(Zero(32)); endif;
+    let to_64_bit := context.rex_w == 0b1;
+    if to_64_bit and not Is_Canonical_Wrt_Paging_Mode(RCX, 0, ignore_LAM=>True) then
+        Report_General_Protection_Exception!(Zero(32));
+    endif;
+
+    var new_cs := CS;
+    new_cs.selector := if to_64_bit then IA32_STAR[63:48] + 16 else IA32_STAR[63:48];
+    new_cs.selector.RPL := 0b11;
+    new_cs.descriptor := Zero(64);
+    new_cs := Set_Segment_Base(Zero(64), new_cs);
+    new_cs.descriptor.Limit := All_Ones(20);
+    new_cs.descriptor.A := 0b1;
+    new_cs.descriptor.R := 0b1;
+    new_cs.descriptor.Code := 0b1;
+    new_cs.descriptor.S := 0b1;
+    new_cs.descriptor.DPL := 0b11;
+    new_cs.descriptor.P := 0b1;
+    new_cs.descriptor.L := Bit(to_64_bit);
+    new_cs.descriptor.D := Bit(not to_64_bit);
+    new_cs.descriptor.G := 0b1;
+    new_cs.descriptor_valid := True;
+
+    RFLAGS := (R11 and 0x0000_0000_003C_7FD7) or 0x0000_0000_0000_0002;
+    Branch_Far(new_cs, if to_64_bit then RCX else Zero_Extend(RCX[31:0], 64));
+
+    SS.selector := IA32_STAR[63:48] + 8;
+    SS.selector.RPL := 0b11;
+    SS.descriptor := Zero(64);
+    SS := Set_Segment_Base(Zero(64), SS);
+    SS.descriptor.Limit := All_Ones(20);
+    SS.descriptor.A := 0b1;
+    SS.descriptor.W := 0b1;
+    SS.descriptor.S := 0b1;
+    SS.descriptor.DPL := 0b11;
+    SS.descriptor.P := 0b1;
+    SS.descriptor.Big := 0b1;
+    SS.descriptor.G := 0b1;
+    SS.descriptor_valid := True;
+end
+
+// IN and OUT access a port that DX or an immediate byte names, after the check
+// of the I/O permission (SDM Vol. 2, IN and OUT).
+function Supplement::IN?(context : Instruction_Context, port : Bits(16), operand_size : {8, 16, 32})
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Check_IO_Permissions?(Zero_Extend(port, 32), operand_size / 8);
+    Check_IO_Breakpoint(Zero_Extend(port, 32), operand_size / 8);
+    RAX := Merge_GPR(IO_Read(Zero_Extend(port, 32), operand_size), RAX);
+end
+
+function Supplement::OUT?(context : Instruction_Context, port : Bits(16), operand_size : {8, 16, 32})
+begin
+    if Exception_Condition::LockPrefix(context) then Report_Invalid_Opcode!(); endif;
+    Check_IO_Permissions?(Zero_Extend(port, 32), operand_size / 8);
+    Check_IO_Breakpoint(Zero_Extend(port, 32), operand_size / 8);
+    IO_Write(Zero_Extend(port, 32), operand_size, RAX[0 +: operand_size]);
+end
+
+// The operand size of IN and OUT, which REX.W does not extend to 64 bits.
+function Supplement::Port_Operand_Size(context : Instruction_Context) -> {16, 32}
+begin
+    return if context.operand_size == 16 then 16 else 32;
+end
+
+function IForm::IN_AL_IMMb?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let port := Mem_Fetch?(ip, 8);
+    Next_IP := ip + 1;
+    Supplement::IN?(context, Zero_Extend(port, 16), 8);
+end
+
+function IForm::IN_OeAX_IMMb?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let port := Mem_Fetch?(ip, 8);
+    Next_IP := ip + 1;
+    Supplement::IN?(context, Zero_Extend(port, 16), Supplement::Port_Operand_Size(context));
+end
+
+function IForm::IN_AL_DX?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Next_IP := ip;
+    Supplement::IN?(context, DX, 8);
+end
+
+function IForm::IN_OeAX_DX?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Next_IP := ip;
+    Supplement::IN?(context, DX, Supplement::Port_Operand_Size(context));
+end
+
+function IForm::OUT_IMMb_AL?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let port := Mem_Fetch?(ip, 8);
+    Next_IP := ip + 1;
+    Supplement::OUT?(context, Zero_Extend(port, 16), 8);
+end
+
+function IForm::OUT_IMMb_OeAX?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    let port := Mem_Fetch?(ip, 8);
+    Next_IP := ip + 1;
+    Supplement::OUT?(context, Zero_Extend(port, 16), Supplement::Port_Operand_Size(context));
+end
+
+function IForm::OUT_DX_AL?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Next_IP := ip;
+    Supplement::OUT?(context, DX, 8);
+end
+
+function IForm::OUT_DX_OeAX?(ip : Bits(64), context : Instruction_Context, opcode : Bits(8), mod : Bits(2), reg : Bits(3), rm : Bits(3))
+begin
+    Next_IP := ip;
+    Supplement::OUT?(context, DX, Supplement::Port_Operand_Size(context));
+end

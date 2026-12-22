@@ -95,9 +95,28 @@ the missing parts: architectural registers and MSRs, the instruction execute
 entry `X86::Execute` over a 120-bit window, exception delivery, system and
 CPUID behavior, implementation choices, a floating-point library over packed
 formats (whose IEEE operations are cut), and replacements for register
-accessors and shifts that avoid case splits per register. `spec/x86_64/user.yaml`
-documents how the configuration uses them. Instruction length decoding for
-program mode is in `tools/isakit/X86Length.cpp`.
+accessors and shifts that avoid case splits per register. The privileged
+functions that the SDM declares without bodies are in `privileged.isa`: the
+writes of control and debug registers, the MSRs, and the return of IRET.
+`instructions.isa` has the instructions without a published operation, whose
+encodings are in `iforms.json`. Instruction length decoding for program mode is
+in `tools/isakit/X86Length.cpp`.
+
+`spec/x86_64/base.yaml` documents how the configurations use the supplement.
+`user.yaml` adds to it the state of a Linux program. `system.yaml` runs a
+system at every CPL in 64-bit mode, with four-level paging, and
+`system-roots.yaml` adds the roots that a simulator calls around an
+instruction: the translation of the address of a load, a store, or a fetch, and
+the delivery of an exception or an external interrupt (`memory.isa`). An
+instruction accesses linear addresses and ends at an exception with
+`X86::Event`. The delivery of an event also accesses linear addresses, so that
+a page fault or another exception can end it. The simulator delivers such an
+exception with `is_nested` and the previous vector when it ended
+`take_exception`, and without them when it ended `take_interrupt` or an
+instruction such as INT n, which delivers its own event. `linux-user.yaml` and `linux-system.yaml` select the
+instructions that Linux needs. `x86-system.test` runs a program on the system
+roots, and `x86-translate.test` compares the translation with an independent
+page walk.
 
 ## Sail
 

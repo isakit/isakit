@@ -1,0 +1,11 @@
+# The instructions that a 64-bit Linux system runs on the processor of
+# system.yaml, along with the roots of system-roots.yaml that a simulator calls
+# around the instructions. The encodings are those of linux-user.yaml. RDPMC is
+# left out, since the processor has no performance counters.
+include: system-roots.yaml
+exclude-unimplemented: true
+encodings:
+  - legacy
+exclude:
+  - '*REX2'
+  - RDPMC

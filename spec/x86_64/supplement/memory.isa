@@ -1,0 +1,161 @@
+// The memory and the events of a model of a system. The simulator holds the
+// physical memory and the cached translations. An instruction accesses linear
+// addresses, which the simulator translates with the functions below, and an
+// exception ends it with X86::Event, which the simulator delivers. A translation
+// also depends on CR0.WP, CR4.SMAP, IA32_EFER.NXE, and RFLAGS.AC, whose writes do
+// not invalidate the cached translations.
+
+// The physical memory that holds the paging structures.
+__builtin function X86::Read_Physical(address : Bits(64), size : Integer) -> Bits(size);
+__builtin function X86::Write_Physical(address : Bits(64), size : Integer, value : Bits(size));
+
+// The memory at linear addresses. An access of the user has the permissions of
+// CPL 3. An implicit access is one of the supervisor to a system structure, at
+// any CPL, which CR4.SMAP restricts whatever RFLAGS.AC is. A read for a write
+// needs the permission to write. X86::Check_Linear raises the fault of an access
+// without making it.
+__builtin function X86::Read_Linear(address : Bits(64), size : Integer, is_user : Boolean, is_implicit : Boolean, for_write : Boolean) -> Bits(size);
+__builtin function X86::Write_Linear(address : Bits(64), size : Integer, is_user : Boolean, is_implicit : Boolean, value : Bits(size));
+__builtin function X86::Check_Linear(address : Bits(64), size : Integer, is_user : Boolean, is_implicit : Boolean, for_write : Boolean);
+
+// The translation of an instruction, with the signature of
+// Translate_Linear_To_Physical, which leaves the linear address to
+// X86::Linear_Read and X86::Linear_Write. The permission to write tells the
+// first that a write follows.
+function X86::Defer_Translation(linear : Address_Translation, access_type : Memory_Access_Type) -> Address_Translation
+begin
+    var physical := linear;
+    physical.translation1.physical_address := linear.linear_address;
+    physical.translation1.memory_type := Memory_Type_Write_Back;
+    physical.translation1.is_write_allowed := access_type == Memory_Read_Modify_Write;
+    return physical;
+end
+
+// The accesses of an instruction, with the signatures of Physical_Mem_Read and
+// Physical_Mem_Write.
+function X86::Linear_Read(physical : Address_Translation, size : Integer) -> Bits(size)
+begin
+    return X86::Read_Linear(physical.translation1.physical_address, size, Is_User_Mode_Access(physical),
+                            physical.is_implicit_supervisor_mode_access, physical.translation1.is_write_allowed);
+end
+
+function X86::Linear_Write(physical : Address_Translation, size : Integer, value : Bits(size))
+begin
+    X86::Write_Linear(physical.translation1.physical_address, size, Is_User_Mode_Access(physical),
+                      physical.is_implicit_supervisor_mode_access, value);
+end
+
+// The checks of an address before an access, with the signatures of
+// Check_Logical_Address_Is_Readable and Check_Logical_Address_Is_Writable.
+function X86::Check_Logical_Address_Is_Readable?(segment : Segment, offset : Bits(64), size : Integer)
+begin
+    Check_Read_Permission?(segment);
+    let linear := Translate_Logical_To_Linear?(Create_Logical_Address(segment, offset, size), Normal_Alignment);
+    X86::Check_Linear(linear.linear_address, size, Is_User_Mode_Access(linear), linear.is_implicit_supervisor_mode_access, False);
+end
+
+function X86::Check_Logical_Address_Is_Writable?(segment : Segment, offset : Bits(64), size : Integer, alignment_type : Memory_Alignment_Type := Normal_Alignment)
+begin
+    Check_Write_Permission?(segment);
+    let linear := Translate_Logical_To_Linear?(Create_Logical_Address(segment, offset, size), alignment_type);
+    X86::Check_Linear(linear.linear_address, size, Is_User_Mode_Access(linear), linear.is_implicit_supervisor_mode_access, True);
+end
+
+// INS checks its destination before it reads the port, so that a fault leaves
+// the data in the device.
+function X86::Instr_IN_STRING?(address_size : Integer, operand_size : Integer, context : Instruction_Context)
+begin
+    let segment := if In_64Bit_Mode() then Null_Segment(ES) else ES;
+    X86::Check_Logical_Address_Is_Writable?(segment, Zero_Extend(RDI[0 +: address_size], 64), operand_size);
+    Instr_IN_STRING?(address_size, operand_size, context);
+end
+
+// The accesses of a page walk, with the signatures of Physical_Mem_Read_PTW,
+// Physical_Mem_Write_PTW, and Get_Memory_Type. The memory types have no effect on
+// a model without caches.
+function X86::Physical_Mem_Read_PTW(la : Bits(64), pa : Bits(64), size : Integer, pat : Bits(3), level : Paging_Level_Type) -> Bits(size)
+begin
+    return X86::Read_Physical(pa, size);
+end
+
+function X86::Physical_Mem_Write_PTW(address : Bits(64), memory_type : Memory_Type, level : Paging_Level_Type, value : Bits(8))
+begin
+    X86::Write_Physical(address, 8, value);
+end
+
+function X86::Get_Memory_Type(address : Bits(64), pat_pcd_pwt : Bits(3)) -> Memory_Type
+begin
+    return Memory_Type_Write_Back;
+end
+
+// Returns the physical address of a linear address for an access of a kind, or
+// ends with the event of its page fault. The address of a load or a store is
+// canonical, since the instruction checks it, and a fetch from another address
+// is a general-protection fault.
+function X86::Translate_Address?(address : Bits(64), access_type : Memory_Access_Type, is_user : Boolean, is_implicit : Boolean) -> Bits(64)
+begin
+    var linear := Create_Linear_Address(address, 8);
+    linear.translation_cpl := if is_user then 3 else 0;
+    linear.is_implicit_supervisor_mode_access := is_implicit;
+    var physical_address := Zero(64);
+    try
+        if access_type == Memory_Execute and not Is_Canonical_Wrt_Paging_Mode(address, 8, ignore_LAM=>True) then
+            Report_General_Protection_Exception!(Zero(32));
+        endif;
+        let translation := Translate?(linear, access_type);
+        physical_address := translation.physical_address;
+    catch
+        when e : Exception_Info => X86::Deliver_Exception!(e.vector, e.linear_address, e.error_code);
+    endtry;
+    return physical_address;
+end
+
+// Delivers an exception, as Handle_Exception does without the exceptions that
+// its own delivery raises, which end it with an event. The delivery of an
+// exception during that of the exception `previous` may deliver a double fault
+// instead, or shut the processor down.
+function X86::Take_Exception?(vector : {0..255}, linear_address : Bits(64), error_code : Bits(32), is_nested : Boolean, previous : {0..255})
+begin
+    if vector == PF_Exception then
+        CR2 := linear_address;
+    endif;
+    try
+        var saved_error_code := error_code;
+        if is_nested then
+            Handle_Multiple_Exceptions?(previous, vector);
+            if vector not in {DF_Exception, PF_Exception} then
+                saved_error_code[0] := 0b1;
+            endif;
+        endif;
+        if vector == DB_Exception then
+            DR7.GD := 0b0;
+            IA32_DEBUGCTL.LBR := 0b0;
+            IA32_DEBUGCTL.BTF := 0b0;
+        endif;
+        Handle_Vectored_Event?(Hardware_Exception, vector, saved_error_code, RIP);
+        Event_Blocked.MOVSS_BLOCKING := False;
+        Repeat_String_Operation := False;
+        Repeat_String_RF_Pending := False;
+    catch
+        when e : Exception_Info => X86::Deliver_Exception!(e.vector, e.linear_address, e.error_code);
+    endtry;
+end
+
+// Delivers an external interrupt, as Handle_Asynchronous_Event does. The error
+// code of an exception of the delivery tells that the event is external, except
+// for that of a page fault, which has another format.
+function X86::Take_Interrupt?(vector : {0..255})
+begin
+    try
+        Take_Interrupt?(External_Interrupt, vector, RIP);
+        Repeat_String_Operation := False;
+        Repeat_String_RF_Pending := False;
+    catch
+        when e : Exception_Info =>
+            var error_code := e.error_code;
+            if e.vector != PF_Exception then
+                error_code[0] := 0b1;
+            endif;
+            X86::Deliver_Exception!(e.vector, e.linear_address, error_code);
+    endtry;
+end

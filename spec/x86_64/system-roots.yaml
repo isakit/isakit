@@ -1,0 +1,23 @@
+# The roots that a simulator of a system calls around the instructions: the
+# delivery of an exception and of an external interrupt, and the translation of
+# the address of each kind of access. An implicit access is one to a system
+# structure, which the supervisor makes.
+include: system.yaml
+functions:
+  - name: take_exception
+    function: X86::Take_Exception
+  - name: take_interrupt
+    function: X86::Take_Interrupt
+  - name: translate_fetch
+    function: X86::Translate_Address
+    arguments:
+      access_type: Memory_Execute
+      is_implicit: false
+  - name: translate_load
+    function: X86::Translate_Address
+    arguments:
+      access_type: Memory_Read
+  - name: translate_store
+    function: X86::Translate_Address
+    arguments:
+      access_type: Memory_Write

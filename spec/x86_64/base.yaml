@@ -1,0 +1,268 @@
+# What the x86-64 processors of user.yaml and system.yaml have in common. The
+# processor implements the features of the x86-64 baseline: the x87 FPU, CMOV,
+# MMX, FXSAVE, SSE, and SSE2. It is outside VMX operation, no asynchronous event
+# is pending, debug breakpoints and traps are disabled, and split locks are
+# allowed.
+#
+# A root executes the instruction whose 15 bytes the instruction window holds,
+# with X86::Execute of the supplement, and the configuration substitutes
+# X86::Fetch_Window for Mem_Fetch so that the fetches lie outside the
+# instruction. The x87 operations on 80-bit values, which the SDM leaves
+# unpublished, are cut for the runtime to compute, and so are the platform
+# functions that the SDM declares without bodies: the I/O ports, the time-stamp
+# counter, and the values that CPUID reports. The tracing hooks of the
+# simulator do nothing, and the features that the SDM does not model end the
+# model with an error unless the step continues past them, as for the lock of a
+# locked access.
+#
+# The floating-point library of the supplement replaces the packing and the
+# conversion to integers of the SDM, which it leaves without bodies, and its
+# operations on packed values, X86::Float_Add and the others, are cut for the
+# runtime to compute.
+#
+# The accessors of the general-purpose registers, and the shifts and
+# rotations through the carry flag, are substituted by those of the
+# supplement that compute the same values without a case for each register
+# or a loop over the count. A repeated string instruction runs one iteration
+# a step, a pending x87 exception raises #MF, and prefetches and fences have
+# no effect, as supplement/choices.isa describes.
+#
+# An instruction that changes the state that a configuration pins ends with the
+# outcome Unpinned, as a step with the trap flag set does, which arms the
+# single-step trap.
+window: 120
+replace:
+  Mem_Fetch: X86::Fetch_Window
+  __Trace_Next_Cycle: X86::No_Trace_Next_Cycle
+  __Trace_Physical_Mem: X86::No_Trace_Physical_Mem
+  __Fuzz_Next_Mem_Write: X86::No_Fuzz_Next_Mem_Write
+  Unimplemented_Feature: X86::Unimplemented_Feature
+  Read_GPR: X86::Read_GPR
+  Write_GPR: X86::Write_GPR
+  Read_GPR8: X86::Read_GPR8
+  Write_GPR8: X86::Write_GPR8
+  Instr_SHL: X86::Instr_SHL
+  Instr_SHR: X86::Instr_SHR
+  Instr_SAR: X86::Instr_SAR
+  Instr_RCL: X86::Instr_RCL
+  Instr_RCR: X86::Instr_RCR
+  Get_Repeat_String_Stride: X86::One_Repeat_String_Stride
+  FP87::Check_For_Pending_Unmasked_Floating_Point_Exceptions: X86::Check_Pending_FP87_Exceptions
+  Cache::Prefetch_By_Address: X86::No_Prefetch
+  Memory_Fence: X86::No_Fence
+  Memory_Load_Fence: X86::No_Fence
+  Memory_Store_Fence: X86::No_Fence
+  FP::Pack: Float::Pack
+  FP::To_Int: Float::To_Int
+cuts:
+  - IO_Read
+  - IO_Write
+  - Read_Time_Stamp_Counter
+  - Get_CPUID_Value
+  - FP87::Quietize_NaN
+  - Emulate_FADD
+  - Emulate_FSUB
+  - Emulate_FMUL
+  - Emulate_FDIV
+  - Emulate_FSQRT
+  - Emulate_FSUB_For_Compare
+  - Emulate_FPREM
+  - Emulate_FPREM1
+  - Emulate_FRNDINT
+  - Emulate_FBSTP
+  - Emulate_FBLD
+  - Emulate_F2XM1
+  - Emulate_FYL2X
+  - Emulate_FYL2XP1
+  - Emulate_FPATAN
+  - Emulate_FSIN
+  - Emulate_FCOS
+  - Emulate_FSINCOS
+  - Emulate_FPTAN
+  - Emulate_RCPSS
+  - Emulate_RSQRTSS
+  - Emulate_RCP14SS
+  - Emulate_RCP14SD
+  - X86::Float_Add
+  - X86::Float_Sub
+  - X86::Float_Mul
+  - X86::Float_Div
+  - X86::Float_Sqrt
+  - X86::Float_Fma
+  - X86::Float_Convert
+  - X86::Float_From_Int
+  - X86::Float_To_Int
+pinned:
+  # The processor is outside VMX operation, with the linear and physical
+  # addresses of 4-level paging, and the configuration choices of a current
+  # processor, on which F3 90 is PAUSE.
+  VMX_Operation_Mode: Outside_VMX_Operation
+  Config::Max_Linear_Address: '48'
+  Config::Max_Physical_Address: '48'
+  Config::Feature_4G_Limit_Treated_As_Flat_Segment: false
+  Config::Feature_Allow_MSRLIST_Pipelining: false
+  Config::Feature_Early_Page_Access_Bit_Update: false
+  Config::Feature_Extra_Write_Zeros_For_FP87_Regs: false
+  Config::Feature_FIP_Use_Linear_Address: false
+  Config::Feature_Ingore_FCS_FDS_Deprecation: false
+  Config::Feature_LAM_Moffs_Displacement: false
+  Config::Feature_Task_Switch_Loads_T_Bit_Before_CR3_Update: false
+  Config::MODEP5: false
+  Config::P4: true
+  # No pending event, and the thread runs.
+  Current_Event: No_Event
+  Thread_Status: THREAD_ACTIVE
+  Event_Blocked.NMI_BLOCKED: false
+  Event_Blocked.SMI_BLOCKED: false
+  Event_Blocked.INTR_BLOCKED: false
+  Event_Blocked.INIT_BLOCKED: false
+  Event_Blocked.VIRT_NMI_BLOCKED: false
+  # Breakpoints and debug traps are disabled.
+  DR7: '0000000000000000000000000000000000000000000000000000000000000000'
+  IA32_DEBUGCTL: '0000000000000000000000000000000000000000000000000000000000000000'
+  AET_EVENT_CTRL: '0000000000000000000000000000000000000000000000000000000000000000'
+  Debug_Breakpoint_Trap_Detected: false
+  Debug_Bus_Lock_Trap_Detected: false
+  Debug_Single_Step_Trap_Detected: false
+  Debug_Task_Switch_Trap_Detected: false
+  Debug_Breakpoints_Matched: '0000'
+  # Cache lines of 64 bytes, and locks that split them are allowed.
+  Config::Cache_Line_Size: '64'
+  MEMORY_CONTROL: '0000000000000000000000000000000000000000000000000000000000000000'
+  # The features of the x86-64 baseline, with FXRSTOR under CPUID_FXSAVE as
+  # the decoder tests it.
+  CPUID_ADX: false
+  CPUID_AESNI: false
+  CPUID_AES_WIDE: false
+  CPUID_AMX_COMPLEX: false
+  CPUID_AMX_TILE: false
+  CPUID_APX_F: false
+  CPUID_AVX: false
+  CPUID_AVX512_FP16: false
+  CPUID_BMI1: false
+  CPUID_BMI2: false
+  CPUID_BUS_LOCK_DETECT: false
+  CPUID_CET_IBT: false
+  CPUID_CET_SS: false
+  CPUID_CLDEMOTE: false
+  CPUID_CPL0_RESTRICT: false
+  CPUID_DE: false
+  CPUID_ENQCMD: false
+  CPUID_FCS_FDS_DEPRECATION: false
+  CPUID_FDP_EXCPTN_ONLY: false
+  CPUID_FRED: false
+  CPUID_FSGSBASE: false
+  CPUID_FXSR: true
+  CPUID_GFNI: false
+  CPUID_HLE: false
+  CPUID_HRESET: false
+  CPUID_INVD_DISABLE_POST_BIOS_DONE: false
+  CPUID_INVPCID: false
+  CPUID_KEY_LOCKER: false
+  CPUID_LA57: false
+  CPUID_LAHF_SAHF_64: false
+  CPUID_LAM: false
+  CPUID_LASS: false
+  CPUID_LKGS: false
+  CPUID_LZCNT: false
+  CPUID_MCE: false
+  CPUID_MMX: true
+  CPUID_MONITOR: false
+  CPUID_MSRLIST: false
+  CPUID_MSR_IMM: false
+  CPUID_NOBACKUP: false
+  CPUID_NO_DECRYPT_RESTRICT: false
+  CPUID_NO_ENCRYPT_RESTRICT: false
+  CPUID_PAE: false
+  CPUID_PCID: false
+  CPUID_PCONFIG: false
+  CPUID_PGE: false
+  CPUID_PKS: false
+  CPUID_PKU: false
+  CPUID_PSE: false
+  CPUID_PTTT: false
+  CPUID_PTWRITE: false
+  CPUID_RAND_IWKEY: false
+  CPUID_RDPID: false
+  CPUID_RDTSCP: false
+  CPUID_RTM: false
+  CPUID_SHA: false
+  CPUID_SHA512: false
+  CPUID_SM3: false
+  CPUID_SM4: false
+  CPUID_SMAP: false
+  CPUID_SMEP: false
+  CPUID_SMX: false
+  CPUID_SSE: true
+  CPUID_TRIGGER_DR_MATCH: false
+  CPUID_TSC: false
+  CPUID_TSXLDTRK: false
+  CPUID_UC_LOCK_DISABLE: false
+  CPUID_UINTR: false
+  CPUID_UIRET_UIF: false
+  CPUID_UMIP: false
+  CPUID_USER_MSR: false
+  CPUID_VAES: false
+  CPUID_VME: false
+  CPUID_VMX: false
+  CPUID_WAITPKG: false
+  CPUID_XGETBV1: false
+  CPUID_XSAVE: false
+  CPUID_AMX_BF16: false
+  CPUID_AMX_BF16_MIRRORED: false
+  CPUID_AMX_COMPLEX_MIRRORED: false
+  CPUID_AMX_FP16: false
+  CPUID_AMX_FP16_MIRRORED: false
+  CPUID_AMX_INT8: false
+  CPUID_AMX_INT8_MIRRORED: false
+  CPUID_AVX10_1: false
+  CPUID_AVX10_2: false
+  CPUID_AVX10_BYTESHIFT: false
+  CPUID_AVX2: false
+  CPUID_AVX512BW: false
+  CPUID_AVX512CD: false
+  CPUID_AVX512DQ: false
+  CPUID_AVX512F: false
+  CPUID_AVX512IFMA: false
+  CPUID_AVX512VBMI: false
+  CPUID_AVX512VL: false
+  CPUID_AVX512_BITALG: false
+  CPUID_AVX512_VBMI2: false
+  CPUID_AVX512_VNNI: false
+  CPUID_AVX512_VPOPCNTDQ: false
+  CPUID_AVX_FP16: false
+  CPUID_AVX_IFMA: false
+  CPUID_AVX_NE_CONVERT: false
+  CPUID_AVX_SUPP: false
+  CPUID_AVX_VNNI: false
+  CPUID_AVX_VNNI_INT16: false
+  CPUID_AVX_VNNI_INT8: false
+  CPUID_BF16: false
+  CPUID_CLFLUSH: false
+  CPUID_CLFLUSHOPT: false
+  CPUID_CLWB: false
+  CPUID_CMOV: true
+  CPUID_CMPCCXADD: false
+  CPUID_CMPXCHG16B: false
+  CPUID_F16C: false
+  CPUID_FMA: false
+  CPUID_FPU: true
+  CPUID_FXSAVE: true
+  CPUID_ICACHE_PREFETCH: false
+  CPUID_INTELPT: false
+  CPUID_KLENABLED: false
+  CPUID_MOVDIR64B: false
+  CPUID_MOVDIRI: false
+  CPUID_MOVEBE: false
+  CPUID_MPX: false
+  CPUID_PCLMULQDQ: false
+  CPUID_POPCNT: false
+  CPUID_SEP: false
+  CPUID_SERIALIZE: false
+  CPUID_SSE2: true
+  CPUID_SSE3: false
+  CPUID_SSE4: false
+  CPUID_SSE42: false
+  CPUID_SSSE3: false
+  CPUID_VPCLMULQDQ: false
+  CPUID_VPINSR_VPEXTR_YMM_ZMM: false

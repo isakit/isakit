@@ -1,0 +1,22 @@
+; A program runs the privileged instructions, the address translation, and the
+; delivery of events of a C model of an x86-64 system, whose roots a harness
+; calls. The PC machine of QEMU gives the same output for the program that
+; -DQEMU builds, except where it differs from the SDM. It does not check the
+; reserved bits of a write to a control register or an MSR, a null selector of
+; LTR, the target of a jump or an IRET, the final stack pointer of ENTER, the type
+; in the upper half of an interrupt gate, and the alignment of an access. It does
+; not save RF for a fault, nor set EXT in the error code of a nested exception,
+; and it clears P in the error code of a reserved bit. It raises #GP for a
+; noncanonical stack, and takes an interrupt after a load of SS that follows STI.
+; REQUIRES: x86-spec, c-compiler, x86_64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%S/Inputs/x86-system.yaml -o %t/model.c
+; RUN: %cc -O1 -I %t %t/model.c %S/Inputs/x86-system.c -o %t/system
+; RUN: %x86_64_cc -Os -ffreestanding -fno-builtin -fno-pic -mno-red-zone \
+; RUN:   -mgeneral-regs-only -mfsgsbase \
+; RUN:   -Wl,--build-id=none,-z,norelro,-z,noexecstack \
+; RUN:   -T %S/Inputs/x86-system/link.ld %S/Inputs/x86-system/start.S \
+; RUN:   %S/Inputs/x86-system/program.c -o %t/program
+; RUN: %t/system %t/program > %t/out.txt
+; RUN: diff %S/Inputs/x86-system/expected.txt %t/out.txt
