@@ -84,9 +84,8 @@ repeats until a value it reads stays the same ends when the value cannot change.
 partial evaluator takes zero for it, marks the root `isa.fixed`, and rejects
 any use that decides control flow or a shape. A merge would spread the zero to
 the integers of the other copies, so a copy that holds one stays apart from a
-copy that does not while a live boolean or enumeration has different values in
-the two, as when a function returns a status with a record that is `ARBITRARY`
-on a failure. At most eight copies stay apart at a join for this reason.
+copy that does not while the integer is live. At most eight copies stay apart at
+a join for this reason.
 
 ## Reals
 

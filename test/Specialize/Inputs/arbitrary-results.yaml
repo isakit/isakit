@@ -1,3 +1,5 @@
 functions:
   - name: sum
     function: Sum
+  - name: status
+    function: WalkStatus

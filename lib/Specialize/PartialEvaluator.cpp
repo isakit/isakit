@@ -2052,38 +2052,6 @@ static bool mixesFixed(const PValue &a, const PValue &b) {
   return holdsFixed(a) != holdsFixed(b);
 }
 
-/// Returns whether two values are known to differ in a boolean or in the label
-/// of an enumeration, or in one that a structure holds.
-bool Specializer::distinct(const PValue &a, const PValue &b, Type type) {
-  if (llvm::isa<hw::StructType>(type)) {
-    std::optional<SmallVector<PValue>> ea = elementsOf(a, type);
-    std::optional<SmallVector<PValue>> eb = elementsOf(b, type);
-    return ea && eb &&
-           llvm::any_of(
-               llvm::zip(*ea, *eb,
-                         llvm::cast<hw::StructType>(type).getElements()),
-               [&](auto t) {
-                 return distinct(std::get<0>(t), std::get<1>(t),
-                                 std::get<2>(t).type);
-               });
-  }
-  if (a.isUnspecified() || b.isUnspecified())
-    return false;
-  if (type.isInteger(1))
-    return a.isStatic() && b.isStatic() && !same(a, b);
-  if (!llvm::isa<ISA::EnumType>(type))
-    return false;
-  auto labels = [](const PValue &v) -> std::optional<SmallVector<unsigned>> {
-    if (v.isStatic())
-      return SmallVector<unsigned>{v.value.getLabel()};
-    return v.kind == PValue::Kind::Dynamic ? v.dyn->labels : std::nullopt;
-  };
-  std::optional<SmallVector<unsigned>> la = labels(a), lb = labels(b);
-  return la && lb && llvm::none_of(*la, [&](unsigned label) {
-           return llvm::is_contained(*lb, label);
-         });
-}
-
 SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
   using Key = std::pair<size_t, Operation *>;
   llvm::MapVector<Key, SmallVector<size_t>> groups;
@@ -2118,7 +2086,7 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
         if (x == xa.end() || y == xb.end() || !same(x->second, y->second))
           return false;
       }
-      bool mixed = false, apart = false;
+      bool mixed = false;
       for (size_t level = 0; level < a.frames.size(); ++level) {
         Frame &fa = *a.frames[level], &fb = *b.frames[level];
         if (&fa == &fb)
@@ -2131,16 +2099,12 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
           if (!compatible(pv, it->second, v.getType()) && isLive(v, position))
             return false;
           mixed |= !mixed && mixesFixed(pv, it->second) && isLive(v, position);
-          apart |= !apart && distinct(pv, it->second, v.getType()) &&
-                   isLive(v, position);
         }
       }
       // The integer that a copy takes for an ARBITRARY one would keep the
-      // integers of the other copies from being used after a merge. The copies
-      // stay apart while a value tells them apart, as the status of a fault
-      // tells whether its other fields are set. The bound keeps the copies of
-      // several such values from multiplying.
-      if (mixed && apart && clusters.size() < 8)
+      // integers of the other copies from being used after a merge. The bound
+      // keeps the copies of several such values from multiplying.
+      if (mixed && clusters.size() < 8)
         return false;
       for (auto &[name, value] : b.globals) {
         auto global = module.lookupSymbol<var::GlobalOp>(name);

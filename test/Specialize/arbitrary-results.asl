@@ -43,6 +43,33 @@ begin
   return r[7:0];
 end;
 
+// The result of a failure stays apart from another result whose status may be
+// the same.
+// CHECK-LABEL: func.func @status(
+// CHECK: return
+type Status of enumeration {None, Fault};
+
+func Walk(b : bits(2)) => (Status, S)
+begin
+  if b[1] == '1' then
+    return (Fault, ARBITRARY : S);
+  end;
+  var status : Status = None;
+  if b[0] == '1' then
+    status = Fault;
+  end;
+  return (status, S{i = 5});
+end;
+
+func WalkStatus(x : bits(10)) => bits(8)
+begin
+  let (status, s) = Walk(x[1:0]);
+  if status == None then
+    if s.i > 3 then return x[9:2]; end;
+  end;
+  return Ones{8};
+end;
+
 func main() => integer
 begin
   return 0;

@@ -607,7 +607,6 @@ private:
   bool isLive(Value v, Operation *at);
   Operation *positionOf(Frame &frame);
   bool compatible(const PValue &a, const PValue &b, Type type);
-  bool distinct(const PValue &a, const PValue &b, Type type);
   std::optional<Path> mergeCluster(ArrayRef<Path *> paths, Location loc);
   std::optional<PValue> mergeValues(ArrayRef<Path *> paths,
                                     ArrayRef<PValue> vals, Type type,
