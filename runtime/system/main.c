@@ -55,12 +55,16 @@ static void report(void) {
 static _Noreturn void usage(const char *program) {
   fprintf(stderr,
           "usage: %s [options] program\n"
-          "  -d FILE       device tree, whose address the program gets in %s\n"
           "  -l ADDR:FILE  load a raw image at a physical address\n"
           "  -m MIB        size of the RAM, %d by default\n"
           "  -n STEPS      stop with an error after this many steps\n"
           "  -t            report each trap\n",
-          program, machine.device_tree_register, DEFAULT_RAM_MIB);
+          program, DEFAULT_RAM_MIB);
+  if (machine.device_tree_register)
+    fprintf(stderr,
+            "  -d FILE       device tree, whose address the program gets in "
+            "%s\n",
+            machine.device_tree_register);
   exit(2);
 }
 
@@ -88,7 +92,7 @@ int main(int argc, char **argv) {
   unsigned image_count = 0;
   int option;
   while ((option = getopt(argc, argv, "+d:l:m:n:t")) != -1) {
-    if (option == 'd')
+    if (option == 'd' && machine.device_tree_register)
       device_tree = optarg;
     else if (option == 'l')
       images[image_count++] = optarg;

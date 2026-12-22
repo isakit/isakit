@@ -35,7 +35,7 @@ for the floating-point operations that their configurations cut.
 ## System-mode simulator
 
 With `--c-runtime=system`, `--c-project` builds `DIR/isakit-system`, which runs
-a bare-metal program or an operating system for RISC-V or AArch64.
+a bare-metal program or an operating system.
 
 ```
 isakit --target=riscv64 \
@@ -56,9 +56,9 @@ On a terminal, Ctrl-A x ends the simulator. A position-independent executable
 linked at address 0 is loaded at the start of the RAM. The configuration must
 include `system-roots.yaml`, as `linux-system.yaml` does.
 
-The isakit-test-suite repository builds a kernel, a root file system, and a
-device tree for each machine, and boots Linux to a shell with
-`make linux ARCH=aarch64` or `make linux ARCH=riscv64`.
+The isakit-test-suite repository builds a kernel and a root file system for each
+machine, with the device tree of the AArch64 and RISC-V ones, and boots Linux to
+a shell with `make linux ARCH=aarch64`, or `riscv64` or `x86_64`.
 
 The AArch64 configuration `linux-system-el2.yaml` gives the processor EL2,
 without the virtualization host extensions. The simulator then starts at EL2,
@@ -105,6 +105,31 @@ calls with `HVC` or `SMC`. The machine has one processor. A write to `TCR_EL1`
 that `spec/aarch64/system.yaml` does not allow ends the run with an error.
 Software step works, and hardware breakpoints and watchpoints never match, which
 the simulator reports when a program enables them.
+
+### x86-64
+
+The processor starts at CPL 0 in 64-bit mode, as the 64-bit boot protocol of
+Linux defines: the first 4 GiB of memory are mapped to themselves, and `rsi`
+holds the address of the boot parameters, which have a map of the memory. The
+program is an ELF executable, such as the `vmlinux` of a kernel, whose command
+line has to be built in:
+
+```
+./x64-sys/isakit-system vmlinux
+```
+
+The RAM starts at address 0, and its first 64 KiB hold the structures of the
+start. The machine has the devices of a PC at their usual ports: two 8259
+interrupt controllers, an 8254 timer, a real-time clock that starts in 1970, and
+a 16550 serial port at `0x3f8` with the interrupt 4. It has no APIC, ACPI, PCI,
+or device tree. The time-stamp counter has a frequency of 1 GHz and counts
+instructions. A program ends the run by writing its exit status to the port
+`0xf4`, or by halting with interrupts disabled, as Linux does when it powers
+off.
+
+The processor has the features of `spec/x86_64/system.yaml`. Leaving 64-bit
+mode, which includes running a 32-bit program, single stepping, and enabling a
+hardware breakpoint end the run with an error.
 
 ## Checks
 

@@ -48,7 +48,7 @@
 ; RUN: not %t/emu/isakit-system %t/tree 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=FORMAT
 
-; MAKE: RUNTIME = runtime/aarch64-system/cpu.c runtime/aarch64-system/cuts.c runtime/aarch64-system/devices.c runtime/aarch64-system/gic.c runtime/aarch64-system/memory.c runtime/aarch64-system/vgic.c runtime/system/console.c runtime/system/loader.c runtime/system/main.c{{$}}
+; MAKE: RUNTIME = runtime/aarch64-system/cpu.c runtime/aarch64-system/cuts.c runtime/aarch64-system/devices.c runtime/aarch64-system/gic.c runtime/aarch64-system/memory.c runtime/aarch64-system/vgic.c runtime/system/console.c runtime/system/loader.c runtime/system/main.c runtime/system/serial.c{{$}}
 ; MAKE: all: isakit-system
 
 ; CHECKS: 50 of 50 checks passed

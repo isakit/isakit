@@ -1,4 +1,4 @@
-//===- x87.c - x87 cuts of the x86-64 user-mode runtime -------------------===//
+//===- x87.c - x87 cuts of the x86-64 runtimes ----------------------------===//
 //
 // Defines the operations of the x87 FPU on 80-bit values that the SDM leaves
 // unpublished, with the SoftFloat library of runtime/softfloat. The SDM calls
@@ -14,7 +14,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "x86_64.h"
+#include "model.h"
 
 // The platform options of SoftFloat come before its other headers.
 #include "../softfloat/platform.h"

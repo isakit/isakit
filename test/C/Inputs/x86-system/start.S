@@ -26,7 +26,14 @@ start32:
 .code64
 .globl start64
 start64:
+  mov $pml4, %eax
+  mov %rax, %cr3
+  mov $stack_top, %rsp
   lgdt gdt_desc
+  push $8
+  push $1f
+  lretq
+1:
   xor %eax, %eax
   mov %eax, %ds
   mov %eax, %es
@@ -36,7 +43,6 @@ start64:
   mov %eax, %ss
   mov $0x80010033, %eax
   mov %rax, %cr0
-  mov $stack_top, %rsp
   push $2
   popfq
   call main
@@ -275,6 +281,8 @@ USER u_segments
   mov %eax, %ds
   mov $0x10, %eax
   mov %eax, %ds
+USER u_read_window
+  mov 0x1002000, %rax
 USER u_end
 
 .bss

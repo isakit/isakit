@@ -36,7 +36,8 @@ struct machine {
   uint32_t image_magic;
   // Whether the machine serves the symbol tohost of a program.
   int has_tohost;
-  // The register in which the program gets the address of the device tree.
+  // The register in which the program gets the address of the device tree, or
+  // null when the machine has none.
   const char *device_tree_register;
 };
 
@@ -70,6 +71,10 @@ void ram_init(uint64_t size);
 // Returns the host address of a range of RAM, or null when some byte of the
 // range is outside the RAM.
 void *ram_pointer(uint64_t address, uint64_t size);
+
+// Returns the host address of a range of the RAM for a part of a file or for
+// other data, whose name is `what`. Ranges of different names may not overlap.
+void *ram_claim(const char *what, uint64_t address, uint64_t size);
 
 // Loads a file at a physical address.
 void load_image(const char *path, uint64_t address);

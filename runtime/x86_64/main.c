@@ -11,6 +11,8 @@
 
 #include "x86_64.h"
 
+#include "decode.h"
+
 #include <elf.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -37,16 +39,6 @@
 
 // The registers in the order of their numbers in an instruction.
 enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11 };
-
-// A direct-mapped cache of the roots of instruction windows, so that an
-// instruction is decoded once, with the window that the root runs on and the
-// number of prefix bytes before it.
-static struct {
-  isakit_b120 window;
-  isakit_root_fn root;
-  isakit_b120 canonical;
-  unsigned skip;
-} decoded[1 << 16];
 
 const struct guest_abi guest_abi = {
     .machine = "x86_64",
@@ -372,128 +364,6 @@ static const char *exception_name(unsigned vector) {
   }
 }
 
-static isakit_b120 window_of(const uint8_t *bytes, unsigned size) {
-  isakit_b120 window = 0;
-  for (unsigned i = size; i-- > 0;)
-    window = window << 8 | bytes[i];
-  return window;
-}
-
-// Decodes an instruction whose window no root decodes as it stands. The
-// encoding tree has the forms of an iform with the prefixes that change its
-// decoding or its execution, in the order LOCK, F2 or F3, FS or GS, 66, 67,
-// then REX. The other prefixes have no effect: the CS, DS, ES, and SS
-// overrides of 64-bit mode, a REX prefix that another prefix follows, a
-// prefix that a later prefix of its group replaces, and a prefix that an
-// iform neither requires nor reads. The decoder orders the prefixes that
-// remain and tries without the optional ones, fewest first, and among as
-// many, without FS or GS, 66, 67, REX, and F2 or F3 in that order, since F2
-// and F3 take precedence over 66 as mandatory prefixes. Before an opcode of
-// map 0F whose forms differ by a mandatory prefix, F2 and F3 select the
-// instruction, and so does 66 without them, so they are not left out, as
-// REX.W is not before 0F C7, where it selects CMPXCHG16B. Before VEX, EVEX,
-// and REX2 no prefix other than FS, GS, and 67 is left out. It returns the
-// root, the window that it runs on, and the number of prefix bytes before that
-// window.
-// Whether the forms of an opcode of map 0F differ by a mandatory 66, F2, or
-// F3: the SSE and SSE2 opcodes, maps 0F 38 and 0F 3A, POPCNT, the groups of
-// 0F 01, 0F AE, and 0F C7 /6 and /7, and WBNOINVD. The other opcodes of the
-// map ignore these prefixes, as an operand size where they do not read it,
-// or as the hints of HLE and BND.
-static bool mandatory_prefixes(uint8_t opcode, uint8_t modrm) {
-  if ((opcode >= 0x10 && opcode <= 0x17) ||
-      (opcode >= 0x28 && opcode <= 0x2f) ||
-      (opcode >= 0x50 && opcode <= 0x7f) ||
-      (opcode >= 0xc2 && opcode <= 0xc6) || opcode >= 0xd0)
-    return true;
-  switch (opcode) {
-  case 0x01:
-  case 0x09:
-  case 0x38:
-  case 0x3a:
-  case 0xae:
-  case 0xb8:
-    return true;
-  case 0xc7:
-    return (modrm >> 3 & 7) >= 6;
-  default:
-    return false;
-  }
-}
-
-static isakit_root_fn decode_prefixes(const uint8_t *bytes,
-                                      isakit_b120 *canonical, unsigned *skip) {
-  // The optional prefixes in the order in which they are left out, and
-  // LOCK, which stays.
-  enum { SEGMENT, OSZ, ASZ, REX, REP, LOCK, GROUPS };
-  // The order of the optional prefixes in a form.
-  static const unsigned order[] = {REP, SEGMENT, OSZ, ASZ, REX};
-  uint8_t prefix[GROUPS] = {0};
-  unsigned k = 0;
-  for (; k < 14; ++k) {
-    uint8_t b = bytes[k];
-    if ((b & 0xf0) == 0x40) {
-      prefix[REX] = b;
-      continue;
-    }
-    if (b == 0xf0)
-      prefix[LOCK] = b;
-    else if (b == 0xf2 || b == 0xf3)
-      prefix[REP] = b;
-    else if (b == 0x64 || b == 0x65)
-      prefix[SEGMENT] = b;
-    else if (b == 0x66)
-      prefix[OSZ] = b;
-    else if (b == 0x67)
-      prefix[ASZ] = b;
-    else if (b != 0x2e && b != 0x36 && b != 0x3e && b != 0x26)
-      break;
-    prefix[REX] = 0;
-  }
-  unsigned fixed = 0;
-  uint8_t opcode = bytes[k], next = k + 1 < 15 ? bytes[k + 1] : 0;
-  uint8_t modrm = k + 2 < 15 ? bytes[k + 2] : 0;
-  if (opcode == 0xc4 || opcode == 0xc5 || opcode == 0x62 || opcode == 0xd5)
-    fixed = 1u << OSZ | 1u << REX | 1u << REP;
-  else if (opcode == 0x0f && mandatory_prefixes(next, modrm))
-    fixed = (prefix[REP] ? 0 : 1u << OSZ) | 1u << REP;
-  if (opcode == 0x0f && next == 0xc7 && (prefix[REX] & 8))
-    fixed |= 1u << REX;
-  for (unsigned dropped = 0; dropped <= LOCK; ++dropped) {
-    for (unsigned subset = 0; subset < 1u << LOCK; ++subset) {
-      if ((unsigned)__builtin_popcount(subset) != dropped || (subset & fixed))
-        continue;
-      uint8_t out[15];
-      unsigned n = 0;
-      bool absent = false;
-      if (prefix[LOCK])
-        out[n++] = prefix[LOCK];
-      for (unsigned i = 0; i < LOCK; ++i) {
-        unsigned g = order[i];
-        if (subset >> g & 1)
-          absent |= !prefix[g];
-        else if (prefix[g])
-          out[n++] = prefix[g];
-      }
-      if (absent)
-        continue;
-      unsigned prefixes = n;
-      for (unsigned j = k; j < 15 && n < 15; ++j)
-        out[n++] = bytes[j];
-      while (n < 15)
-        out[n++] = 0;
-      isakit_b120 window = window_of(out, 15);
-      isakit_root_fn root = isakit_decode(window);
-      if (root) {
-        *canonical = window;
-        *skip = k - prefixes;
-        return root;
-      }
-    }
-  }
-  return NULL;
-}
-
 // The bytes of the instruction window, which is a little-endian load of 15
 // bytes.
 static void print_window(isakit_b120 window, char *out) {
@@ -529,26 +399,20 @@ int main(int argc, char **argv) {
   for (;;) {
     uint64_t rip = s->RIP;
     const uint8_t *bytes = guest_pointer(rip, 15);
-    isakit_b120 window = window_of(bytes, 15);
-    uint64_t low = (uint64_t)window, high = (uint64_t)(window >> 64);
-    unsigned slot = (unsigned)(((low ^ high * UINT64_C(0x9e3779b97f4a7c15)) *
-                                UINT64_C(0xff51afd7ed558ccd)) >>
-                               48);
-    if (!decoded[slot].root || decoded[slot].window != window) {
-      decoded[slot].window = window;
-      decoded[slot].canonical = window;
-      decoded[slot].skip = 0;
-      decoded[slot].root = isakit_decode(window);
-      if (!decoded[slot].root)
-        decoded[slot].root = decode_prefixes(bytes, &decoded[slot].canonical,
-                                             &decoded[slot].skip);
-    }
+    const struct decoded *instr = decode(bytes);
     syscall_pending = false;
     isakit_outcome outcome = ISAKIT_OUTCOME_Undecoded;
-    unsigned skip = decoded[slot].skip;
-    if (decoded[slot].root) {
+    unsigned skip = instr->skip;
+#ifdef ISAKIT_STATE_Repeat_String_Operation
+    // The iterations of a string instruction end when it has overwritten
+    // itself.
+    static isakit_root_fn repeated;
+    if (s->Repeat_String_Operation && instr->root != repeated)
+      s->Repeat_String_Operation = 0;
+#endif
+    if (instr->root) {
       s->RIP = rip + skip;
-      outcome = decoded[slot].root(s, decoded[slot].canonical);
+      outcome = instr->root(s, instr->canonical);
     }
     if (skip) {
 #ifdef ISAKIT_STATE_Next_IP
@@ -559,13 +423,14 @@ int main(int argc, char **argv) {
               "at RIP 0x%llx",
               (unsigned long long)rip);
 #endif
-#ifdef ISAKIT_STATE_Repeat_String_Operation
-      // An iteration of a repeated string instruction that leaves RIP at the
-      // instruction starts again at its prefixes.
-      if (s->Repeat_String_Operation && s->RIP == rip + skip)
-        s->RIP = rip;
-#endif
     }
+#ifdef ISAKIT_STATE_Repeat_String_Operation
+    // The next iteration of a string instruction starts again at its prefixes.
+    if (s->Repeat_String_Operation) {
+      repeated = instr->root;
+      s->RIP = rip;
+    }
+#endif
     if (stats)
       count(&start);
     if (outcome == ISAKIT_OUTCOME_Retired) {
@@ -579,7 +444,7 @@ int main(int argc, char **argv) {
       continue;
     }
     char text[48];
-    print_window(window, text);
+    print_window(instr->window, text);
     if (outcome == ISAKIT_OUTCOME_Exception_X86__Event) {
       unsigned vector = (unsigned)s->payload.X86__Event.vector;
       if (s->payload.X86__Event.event_type ==

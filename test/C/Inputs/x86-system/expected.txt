@@ -67,6 +67,7 @@ cr0 = CR0
 fcom
   vector d code 0 cs 8 ss 10 flags 10000 rip 0
 status 0
+sum 28
 debug registers
 dr6 = 0
 dr6 ffff0ff0
@@ -140,6 +141,8 @@ store
 entry 63
 lock add
   vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000010
+lock add absent
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1005000
 cr0 = 0x80000033
 store
 entry 61
@@ -164,6 +167,12 @@ store
 store
   vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1001000
 first part 0
+call
+call
+  vector e code 10 cs 8 ss 10 flags 10000 rip 1000 cr2 1001000
+call
+  vector e code 10 cs 8 ss 10 flags 10000 rip ffd cr2 1001000
+call
 cr3 = READ_CR(3)
 store
   vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
@@ -180,6 +189,61 @@ cr4 = 0x6a0
 load
 cr4 = CR4
 invlpg
+cached translations
+cr4 = 0x200620
+stac
+load
+  vector e code 1 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+store
+  vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+cr4 = CR4
+load
+store
+cr4 = 0x200620
+load
+  vector e code 1 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+store
+  vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+cr4 = CR4
+cr0 = 0x80000033
+store
+cr0 = CR0
+store
+  vector e code 3 cs 8 ss 10 flags 10000 rip 0 cr2 1000010
+load
+cr3 = READ_CR(3)
+load
+  vector e code 0 cs 8 ss 10 flags 10000 rip 0 cr2 1002000
+cr4 = 0x6a0
+load
+cr4 = CR4
+load
+  vector e code 0 cs 8 ss 10 flags 10000 rip 0 cr2 1002000
+load
+store
+load
+  vector e code 0 cs 8 ss 10 flags 10000 rip 0 cr2 1201000
+store
+  vector e code 2 cs 8 ss 10 flags 10000 rip 0 cr2 1201000
+load
+load
+  vector e code 9 cs 8 ss 10 flags 10000 rip 0 cr2 1000000
+lengths
+15 bytes
+16 bytes
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+16 bytes
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+16 bytes
+  vector d code 0 cs 8 ss 10 flags 10000 rip 0
+rep
+last 1
+next 7
+rep
+  vector e code 2 cs 8 ss 10 flags 10000 rip 8 cr2 1001000
+rep
+first 90
+next 90
 segments
 ds = 0x43
   vector d code 40 cs 8 ss 10 flags 10000 rip 0
@@ -323,6 +387,9 @@ cr0 = CR0
 u_segments
   vector 80 code 0 cs 2b ss 23 flags 0 rip 6 rsp 1001ff0 rax 0 rcx 23 on RSP0
   vector d code 10 cs 2b ss 23 flags 10000 rip 12 rsp 1001ff0 on RSP0
+load
+u_read_window
+  vector e code 5 cs 2b ss 23 flags 10000 rip 0 rsp 1001ff0 cr2 1002000 on RSP0
 interrupt return
 frame 0
   vector d code 0 cs 8 ss 10 flags 10000 rip 0
@@ -406,6 +473,10 @@ absent gate
   vector b code 103 cs 8 ss 10 flags 10200 rip 2
 data segment
   vector d code 11 cs 8 ss 10 flags 10200 rip 2
+hlt
+  vector 20 code 0 cs 8 ss 10 flags 200 rip 2
+rep
+  vector 20 code 0 cs 8 ss 10 flags 10200 rip b
 strings
 ins
   vector e code 2 cs 8 ss 10 flags 10000 rip 5 cr2 1004000

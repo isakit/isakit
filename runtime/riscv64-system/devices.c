@@ -8,6 +8,8 @@
 
 #include "hart.h"
 
+#include "../system/serial.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -60,82 +62,6 @@ static int clint_write(uint64_t offset, unsigned size, uint64_t value) {
   return 1;
 }
 
-// The registers of the serial port.
-enum { UART_DATA, UART_IER, UART_IIR, UART_LCR, UART_MCR, UART_LSR, UART_MSR,
-       UART_SCR };
-#define UART_LCR_DLAB 0x80
-#define UART_LSR_DATA 0x01
-#define UART_LSR_IDLE 0x60
-#define UART_IER_RECEIVED 0x01
-#define UART_IER_EMPTY 0x02
-#define UART_IIR_NONE 0x01
-#define UART_IIR_EMPTY 0x02
-#define UART_IIR_RECEIVED 0x04
-
-static struct {
-  uint8_t ier, lcr, mcr, scr, dll, dlm;
-} uart;
-
-static int uart_ready(void) {
-  if (!console_available())
-    console_poll();
-  return console_available() != 0;
-}
-
-static uint8_t uart_read(uint64_t offset) {
-  int dlab = uart.lcr & UART_LCR_DLAB;
-  switch (offset) {
-  case UART_DATA: {
-    if (dlab)
-      return uart.dll;
-    if (!uart_ready())
-      return 0;
-    return console_read();
-  }
-  case UART_IER:
-    return dlab ? uart.dlm : uart.ier;
-  case UART_IIR:
-    if ((uart.ier & UART_IER_RECEIVED) && uart_ready())
-      return UART_IIR_RECEIVED;
-    return uart.ier & UART_IER_EMPTY ? UART_IIR_EMPTY : UART_IIR_NONE;
-  case UART_LCR:
-    return uart.lcr;
-  case UART_MCR:
-    return uart.mcr;
-  case UART_LSR:
-    return UART_LSR_IDLE | (uart_ready() ? UART_LSR_DATA : 0);
-  case UART_SCR:
-    return uart.scr;
-  default:
-    return 0;
-  }
-}
-
-static void uart_write(uint64_t offset, uint8_t value) {
-  int dlab = uart.lcr & UART_LCR_DLAB;
-  switch (offset) {
-  case UART_DATA:
-    if (dlab) {
-      uart.dll = value;
-    } else {
-      console_write(value);
-    }
-    break;
-  case UART_IER:
-    *(dlab ? &uart.dlm : &uart.ier) = value;
-    break;
-  case UART_LCR:
-    uart.lcr = value;
-    break;
-  case UART_MCR:
-    uart.mcr = value;
-    break;
-  case UART_SCR:
-    uart.scr = value;
-    break;
-  }
-}
-
 // Ends the run when a program writes a command to the finisher: a success, a
 // failure with a status in the high half, or a reset, which the machine does
 // not support.
@@ -165,7 +91,7 @@ int device_read(uint64_t address, unsigned size, uint64_t *value) {
   if (address - CLINT_BASE < CLINT_SIZE)
     return clint_read(address - CLINT_BASE, size, value);
   if (address - UART_BASE < UART_SIZE && size == 1) {
-    *value = uart_read(address - UART_BASE);
+    *value = serial_read((unsigned)(address - UART_BASE));
     return 1;
   }
   if (address == FINISHER_BASE && size == 4) {
@@ -180,7 +106,7 @@ int device_write(uint64_t address, unsigned size, uint64_t value) {
   if (address - CLINT_BASE < CLINT_SIZE)
     return clint_write(address - CLINT_BASE, size, value);
   if (address - UART_BASE < UART_SIZE && size == 1) {
-    uart_write(address - UART_BASE, (uint8_t)value);
+    serial_write((unsigned)(address - UART_BASE), (uint8_t)value);
     return 1;
   }
   if (address == FINISHER_BASE && size == 4) {

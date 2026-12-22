@@ -1,22 +1,75 @@
-; A program runs the privileged instructions, the address translation, and the
-; delivery of events of a C model of an x86-64 system, whose roots a harness
-; calls. The PC machine of QEMU gives the same output for the program that
-; -DQEMU builds, except where it differs from the SDM. It does not check the
-; reserved bits of a write to a control register or an MSR, a null selector of
-; LTR, the target of a jump or an IRET, the final stack pointer of ENTER, the type
-; in the upper half of an interrupt gate, and the alignment of an access. It does
-; not save RF for a fault, nor set EXT in the error code of a nested exception,
-; and it clears P in the error code of a reserved bit. It raises #GP for a
-; noncanonical stack, and takes an interrupt after a load of SS that follows STI.
+; The x86-64 system runtime runs a bare-metal program on a C model of the SDM,
+; whose roots deliver the events and translate the addresses. The PC machine of
+; QEMU gives the same output for the program that -DQEMU builds, except where it
+; differs from the SDM. It does not check the reserved bits of a write to a
+; control register or an MSR, a null selector of LTR, the target of a jump or an
+; IRET, the final stack pointer of ENTER, the type in the upper half of an
+; interrupt gate, and the alignment of an access. It does not save RF for a
+; fault, nor set EXT in the error code of a nested exception, and it clears P in
+; the error code of a reserved bit. It raises #GP for a noncanonical stack, and
+; takes an interrupt after a load of SS that follows STI.
 ; REQUIRES: x86-spec, c-compiler, x86_64-cc
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
-; RUN:   --config=%S/Inputs/x86-system.yaml -o %t/model.c
-; RUN: %cc -O1 -I %t %t/model.c %S/Inputs/x86-system.c -o %t/system
+; RUN:   --config=%S/Inputs/x86-system.yaml --c-project=%t/emu \
+; RUN:   --c-runtime=system --c-checks=50
+; RUN: FileCheck %s --check-prefix=MAKE < %t/emu/Makefile
+; RUN: make -s -j4 -C %t/emu CC="%cc" all check \
+; RUN:   | FileCheck %s --check-prefix=CHECKS
+
 ; RUN: %x86_64_cc -Os -ffreestanding -fno-builtin -fno-pic -mno-red-zone \
 ; RUN:   -mgeneral-regs-only -mfsgsbase \
 ; RUN:   -Wl,--build-id=none,-z,norelro,-z,noexecstack \
 ; RUN:   -T %S/Inputs/x86-system/link.ld %S/Inputs/x86-system/start.S \
 ; RUN:   %S/Inputs/x86-system/program.c -o %t/program
-; RUN: %t/system %t/program > %t/out.txt
+; RUN: %t/emu/isakit-system -n 2000000 %t/program > %t/out.txt
 ; RUN: diff %S/Inputs/x86-system/expected.txt %t/out.txt
+; RUN: %t/emu/isakit-system -t -n 2000000 %t/program 2>&1 >/dev/null \
+; RUN:   | FileCheck %s --check-prefix=TRACE
+; RUN: not %t/emu/isakit-system -n 100 %t/program 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=LIMIT
+; RUN: not %t/emu/isakit-system -l 0x8000:%t/program %t/program 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=OVERLAP
+; RUN: not %t/emu/isakit-system -d %t/program %t/program 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=USAGE
+
+; The interrupt of the serial port, whose input is a pipe.
+; RUN: %x86_64_cc -DINPUT -Os -ffreestanding -fno-builtin -fno-pic \
+; RUN:   -mno-red-zone -mgeneral-regs-only -mfsgsbase \
+; RUN:   -Wl,--build-id=none,-z,norelro,-z,noexecstack \
+; RUN:   -T %S/Inputs/x86-system/link.ld %S/Inputs/x86-system/start.S \
+; RUN:   %S/Inputs/x86-system/program.c -o %t/input
+; RUN: printf ab | %t/emu/isakit-system -n 5000000 %t/input \
+; RUN:   | FileCheck %s --check-prefix=INPUT
+
+; A halt without interrupts ends the run, and a triple fault is an error.
+; RUN: %x86_64_cc -T %S/Inputs/x86-system/link.ld \
+; RUN:   %S/Inputs/x86-system/halt.S -o %t/halt
+; RUN: %t/emu/isakit-system -n 100 %t/halt
+; RUN: %x86_64_cc -DSHUTDOWN -T %S/Inputs/x86-system/link.ld \
+; RUN:   %S/Inputs/x86-system/halt.S -o %t/shutdown
+; RUN: not %t/emu/isakit-system -n 100 %t/shutdown 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SHUTDOWN
+
+; MAKE: RUNTIME = runtime/softfloat/
+; MAKE-SAME: runtime/system/console.c runtime/system/loader.c runtime/system/main.c runtime/system/serial.c runtime/x86_64-system/cpu.c runtime/x86_64-system/cuts.c runtime/x86_64-system/devices.c runtime/x86_64-system/memory.c runtime/x86_64-system/pic.c runtime/x86_64-system/pit.c runtime/x86_64/cpuid.c runtime/x86_64/decode.c runtime/x86_64/float.c runtime/x86_64/x87.c{{$}}
+; MAKE: all: isakit-system
+
+; CHECKS: 50 of 50 checks passed
+
+; TRACE: isakit-system: exception 6, error code 0x0, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} at step
+; TRACE: isakit-system: exception 14, error code 0x2, address 0x1000008, from
+; TRACE: isakit-system: interrupt 32, from
+
+; LIMIT: isakit-system: the limit of steps was reached at PC 0x{{[0-9a-f]+}} after 100 steps
+
+; OVERLAP: isakit-system: the boot data at 0x6000 overlaps {{.*}} at 0x8000
+
+; USAGE: usage:
+; USAGE-NOT: device tree
+
+; INPUT: typed a
+; INPUT: typed b
+; INPUT: done
+
+; SHUTDOWN: isakit-system: triple fault at PC 0x

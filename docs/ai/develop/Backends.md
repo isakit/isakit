@@ -96,17 +96,18 @@ runtime parts for the architecture (`common`, the architecture directory, and
 directly onto a reserved host range and implements Linux system calls on the
 host. Each architecture directory has `main.c` (loader, initial stack, step
 loop), `cuts.c` (memory, system registers, exception and system call cuts), and
-architecture-specific files such as the floating-point cuts (`float.c`), the
-x87 operations of x86-64 (`x86_64/x87.c`), and `riscv64/hwprobe.c`. The
-simulator tests in `test/C` (`user-mode.test`, `riscv-user.test`,
-`x86-user.test`) run programs through generated models.
+architecture-specific files such as the floating-point cuts (`float.c`),
+`riscv64/hwprobe.c`, and for x86-64 the x87 operations (`x87.c`), the values of
+CPUID (`cpuid.c`), and the decoder (`decode.c`), which removes the prefixes that
+have no effect. The simulator tests in `test/C` (`user-mode.test`,
+`riscv-user.test`, `x86-user.test`) run programs through generated models.
 
 `--c-runtime=system` selects the system-mode runtime, which consists of
 `runtime/system` and a directory for the architecture. `runtime/system` serves
 every architecture. `main.c` handles the options, `loader.c` holds the RAM and
-loads ELF files and Linux images, and `console.c` connects the serial port to a
-terminal. The directory of the architecture defines the `machine_*` functions of
-`system.h`.
+loads ELF files and Linux images, `console.c` connects the serial port to a
+terminal, and `serial.c` is the 16550 serial port of RISC-V and x86-64. The
+directory of the architecture defines the `machine_*` functions of `system.h`.
 
 `runtime/riscv64-system` is the RISC-V part, which also takes `riscv64/float.c`
 from the user-mode runtime. It calls the roots of `spec/riscv/system-roots.yaml`
@@ -123,8 +124,8 @@ model:
   roots, with an entry for each page, kind of access, privilege, and value of
   the SUM and MXR bits. `flush_TLB` and a change of `satp`, `menvcfg`, or
   `senvcfg` empty it. The TLB of the model itself is cut and never hits.
-* `devices.c` holds the CLINT, a 16550 serial port without an interrupt line,
-  the test finisher that powers the machine off, and the `tohost` word of test
+* `devices.c` holds the CLINT, the serial port, which has no interrupt line, the
+  test finisher that powers the machine off, and the `tohost` word of test
   programs.
 
 `runtime/aarch64-system` is the AArch64 part, which calls the roots of
@@ -158,12 +159,32 @@ model:
 * `cuts.c` defines the other cuts, with the atomic operations of
   `runtime/aarch64/atomic.h`, which the user-mode runtime shares.
 
-`test/C/riscv-system.test`, `test/C/arm-system.test`, and
-`test/C/arm-hypervisor.test` run programs of their own, and
-`test/C/riscv-tests.test` the programs of riscv-tests. The programs of the
-AArch64 tests also run on the `virt` machine of QEMU, whose memory map the
-runtime has, so that QEMU can serve as a reference (with
-`-M virt,virtualization=on,gic-version=3` for the hypervisor). The
-isakit-test-suite repository boots Linux on both architectures (`make
-check-linux ARCH=aarch64`), and a virtual machine of KVM on AArch64 (`make
-check-kvm`).
+`runtime/x86_64-system` is the x86-64 part, which calls the roots of
+`spec/x86_64/system-roots.yaml` and shares `cpuid.c`, `decode.c`, `float.c`, and
+`x87.c` with the user-mode runtime:
+
+* `cpu.c` starts a program in 64-bit mode and runs the step loop. An access that
+  faults abandons its instruction, or the delivery of an event, with `longjmp`,
+  and the loop delivers the exception with `take_exception`. An exception in the
+  delivery of another one is a nested one. STI and a load of SS keep an
+  interrupt from the next instruction. HLT advances the time to the next event
+  of a device.
+* `memory.c` caches the translation roots, with an entry for each page and kind
+  of access, which also holds whose permissions the access has and RFLAGS.AC. A
+  write to CR3 keeps the entries of global pages. INVLPG discards its page, or
+  every entry when some entry of its half of the address space is a part of a
+  larger page, and a change of CR0.WP, CR4, or IA32_EFER.NXE discards every
+  entry. An instruction whose bytes continue on a page without a translation
+  faults there, for which `decode.c` knows the length of an instruction.
+* `pic.c`, `pit.c`, and `devices.c` hold the interrupt controllers, the timer,
+  and the other I/O ports.
+* `cuts.c` defines the cuts.
+
+`test/C/riscv-system.test`, `test/C/arm-system.test`,
+`test/C/arm-hypervisor.test`, and `test/C/x86-system.test` run programs of their
+own, and `test/C/riscv-tests.test` the programs of riscv-tests. The programs of
+the AArch64 tests also run on the `virt` machine of QEMU, whose memory map the
+runtime has, so that QEMU can serve as a reference (with `-M
+virt,virtualization=on,gic-version=3` for the hypervisor). The isakit-test-suite
+repository boots Linux on both architectures (`make check-linux ARCH=aarch64`),
+and a virtual machine of KVM on AArch64 (`make check-kvm`).

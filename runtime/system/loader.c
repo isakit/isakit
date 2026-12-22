@@ -93,38 +93,36 @@ static uint8_t *read_file(const char *path, uint64_t *size) {
   return file;
 }
 
-// The ranges of the RAM that hold a file.
+// The ranges of the RAM that are in use.
 static struct range {
-  const char *path;
+  const char *name;
   uint64_t address, size;
 } *loaded;
 static size_t loaded_count;
 
-// Returns the host address of a range of the RAM for a part of a file, which
-// may not overlap another file.
-static void *place(const char *path, uint64_t address, uint64_t size) {
+void *ram_claim(const char *what, uint64_t address, uint64_t size) {
   void *to = ram_pointer(address, size);
   if (!to)
-    fatal("%s does not fit in the RAM at 0x%llx", path,
+    fatal("%s does not fit in the RAM at 0x%llx", what,
           (unsigned long long)address);
   for (size_t i = 0; i < loaded_count; ++i)
-    if (loaded[i].path != path &&
+    if (loaded[i].name != what &&
         address < loaded[i].address + loaded[i].size &&
         loaded[i].address < address + size)
-      fatal("%s at 0x%llx overlaps %s at 0x%llx", path,
-            (unsigned long long)address, loaded[i].path,
+      fatal("%s at 0x%llx overlaps %s at 0x%llx", what,
+            (unsigned long long)address, loaded[i].name,
             (unsigned long long)loaded[i].address);
   loaded = realloc(loaded, (loaded_count + 1) * sizeof *loaded);
   if (!loaded)
-    fatal("cannot load %s", path);
-  loaded[loaded_count++] = (struct range){path, address, size};
+    fatal("cannot load %s", what);
+  loaded[loaded_count++] = (struct range){what, address, size};
   return to;
 }
 
 void load_image(const char *path, uint64_t address) {
   uint64_t size;
   uint8_t *file = read_file(path, &size);
-  memcpy(place(path, address, size), file, size);
+  memcpy(ram_claim(path, address, size), file, size);
   free(file);
 }
 
@@ -156,7 +154,7 @@ static struct program load_elf(const char *path, uint8_t *file, uint64_t size) {
         (ph[i].p_filesz &&
          (ph[i].p_offset > size || ph[i].p_filesz > size - ph[i].p_offset)))
       fatal("%s has a malformed segment", path);
-    memcpy(place(path, bias + ph[i].p_paddr, ph[i].p_memsz),
+    memcpy(ram_claim(path, bias + ph[i].p_paddr, ph[i].p_memsz),
            file + ph[i].p_offset, ph[i].p_filesz);
   }
   uint64_t tohost = machine.has_tohost ? find_tohost(file, size) : 0;
@@ -181,7 +179,7 @@ static struct program load_linux(const char *path, const uint8_t *file,
   if (memory < size)
     memory = size;
   uint64_t entry = machine.ram_base + offset;
-  memcpy(place(path, entry, memory), file, size);
+  memcpy(ram_claim(path, entry, memory), file, size);
   return (struct program){.entry = entry};
 }
 

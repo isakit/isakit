@@ -188,6 +188,9 @@ encodings:
   - FNSTSW_AX
   - FCOM_ST0_MEMmem32real
   - WRFSBASE_GPRy__REX
+  - CVTSI2SD_XMMsd_GPR32d
+  - CVTTSD2SI_GPR32d_XMMsd
+  - ADDSD_XMMsd_XMMsd
 exclude:
   - '*__*FS*'
   - '*__*GS*'

@@ -11,6 +11,8 @@
 
 #include "x86_64.h"
 
+#include "cpuid.h"
+
 #include <string.h>
 #include <time.h>
 
@@ -103,88 +105,12 @@ ISAKIT_CUT_Read_Time_Stamp_Counter {
 #endif
 
 #ifdef ISAKIT_CUT_Get_CPUID_Value
-// The values of a leaf and subleaf of CPUID, in the order EAX, EBX, ECX, and
-// EDX.
-struct cpuid {
-  uint32_t r[4];
-};
-
-// The maximum basic and extended leaves, which a leaf between them
-// replaces as the processor does.
-#define MAX_BASIC_LEAF 7
-#define MAX_EXTENDED_LEAF UINT32_C(0x80000008)
-
-static uint32_t word(const char *text) {
-  uint32_t w = 0;
-  for (int i = 3; i >= 0; --i)
-    w = w << 8 | (uint8_t)text[i];
-  return w;
-}
-
-// An Intel processor of family 6 with the features of the configuration, a
-// 32 KiB data cache and instruction cache, a 1 MiB second-level cache, and an
-// 8 MiB third-level cache, each with lines of 64 bytes, which leaf 4
-// describes.
-static struct cpuid cpuid(uint32_t leaf, uint32_t subleaf) {
-  static const char brand[48] = "isakit x86-64 model";
-  struct cpuid c = {{0, 0, 0, 0}};
-  if (leaf > MAX_BASIC_LEAF && leaf < UINT32_C(0x80000000))
-    leaf = MAX_BASIC_LEAF;
-  if (leaf > MAX_EXTENDED_LEAF)
-    leaf = MAX_BASIC_LEAF;
-  switch (leaf) {
-  case 0:
-    c.r[0] = MAX_BASIC_LEAF;
-    c.r[1] = word("Genu");
-    c.r[3] = word("ineI");
-    c.r[2] = word("ntel");
-    break;
-  case 1:
-    c.r[0] = 0x000006f6;
-    c.r[1] = 0x00010800;
-    c.r[3] = GUEST_CPUID_1_EDX;
-    break;
-  case 2:
-    // One iteration, with the descriptor 0xff that refers to leaf 4.
-    c.r[0] = 0x0000ff01;
-    break;
-  case 4: {
-    // The type and level, the ways, and the sets of each cache.
-    static const uint32_t caches[][3] = {
-        {0x21, 8, 64}, {0x22, 8, 64}, {0x43, 16, 1024}, {0x63, 16, 8192}};
-    if (subleaf < 4) {
-      c.r[0] = caches[subleaf][0] | 0x100;
-      c.r[1] = (caches[subleaf][1] - 1) << 22 | 63;
-      c.r[2] = caches[subleaf][2] - 1;
-    }
-    break;
-  }
-  case UINT32_C(0x80000000):
-    c.r[0] = MAX_EXTENDED_LEAF;
-    break;
-  case UINT32_C(0x80000001):
-    // SYSCALL, NX, and long mode.
-    c.r[3] = UINT32_C(1) << 11 | UINT32_C(1) << 20 | UINT32_C(1) << 29;
-    break;
-  case UINT32_C(0x80000002):
-  case UINT32_C(0x80000003):
-  case UINT32_C(0x80000004):
-    for (int i = 0; i < 4; ++i)
-      c.r[i] = word(brand + 16 * (leaf - UINT32_C(0x80000002)) + 4 * i);
-    break;
-  case UINT32_C(0x80000008):
-    // Physical and linear addresses of 48 bits.
-    c.r[0] = 0x3030;
-    break;
-  default:
-    break;
-  }
-  return c;
-}
+// The processor has the features of the configuration.
+static const struct cpuid_features features = {.leaf1_edx = GUEST_CPUID_1_EDX};
 
 ISAKIT_CUT_Get_CPUID_Value {
   (void)s;
-  struct cpuid c = cpuid((uint32_t)a0, (uint32_t)a1);
+  struct cpuid c = cpuid(&features, (uint32_t)a0, (uint32_t)a1);
   typeof(isakit_cut_Get_CPUID_Value(s, a0, a1)) r = {};
   r.f0 = c.r[0];
   r.f1 = c.r[1];

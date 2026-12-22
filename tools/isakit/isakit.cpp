@@ -1399,9 +1399,14 @@ static bool inRuntime(StringRef file) {
   StringRef part = *sys::path::begin(file);
   if (part == "softfloat")
     return arch == "riscv64" || arch == "x86_64";
-  if (cRuntime == Runtime::System)
+  if (cRuntime == Runtime::System) {
+    static const StringSet<> shared = {
+        "aarch64/atomic.h", "riscv64/float.c", "x86_64/cpuid.c",
+        "x86_64/cpuid.h",   "x86_64/decode.c", "x86_64/decode.h",
+        "x86_64/float.c",   "x86_64/x87.c"};
     return part == "system" || part == (arch + "-system").str() ||
-           file == (arch == "riscv64" ? "riscv64/float.c" : "aarch64/atomic.h");
+           (part == arch && shared.contains(file));
+  }
   return part == "common" || part == arch;
 }
 
@@ -1573,10 +1578,6 @@ static std::optional<EmitKind> validate() {
   }
   if (cRuntime.getNumOccurrences() && cProject.empty()) {
     error("--c-runtime requires --c-project");
-    return std::nullopt;
-  }
-  if (cRuntime == Runtime::System && guestArch() == "x86_64") {
-    error("--c-runtime=system requires an Arm or RISC-V specification");
     return std::nullopt;
   }
   if (!cProject.empty()) {

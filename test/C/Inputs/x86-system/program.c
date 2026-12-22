@@ -121,6 +121,10 @@ static void show(const char *name, uint64_t value) {
     value;                                                                     \
   })
 
+#ifdef INPUT
+void handle_input(void);
+#endif
+
 // Reports an event. An event at CPL 3 ends the program of enter, unless it is a
 // call of vector 0x80 with another number than 99, which returns the number
 // plus one. An event of the supervisor continues at the address of resume.
@@ -128,6 +132,12 @@ void handle_event(struct frame *f) {
   uint64_t flags, here = (uint64_t)f;
   __asm__ volatile("pushfq\n\tpop %0" : "=r"(flags));
   int is_user = (f->cs & 3) == 3;
+#ifdef INPUT
+  if (f->vector == 0x24) {
+    handle_input();
+    return;
+  }
+#endif
   print("  vector ");
   hex(f->vector);
   field("code", f->error);
@@ -291,6 +301,11 @@ static void control_registers(void) {
   TRY("fcom", "fcoms (%2)", NONCANONICAL);
   __asm__ volatile("fnstsw %0" : "=a"(status));
   show("status", status);
+  uint32_t sum = 20;
+  __asm__ volatile("cvtsi2sdl %0, %%xmm0\n\taddsd %%xmm0, %%xmm0\n\t"
+                   "cvttsd2si %%xmm0, %0"
+                   : "+r"(sum)::"xmm0");
+  show("sum", sum);
 
   print("debug registers\n");
   WRITE_DR(6, 0);
@@ -403,6 +418,8 @@ static void paging(void) {
   show_flags("entry", pt[0]);
   map(0, first | PRESENT);
   TRY("lock add", "lock addq $1, (%2)", WINDOW + 16);
+  // The read of a locked instruction is a write for its fault.
+  UNLESS_QEMU(TRY("lock add absent", "lock addq $1, (%2)", WINDOW + 0x5000);)
   // The supervisor ignores the permission to write without CR0.WP.
   WRITE_CR(0, 0x80000033);
   store(WINDOW + 16);
@@ -434,6 +451,19 @@ static void paging(void) {
   map(1, 0);
   store(WINDOW + 4092);
   show("first part", *(uint32_t *)(pages[0] + 4092));
+  // An instruction at the end of a page, whose bytes are on the first page, or
+  // on both.
+  pages[0][4095] = 0xc3;
+  call(WINDOW + 4095);
+  pages[0][4094] = 0x31;
+  pages[0][4095] = 0xc0;
+  call(WINDOW + 4094);
+  pages[0][4093] = 0xb8;
+  call(WINDOW + 4093);
+  pages[2][2] = 0xc3;
+  map(1, second | PRESENT);
+  call(WINDOW + 4093);
+  map(1, 0);
   // The permissions of a page directory, and a large page.
   uint64_t entry = pd[8];
   pd[8] = (uint64_t)pt | PRESENT | USER;
@@ -458,6 +488,92 @@ static void paging(void) {
   invalidate(WINDOW + 0x2000);
   WRITE_CR(4, CR4);
   TRY("invlpg", "invlpg (%2)", NONCANONICAL);
+}
+
+// The cached translations, which hold until a register that they depend on
+// changes or they are invalidated.
+static void cached_translations(void) {
+  print("cached translations\n");
+  uint64_t first = (uint64_t)pages[0], second = (uint64_t)pages[2];
+  // RFLAGS.AC, and CR4.SMAP.
+  map(0, first | PRESENT | WRITABLE | USER);
+  WRITE_CR(4, 0x200620);
+  TRY("stac", "stac\n\tmov (%2), %%rcx\n\tmovq $1, (%2)\n\tclac", WINDOW);
+  load(WINDOW);
+  store(WINDOW);
+  WRITE_CR(4, CR4);
+  load(WINDOW);
+  store(WINDOW);
+  WRITE_CR(4, 0x200620);
+  load(WINDOW);
+  store(WINDOW);
+  WRITE_CR(4, CR4);
+  // CR0.WP.
+  map(0, first | PRESENT);
+  WRITE_CR(0, 0x80000033);
+  store(WINDOW + 16);
+  WRITE_CR(0, CR0);
+  store(WINDOW + 16);
+  // A write to CR3, and one to CR4.PGE for a global page.
+  map(2, second | PRESENT);
+  load(WINDOW + 0x2000);
+  pt[2] = 0;
+  WRITE_CR(3, READ_CR(3));
+  load(WINDOW + 0x2000);
+  WRITE_CR(4, 0x6a0);
+  map(2, second | PRESENT | GLOBAL);
+  load(WINDOW + 0x2000);
+  pt[2] = 0;
+  WRITE_CR(4, CR4);
+  load(WINDOW + 0x2000);
+  // INVLPG of another address in a large page.
+  pd[9] = 0x400000 | PRESENT | WRITABLE | LARGE;
+  load(WINDOW + 0x201000);
+  store(WINDOW + 0x201000);
+  pd[9] = 0;
+  invalidate(WINDOW + 0x2ff000);
+  load(WINDOW + 0x201000);
+  store(WINDOW + 0x201000);
+  // EFER.NXE, after whose change QEMU keeps the translation.
+  map(0, first | PRESENT | NO_EXECUTE);
+  load(WINDOW);
+  write_msr(EFER, 0x501);
+  UNLESS_QEMU(load(WINDOW);)
+  write_msr(EFER, 0xd01);
+  map(0, 0);
+}
+
+static void lengths(void) {
+  print("lengths\n");
+  // Instructions of 15 and 16 bytes, with prefixes that have no effect.
+  TRY("15 bytes", ".fill 14, 1, 0x2e\n\tnop", 0);
+  TRY("16 bytes", ".fill 15, 1, 0x2e\n\tnop", 0);
+  TRY("16 bytes", ".fill 14, 1, 0x2e\n\tud2", 0);
+  TRY("16 bytes", ".fill 13, 1, 0x2e\n\tmov (%%rax,%%rax), %%eax", 0);
+  // A repeated string instruction with a prefix that has no effect, and one
+  // that overwrites itself with NOPs.
+  uint8_t *page = pages[1];
+  memset(page, 7, 32);
+  TRY("rep",
+      "mov %2, %%rbx\n\tmov $20, %%ecx\n\tmov $1, %%al\n\t"
+      ".byte 0x48, 0xf3, 0xaa\n\tmov %%rbx, %2",
+      page);
+  show("last", page[19]);
+  show("next", page[20]);
+  // The address of a later iteration that faults.
+  map(0, (uint64_t)pages[0] | PRESENT | WRITABLE);
+  map(1, 0);
+  TRY("rep",
+      "mov %2, %%rbx\n\tmov $20, %%ecx\n\t.byte 0x48, 0xf3, 0xaa\n8:\n\t"
+      "mov %%rbx, %2",
+      WINDOW + 4093);
+  memcpy(page, "\xf3\xaa\x90\xc3", 4);
+  TRY("rep",
+      "mov %2, %%rbx\n\tmov $2, %%ecx\n\tmov $0x90, %%al\n\tcall *%2\n\t"
+      "mov %%rbx, %2",
+      page);
+  show("first", page[0]);
+  show("next", page[1]);
 }
 
 static void segments(void) {
@@ -583,7 +699,7 @@ static void user(void) {
   WRITE_CR(0, CR0);
   // The return to CPL 3 clears the segments of the supervisor.
   __asm__ volatile("mov %0, %%ds\n\tmov %1, %%fs" ::"r"(0x10), "r"(0x23));
-  RUN(u_segments, u_end, 2);
+  RUN(u_segments, u_read_window, 2);
 }
 
 static void interrupt_return(void) {
@@ -747,9 +863,43 @@ static void interrupts(void) {
   TRY("data segment", "sti\n\tnop\n\tnop\n8:\n\tcli", 0);
   out8(0x20, 0x20);
   gate(0x20, PRESENT_GATE, 0);
+  // An interrupt ends a halt, and one between the iterations of a repeated
+  // string instruction saves RF.
+  arm();
+  TRY("hlt", "sti\n\thlt\n\tcli", 0);
+  arm();
+  memset(pages[1], 0, 16);
+  TRY("rep",
+      "mov %2, %%rbx\n\tmov $16, %%ecx\n\txor %%eax, %%eax\n\tsti\n\t"
+      "rep stosb\n\tcli\n\tmov %%rbx, %2",
+      pages[1]);
   // The interrupts of the controller are all masked.
   out8(0x21, 0xff);
 }
+
+#ifdef INPUT
+// Prints the characters that the serial port interrupts for, and halts in
+// between.
+static volatile int typed;
+
+void handle_input(void) {
+  while (in8(0x3fd) & 1) {
+    print("typed ");
+    put((char)in8(0x3f8));
+    put('\n');
+    ++typed;
+  }
+  out8(0x20, 0x20);
+}
+
+static void input(void) {
+  // The interrupt of received data, on line 4.
+  out8(0x3f9, 1);
+  out8(0x21, 0xef);
+  while (typed < 2)
+    __asm__ volatile("sti\n\thlt\n\tcli");
+}
+#endif
 
 static void strings(void) {
   print("strings\n");
@@ -779,11 +929,20 @@ void main(void) {
   control_registers();
   msrs();
   paging();
+  cached_translations();
+  lengths();
   segments();
   user();
+  // The translations of the supervisor are not those of the user.
+  map(2, (uint64_t)pages[2] | PRESENT);
+  load(WINDOW + 0x2000);
+  RUN(u_read_window, u_end, 2);
   interrupt_return();
   delivery();
   interrupts();
+#ifdef INPUT
+  input();
+#endif
   strings();
   print("done\n");
 }
