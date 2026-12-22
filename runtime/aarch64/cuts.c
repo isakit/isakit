@@ -53,52 +53,6 @@ static void store(uint64_t address, const void *from, uint64_t size) {
     store(a1, &a0, N / 8);                                                     \
   }
 
-// The arguments are the address, the value to compare with, the operand, and
-// the access descriptor, and the result is the value before the operation.
-#define MEM_ATOMIC(N)                                                          \
-  ISAKIT_CUT_MemAtomic_##N {                                                   \
-    (void)s;                                                                   \
-    isakit_b##N old, value = a2;                                               \
-    load(&old, a0, N / 8);                                                     \
-    signed _BitInt(N) sold = (signed _BitInt(N))old;                           \
-    signed _BitInt(N) sa2 = (signed _BitInt(N))a2;                             \
-    switch (a3.modop) {                                                        \
-    case ISAKIT_MemAtomicOp_ADD:                                               \
-      value = old + a2;                                                        \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_BIC:                                               \
-      value = old & ~a2;                                                       \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_EOR:                                               \
-      value = old ^ a2;                                                        \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_ORR:                                               \
-      value = old | a2;                                                        \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_SMAX:                                              \
-      value = sold > sa2 ? old : a2;                                           \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_SMIN:                                              \
-      value = sold < sa2 ? old : a2;                                           \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_UMAX:                                              \
-      value = old > a2 ? old : a2;                                             \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_UMIN:                                              \
-      value = old < a2 ? old : a2;                                             \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_SWP:                                               \
-      break;                                                                   \
-    case ISAKIT_MemAtomicOp_CAS:                                               \
-      value = old == a1 ? a2 : old;                                            \
-      break;                                                                   \
-    default:                                                                   \
-      fatal("unsupported atomic operation %d", (int)a3.modop);                 \
-    }                                                                          \
-    store(a0, &value, N / 8);                                                  \
-    return old;                                                                \
-  }
-
 #ifdef ISAKIT_CUT_Mem_8
 MEM_READ(8)
 #endif
@@ -135,21 +89,9 @@ MEM_WRITE(128)
 #ifdef ISAKIT_CUT_Mem_set_256
 MEM_WRITE(256)
 #endif
-#ifdef ISAKIT_CUT_MemAtomic_8
-MEM_ATOMIC(8)
-#endif
-#ifdef ISAKIT_CUT_MemAtomic_16
-MEM_ATOMIC(16)
-#endif
-#ifdef ISAKIT_CUT_MemAtomic_32
-MEM_ATOMIC(32)
-#endif
-#ifdef ISAKIT_CUT_MemAtomic_64
-MEM_ATOMIC(64)
-#endif
-#ifdef ISAKIT_CUT_MemAtomic_128
-MEM_ATOMIC(128)
-#endif
+#define ATOMIC_POINTER(s, address, size, accdesc)                              \
+  ((void)(s), guest_pointer(untag(address), size))
+#include "atomic.h"
 
 #ifdef ISAKIT_CUT_AArch64_SetExclusiveMonitors
 ISAKIT_CUT_AArch64_SetExclusiveMonitors {

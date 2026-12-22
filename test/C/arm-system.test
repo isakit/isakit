@@ -1,0 +1,71 @@
+; The AArch64 system runtime runs a bare-metal program on a C model of the Arm
+; specification, whose roots take the exceptions and translate the addresses.
+; The virt machine of QEMU gives the same output, except that it may allow the
+; misaligned access to Device memory.
+; REQUIRES: aslref, arm-asl, c-compiler, aarch64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python -I %isakit_src/spec/aarch64/sysregs.py \
+; RUN:   %arm_asl/SysReg_xml_A_profile_FAT-2026-06 %t/sysregs.asl
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t/encodings.json
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 \
+; RUN:   --serialize-bin %t/spec.msgpack %arm_files \
+; RUN:   %isakit_src/spec/aarch64/isakit.asl %t/sysregs.asl
+; RUN: isakit --spec=%t/spec.msgpack --encodings=%t/encodings.json \
+; RUN:   --config=%S/Inputs/arm-system.yaml --c-project=%t/emu \
+; RUN:   --c-runtime=system --c-checks=50
+; RUN: FileCheck %s --check-prefix=MAKE < %t/emu/Makefile
+; RUN: make -s -j4 -C %t/emu CC="%cc" all check \
+; RUN:   | FileCheck %s --check-prefix=CHECKS
+
+; RUN: %aarch64_cc -O2 -ffreestanding -fno-builtin -fno-pic -no-pie \
+; RUN:   -mgeneral-regs-only -mstrict-align -nostdlib -static \
+; RUN:   -Wl,--build-id=none,-z,noexecstack \
+; RUN:   -T %S/Inputs/arm-system/link.ld %S/Inputs/arm-system/start.S \
+; RUN:   %S/Inputs/arm-system/program.c -o %t/program
+; RUN: %t/emu/isakit-system -n 1000000 %t/program > %t/out.txt
+; RUN: diff %S/Inputs/arm-system/expected.txt %t/out.txt
+; RUN: %t/emu/isakit-system -t -n 1000000 %t/program 2>&1 >/dev/null \
+; RUN:   | FileCheck %s --check-prefix=TRACE
+; RUN: not %t/emu/isakit-system -n 100 %t/program 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=LIMIT
+
+; The interrupt of the serial port, whose input is a pipe.
+; RUN: %aarch64_cc -DINPUT -O2 -ffreestanding -fno-builtin -fno-pic -no-pie \
+; RUN:   -mgeneral-regs-only -mstrict-align -nostdlib -static \
+; RUN:   -Wl,--build-id=none,-z,noexecstack \
+; RUN:   -T %S/Inputs/arm-system/link.ld %S/Inputs/arm-system/start.S \
+; RUN:   %S/Inputs/arm-system/program.c -o %t/input
+; RUN: printf ab | %t/emu/isakit-system -n 5000000 %t/input \
+; RUN:   | FileCheck %s --check-prefix=INPUT
+
+; A Linux image, whose header gives its place in the RAM.
+; RUN: %aarch64_cc -c %S/Inputs/arm-system/image.S -o %t/image.o
+; RUN: aarch64-linux-gnu-objcopy -O binary -j .text %t/image.o %t/image
+; RUN: printf tree > %t/tree
+; RUN: not %t/emu/isakit-system -n 1000 -d %t/tree %t/image 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=IMAGE
+; RUN: not %t/emu/isakit-system %t/tree 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=FORMAT
+
+; MAKE: RUNTIME = runtime/aarch64-system/cpu.c runtime/aarch64-system/cuts.c runtime/aarch64-system/devices.c runtime/aarch64-system/gic.c runtime/aarch64-system/memory.c runtime/system/console.c runtime/system/loader.c runtime/system/main.c{{$}}
+; MAKE: all: isakit-system
+
+; CHECKS: 50 of 50 checks passed
+
+; TRACE: isakit-system: exception, ESR 0x56000007, FAR 0x0, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} at step
+; TRACE-NEXT: isakit-system: exception, ESR 0xf2000009,
+; TRACE: isakit-system: IRQ,
+
+; LIMIT: isakit-system: the limit of steps was reached at PC 0x{{[0-9a-f]+}} after 100 steps
+
+; INPUT: interrupt 0000000000000021
+; INPUT-NEXT: running priority 0000000000000080
+; INPUT-NEXT: typed a
+; INPUT-NEXT: typed b
+; INPUT-NOT: {{.}}
+
+; IMAGE: tr+
+; IMAGE-NEXT: isakit-system: the program reset the machine at PC 0x{{[0-9a-f]+}}
+
+; FORMAT: isakit-system: {{.*}}tree is not an AArch64 ELF executable

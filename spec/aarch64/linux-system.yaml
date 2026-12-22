@@ -282,6 +282,34 @@ encodings:
     name: mrs_ttbr1_el1
   - encoding: '1101010100 1 11 000 1100 0000 000 xxxxx'
     name: mrs_vbar_el1
+  - encoding: '1101010100 1 11 000 0000 0011 011 xxxxx'
+    name: mrs_s3_0_c0_c3_3
+  - encoding: '1101010100 1 11 000 0000 0011 111 xxxxx'
+    name: mrs_s3_0_c0_c3_7
+  - encoding: '1101010100 1 11 000 0000 0100 011 xxxxx'
+    name: mrs_s3_0_c0_c4_3
+  - encoding: '1101010100 1 11 000 0000 0100 110 xxxxx'
+    name: mrs_s3_0_c0_c4_6
+  - encoding: '1101010100 1 11 000 0000 0101 011 xxxxx'
+    name: mrs_s3_0_c0_c5_3
+  - encoding: '1101010100 1 11 000 0000 0101 110 xxxxx'
+    name: mrs_s3_0_c0_c5_6
+  - encoding: '1101010100 1 11 000 0000 0101 111 xxxxx'
+    name: mrs_s3_0_c0_c5_7
+  - encoding: '1101010100 1 11 000 0000 0110 100 xxxxx'
+    name: mrs_s3_0_c0_c6_4
+  - encoding: '1101010100 1 11 000 0000 0110 101 xxxxx'
+    name: mrs_s3_0_c0_c6_5
+  - encoding: '1101010100 1 11 000 0000 0110 110 xxxxx'
+    name: mrs_s3_0_c0_c6_6
+  - encoding: '1101010100 1 11 000 0000 0110 111 xxxxx'
+    name: mrs_s3_0_c0_c6_7
+  - encoding: '1101010100 1 11 000 0000 0111 101 xxxxx'
+    name: mrs_s3_0_c0_c7_5
+  - encoding: '1101010100 1 11 000 0000 0111 110 xxxxx'
+    name: mrs_s3_0_c0_c7_6
+  - encoding: '1101010100 1 11 000 0000 0111 111 xxxxx'
+    name: mrs_s3_0_c0_c7_7
   - encoding: '1101010100 0 11 000 0001 0000 001 xxxxx'
     name: msr_actlr_el1
   - encoding: '1101010100 0 11 000 0101 0001 000 xxxxx'

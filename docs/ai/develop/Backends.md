@@ -101,27 +101,55 @@ x87 operations of x86-64 (`x86_64/x87.c`), and `riscv64/hwprobe.c`. The
 simulator tests in `test/C` (`user-mode.test`, `riscv-user.test`,
 `x86-user.test`) run programs through generated models.
 
-`runtime/riscv64-system` is the system-mode runtime of RISC-V, which
-`--c-runtime=system` selects and which shares only `riscv64/float.c` with the
-user-mode one. It calls the roots of `spec/riscv/system-roots.yaml` for the
-architecture, so that traps, interrupts, and page walks are those of the
+`--c-runtime=system` selects the system-mode runtime, which consists of
+`runtime/system` and a directory for the architecture. `runtime/system` serves
+every architecture. `main.c` handles the options, `loader.c` holds the RAM and
+loads ELF files and Linux images, and `console.c` connects the serial port to a
+terminal. The directory of the architecture defines the `machine_*` functions of
+`system.h`.
+
+`runtime/riscv64-system` is the RISC-V part, which also takes `riscv64/float.c`
+from the user-mode runtime. It calls the roots of `spec/riscv/system-roots.yaml`
+for the architecture, so that traps, interrupts, and page walks are those of the
 model:
 
-* `main.c` loads an ELF file at its physical addresses and runs the step loop.
-  An exception, from a fetch, the `isakit_trap` cut, or an instruction that
-  the model does not decode, goes to `take_exception`. `take_interrupt` runs
-  only when its inputs may have changed, which is after a tick of the timer, a
-  write to a device, a trap, and an instruction with the SYSTEM opcode. Time is
-  the count of steps, and a WFI advances it to the next timer interrupt.
+* `hart.c` runs the step loop. An exception, from a fetch, the `isakit_trap`
+  cut, or an instruction that the model does not decode, goes to
+  `take_exception`. `take_interrupt` runs only when its inputs may have changed,
+  which is after a tick of the timer, a write to a device, a trap, and an
+  instruction with the SYSTEM opcode. Time is the count of steps, and a WFI
+  advances it to the next timer interrupt.
 * `translate.c` defines the cut `translateAddr` as a cache of the translation
   roots, with an entry for each page, kind of access, privilege, and value of
   the SUM and MXR bits. `flush_TLB` and a change of `satp`, `menvcfg`, or
   `senvcfg` empty it. The TLB of the model itself is cut and never hits.
-* `devices.c` holds the RAM, the CLINT, a 16550 serial port without
-  an interrupt line, the test finisher that powers the machine off, and the
-  `tohost` word of test programs.
+* `devices.c` holds the CLINT, a 16550 serial port without an interrupt line,
+  the test finisher that powers the machine off, and the `tohost` word of test
+  programs.
 
-`test/C/riscv-system.test` runs a program of its own, and
-`test/C/riscv-tests.test` the programs of riscv-tests. The
-isakit-test-suite repository boots Linux on it
-(`make check-linux ARCH=riscv64`).
+`runtime/aarch64-system` is the AArch64 part, which calls the roots of
+`spec/aarch64/system-roots.yaml`:
+
+* `cpu.c` initializes the registers, including those that identify the features
+  of the model, and runs the step loop. An access that faults abandons its
+  instruction with `longjmp`, which is safe since a root writes the state after
+  its accesses. The cut `AArch64_TakeException` records an exception, and the
+  root `take_exception` takes it. `HVC` and `SMC` are UNDEFINED in the model, so
+  the runtime serves the PSCI calls that they make at EL1. While software step is
+  enabled, its two roots run around each instruction.
+* `memory.c` caches the translation roots, with an entry for each page, kind of
+  access, and Exception level. A TLBI instruction for an address discards its
+  page, or every entry when some entry is a part of a larger block, and a change
+  of a register that translation depends on discards every entry.
+* `gic.c` holds the GICv3, whose CPU interface is split between the registers of
+  the model and the cuts for the registers that acknowledge, end, and generate
+  interrupts.
+* `devices.c` holds the PL011 serial port.
+* `cuts.c` defines the other cuts, with the atomic operations of
+  `runtime/aarch64/atomic.h`, which the user-mode runtime shares.
+
+`test/C/riscv-system.test` and `test/C/arm-system.test` run programs of their
+own, and `test/C/riscv-tests.test` the programs of riscv-tests. The program of
+`arm-system.test` also runs on the `virt` machine of QEMU, whose memory map the
+runtime has, so that QEMU can serve as a reference. The isakit-test-suite
+repository boots Linux on both (`make check-linux ARCH=aarch64`).

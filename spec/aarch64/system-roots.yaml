@@ -1,9 +1,11 @@
 # The roots that a simulator of a system calls around the instructions: taking
 # an exception and a physical interrupt, the exception of an instruction that
 # no root covers, the check for the Illegal Execution state that precedes every
+# instruction, the state machine of software step before and after an
 # instruction, the conditions of the timers, and the translation of the
 # address of each kind of access that an instruction makes, along with the
-# fetch. An access that faults ends with the exception that it takes.
+# fetch. An access that faults ends with the exception that it takes, and so
+# does one to physical memory that does not respond.
 include: system.yaml
 functions:
   - name: take_exception
@@ -19,6 +21,10 @@ functions:
     function: AArch64_Undefined
   - name: check_illegal_state
     function: AArch64_CheckIllegalState
+  - name: check_software_step
+    function: CheckSoftwareStep
+  - name: advance_software_step
+    function: SSAdvance
   - name: check_timers
     function: AArch64_CheckTimerConditions
   - name: translate_fetch
@@ -55,3 +61,9 @@ functions:
     function: isakit_translate_zero
     arguments:
       size: '1 .. 64'
+  - name: external_abort_fetch
+    function: isakit_external_abort_fetch
+  - name: external_abort_load
+    function: isakit_external_abort_load
+  - name: external_abort_store
+    function: isakit_external_abort_store

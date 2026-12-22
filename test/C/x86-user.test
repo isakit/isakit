@@ -2,6 +2,9 @@
 ; in user mode, with the prefixes that x86-64 ignores removed where the
 ; encoding tree has no form with them.
 ; REQUIRES: x86-spec, c-compiler, x86_64-cc
+; RUN: not isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%S/Inputs/x86-user.yaml --c-project=%t.system \
+; RUN:   --c-runtime=system 2>&1 | FileCheck %s --check-prefix=SYSTEM
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%S/Inputs/x86-user.yaml --c-project=%t/emu --c-checks=100 \
@@ -60,3 +63,5 @@
 ; UNDEFINED-NEXT: status 127
 ; LONG: isakit-user: general protection fault (instruction longer than 15 bytes)
 ; LONG-NEXT: status 127
+
+; SYSTEM: --c-runtime=system requires an Arm or RISC-V specification

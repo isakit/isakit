@@ -39,10 +39,11 @@ relatives unimplemented, while the System register XML gives the pseudocode of
 each access with its encoding. `spec/aarch64/sysregs.py` writes them as ASL,
 with one function for each access, such as `AArch64_SysRegRead_TTBR0_EL1`, and
 implementations of the unimplemented functions that select on the encoding. An
-encoding that no access has is UNDEFINED, and so is an access whose condition in
-the XML does not hold. The operations of FEAT_S1POE2, the registers of the
-System PMUs, and `ERRGSR`, which the release does not define as ASL, end with the
-exception `UNIMPLEMENTED`. The GIC features are not in the list of
+encoding that no access has is UNDEFINED, unless it is reserved for an
+identification register, which reads as zero, and so is an access whose
+condition in the XML does not hold. The operations of FEAT_S1POE2, the registers
+of the System PMUs, and `ERRGSR`, which the release does not define as ASL, end
+with the exception `UNIMPLEMENTED`. The GIC features are not in the list of
 features, so they are the implementation choices `FEAT_GICv3` and
 `FEAT_GICv3_NMI`.
 
@@ -52,11 +53,11 @@ configuration cuts, gives the sizes of the register arrays, and defines
 `isakit_translate_<access>`, which return the physical address of an access or
 take the exception of one that faults. It also adds effects that the XML states
 only in text: `RNDR` and `RNDRRS` set the condition flags, the unimplemented
-bits of `FPCR` are RES0, and most fields of `ICC_CTLR_EL1` are read-only. Some
-other effects of that kind are not modeled. A write
-to `OSLAR_EL1` does not change `OSLSR_EL1`, `CCSIDR_EL1` does not depend on
-`CSSELR_EL1`, `DBGCLAIMSET_EL1` and `DBGCLAIMCLR_EL1` hold what was written, `DZP`
-of `DCZID_EL0` does not depend on `SCTLR_EL1`, and a runtime has to keep
+bits of `FPCR` and `ICC_PMR_EL1` are RES0, and most fields of
+`ICC_CTLR_EL1` are read-only. Some other effects of that kind are not modeled. A
+write to `OSLAR_EL1` does not change `OSLSR_EL1`, `CCSIDR_EL1` does not depend
+on `CSSELR_EL1`, `DBGCLAIMSET_EL1` and `DBGCLAIMCLR_EL1` hold what was written,
+`DZP` of `DCZID_EL0` does not depend on `SCTLR_EL1`, and a runtime has to keep
 `ISR_EL1` current.
 
 `spec/aarch64/system.yaml` configures a processor that runs at EL0 and EL1 with
@@ -64,9 +65,9 @@ the translation controls that Linux uses. `system-roots.yaml` adds to it the
 roots around an instruction, and `linux-system.yaml` the instructions, with one
 root for each System register access and System instruction that is not
 UNDEFINED at both levels. The features of `linux-user.yaml` and
-`linux-system.yaml` are in `linux-features.yaml`. Breakpoints, watchpoints, and
-software step are disabled in `system.yaml`, since matching a watchpoint
-against each byte of an access makes the translation roots too large.
+`linux-system.yaml` are in `linux-features.yaml`. No breakpoint or watchpoint
+matches in `system.yaml`, since matching a watchpoint against each byte of an
+access makes the translation roots too large.
 
 ## Intel ISL
 

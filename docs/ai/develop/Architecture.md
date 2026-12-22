@@ -56,7 +56,7 @@ vendor tool + isakit serializer
 | `tools/isakit` | the driver, including program mode and x86-64 length decoding |
 | `tools/isakit-*` | developer tools, one stage each |
 | `lean/` | the `Isakit` Lean support library |
-| `runtime/` | the C user-mode runtime and SoftFloat |
+| `runtime/` | the C user-mode and system-mode runtimes and SoftFloat |
 | `spec/{aarch64,riscv,x86_64}` | configurations, encoding-tree generators, Sail roots, and the x86-64 supplement and extraction scripts |
 | `sail-plugin/` | OCaml Sail plugin that serializes the AST and encoding tree |
 | `setup-*.sh` | scripts that build each frontend and serialized specification into `external/` |

@@ -5,16 +5,17 @@
 # TCR_EL1 selects the 4 KB granule, 48-bit physical addresses, inner shareable
 # write-back walks, and virtual addresses of 48, 47, 40, or 39 bits in each
 # half of the address space. An instruction that gives it another value ends
-# with the outcome Unpinned. Accesses are little-endian. The breakpoints, the
-# watchpoints, and the software step of MDSCR_EL1 are disabled, and no external
-# debugger is attached.
+# with the outcome Unpinned. Accesses are little-endian. No breakpoint or
+# watchpoint matches, since the check of a watchpoint against each byte of an
+# access makes the roots too large, and no external debugger is attached.
 #
-# The operations on TLBs and caches, the registers of the GIC CPU interface that
-# acknowledge, end, and generate interrupts, the low-power state, physical
-# memory, the clearing of the exclusive monitor, the source of random numbers,
-# and the word of the executing instruction, which the syndrome of a trapped
-# System register access holds, are left abstract along with the operations of
-# el0.yaml.
+# The operations on TLBs and caches, the registers of the GIC CPU interface
+# that acknowledge, end, and generate interrupts, whether an interrupt is
+# pending, the low-power state, physical memory, the clearing of the exclusive
+# monitor, the source of random numbers, the hint of each branch, which tells
+# a simulator that the PC changed, and the word of the executing instruction,
+# which the syndrome of a trapped System register access holds, are left
+# abstract along with the operations of el0.yaml.
 include: el0.yaml
 features:
   FEAT_ASID16: true
@@ -41,21 +42,36 @@ impdef:
   "Numsets for DC SW instructions": 64
   "Associativity for DC SW instructions": 4
   "Linesize for DC SW instructions": 64
+  "DC to PoU is treated as a NOP": false
+  "DC to PoC is treated as a NOP": false
+  "DC to PoP is treated as a NOP": false
+  "DC to PoDP is treated as a NOP": false
+  "When DC is treated as NOP, data cache maintenance operations are trapped": false
+  "IC is treated as NOP": false
+  "When IC is treated as NOP, data cache maintenance operations are trapped": false
+  "Memory system supports PoP": true
+  "Memory system supports PoDP": true
+  "Generate access flag fault on IC/DC operations": false
+  "Permission fault on EL0 IC_IVAU execution": false
+  "MPAM uses the EL targeted by the AT instruction": false
+  "Faulting PAR": '0000000000000000'
+  "Non-Faulting PAR": '0'
 pinned:
   PSTATE.EL: '0x'
   PSTATE.SP: 'x'
   _TCR_EL1: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxx10110110101xx01x00x00110101xx01x00x'
   _SCTLR_EL1: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx00xxxxxxxxxxxxxxxxxxxxxxxx'
-  _MDSCR_EL1: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0x0xxxxxxxxxxxx0'
-  _EDSCR: '00000000000000000000000000000010'
+  _EDSCR: 'xxxxxxxxxx0xxxxxx0xxxxxxxx000010'
   _DCZID_EL0: '0000000000000000000000000000000000000000000000000000000000000100'
   _CNTVOFF_EL2: '0000000000000000000000000000000000000000000000000000000000000000'
   SPESampleInFlight: false
   InGuardedPage: false
+replace:
+  AArch64_CheckDebug: isakit_check_debug
 cuts:
   - ThisInstr
+  - Hint_Branch
   - TLBI
-  - BroadcastTLBI
   - CACHE_OP
   - AArch64_DataMemZero
   - ICC_IAR0_EL1
@@ -70,6 +86,7 @@ cuts:
   - ICC_SGI1R_EL1
   - ICC_ASGI1R_EL1
   - EnterLowPowerState
+  - AArch64_InterruptPending
   - ClearExclusiveLocal
   - isakit_random
   - isakit_read_physical

@@ -1396,7 +1396,7 @@ static bool inRuntime(StringRef file) {
     return arch == "riscv64" || arch == "x86_64";
   if (cRuntime == Runtime::System)
     return part == "system" || part == (arch + "-system").str() ||
-           file == "riscv64/float.c";
+           file == (arch == "riscv64" ? "riscv64/float.c" : "aarch64/atomic.h");
   return part == "common" || part == arch;
 }
 
@@ -1570,8 +1570,8 @@ static std::optional<EmitKind> validate() {
     error("--c-runtime requires --c-project");
     return std::nullopt;
   }
-  if (cRuntime == Runtime::System && guestArch() != "riscv64") {
-    error("--c-runtime=system requires a RISC-V specification");
+  if (cRuntime == Runtime::System && guestArch() == "x86_64") {
+    error("--c-runtime=system requires an Arm or RISC-V specification");
     return std::nullopt;
   }
   if (!cProject.empty()) {

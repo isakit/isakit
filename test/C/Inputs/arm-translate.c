@@ -71,13 +71,16 @@ ISAKIT_CUT_AArch64_TakeException {
   got.address = a1.vaddress;
 }
 
-ISAKIT_CUT_GenPARTID { return (isakit_S6){0}; }
+ISAKIT_CUT_Hint_Branch {}
+
+ISAKIT_CUT_GenPARTID { return (typeof(isakit_cut_GenPARTID(s, a0, a1))){0}; }
 
 ISAKIT_CUT_isakit_read_physical_64 {
   int n = numReads[0]++;
   if (n < 8)
     reads[0][n] = a0;
-  return (isakit_S7){.f0 = n != failingRead, .f1 = descriptorAt(a0)};
+  return (typeof(isakit_cut_isakit_read_physical_64(s, a0))){
+      .f0 = n != failingRead, .f1 = descriptorAt(a0)};
 }
 
 static int fault(int exception, int iss, u64 address) {

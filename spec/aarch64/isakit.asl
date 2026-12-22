@@ -2,6 +2,19 @@
 // implementation, and the operations that a simulator calls around the
 // instructions.
 
+// The length of an A64 instruction in bits.
+implementation func ThisInstrLength() => integer
+begin
+    return 32;
+end;
+
+// The address of the instruction after the executing one, which is the
+// preferred return address of a system call.
+implementation func NextInstrAddr{N}() => bits(N)
+begin
+    return (_PC + 4)[N-1:0];
+end;
+
 // Reads physical memory. The first result is false when nothing at the
 // address responds.
 impdef func isakit_read_physical{size : integer{8, 16, 32, 64, 128, 256, 512}}(
@@ -127,6 +140,39 @@ begin
     return desc.paddress.address;
 end;
 
+// Takes the exception of an access whose physical address does not respond.
+func isakit_external_abort(address : bits(64), accdesc : AccessDescriptor)
+begin
+    var fault : FaultRecord = NoFault(accdesc, address);
+    fault.statuscode = Fault_SyncExternal;
+    fault.extflag = '0';
+    fault.level = 0;
+    AArch64_Abort(fault);
+end;
+
+func isakit_external_abort_fetch(address : bits(64))
+begin
+    isakit_external_abort(address, CreateAccDescIFetch());
+end;
+
+func isakit_external_abort_load(address : bits(64))
+begin
+    isakit_external_abort(address, CreateAccDescGPR(MemOp_LOAD, FALSE, TRUE, FALSE));
+end;
+
+func isakit_external_abort_store(address : bits(64))
+begin
+    isakit_external_abort(address, CreateAccDescGPR(MemOp_STORE, FALSE, TRUE, FALSE));
+end;
+
+// Checks an access against the breakpoints and the watchpoints of a processor on
+// which none matches.
+func isakit_check_debug(address : bits(64), accdesc : AccessDescriptor,
+                        size : integer) => FaultRecord
+begin
+    return NoFault(accdesc, address);
+end;
+
 // Returns a random number, from a reseeded generator when `reseed` is true. The
 // first result is false when none is available.
 impdef func isakit_random(reseed : boolean) => (boolean, bits(64))
@@ -141,6 +187,27 @@ begin
     let (available, value) = isakit_random(reseed);
     X{64}(t) = if available then value else Zeros{64};
     PSTATE.[N, Z, C, V] = if available then '0000' else '0100';
+end;
+
+// Reads an encoding that is reserved for an identification register.
+func isakit_read_reserved_id(t : integer)
+begin
+    if PSTATE.EL == EL0 then
+        if IsFeatureImplemented(FEAT_IDST) then
+            AArch64_SystemAccessTraptoEL1orEL2(0x18);
+        else
+            Undefined();
+        end;
+    else
+        X{64}(t) = Zeros{64};
+    end;
+end;
+
+// Writes the priority mask, whose unimplemented bits are RES0.
+func isakit_write_priority_mask(value : bits(64))
+begin
+    let unimplemented = (8 - NUM_GIC_PRIORITY_BITS) as integer{0..8};
+    ICC_PMR_EL1().Priority = LSL{8}(LSR{8}(value[7:0], unimplemented), unimplemented);
 end;
 
 // Writes FPCR, whose unimplemented bits are RES0.

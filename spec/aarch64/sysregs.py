@@ -5,7 +5,8 @@ The Arm pseudocode leaves the functions that execute MRS, MSR, SYS, and their
 relatives unimplemented, and the XML gives the pseudocode of each access with
 its encoding. The output has one function for each access and implements the
 functions that the instructions call by selecting on the encoding. An encoding
-that no access has is UNDEFINED.
+that no access has is UNDEFINED, unless it is reserved for an identification
+register.
 
     python3 sysregs.py SYSREG_XML_DIR OUTPUT.asl
 
@@ -63,6 +64,10 @@ CNTHCTL_EL2_BITS = {
 # GIC architecture. They are IMPLEMENTATION DEFINED choices.
 GIC_FEATURES = ["FEAT_GICv3", "FEAT_GICv3_NMI"]
 
+# The encodings that are reserved for identification registers, those with op0
+# 3, op1 0, CRn 0, and CRm from 1 to 7, which read as zero when they have none.
+RESERVED_IDS = ["1100000000001xxx", "110000000001xxxx", "11000000001xxxxx"]
+
 # The statements that use operations and registers that the ASL specification
 # does not define: those of FEAT_S1POE2, the registers of the System PMUs, and
 # a memory-mapped register. They are unimplemented.
@@ -73,12 +78,14 @@ UNIMPLEMENTED = re.compile(
     r"(?!.*\bthen$).*;$", re.M)
 
 # The statements whose effects the XML describes only in text: the flags that a
-# random number sets, the RES0 bits of FPCR, and the read-only fields of
-# ICC_CTLR_EL1.
+# random number sets, the RES0 bits of FPCR and ICC_PMR_EL1, and the read-only
+# fields of ICC_CTLR_EL1.
 STATED_EFFECTS = {
     re.compile(r"\bX\{64\}\(t\) = RNDR\(\);"): "isakit_read_random(t, FALSE);",
     re.compile(r"\bX\{64\}\(t\) = RNDRRS\(\);"): "isakit_read_random(t, TRUE);",
     re.compile(r"\bFPCR\(\) = X\{64\}\(t\);"): "isakit_write_fpcr(X{64}(t));",
+    re.compile(r"\bICC_PMR_EL1\(\) = X\{64\}\(t\);"):
+        "isakit_write_priority_mask(X{64}(t));",
     re.compile(r"\b(ICC_CTLR_EL1(?:_N?S)?)\(\) = X\{64\}\(t\);"):
         r"\1().[PMHE, EOImode, CBPR] = X{64}(t)[6] :: X{64}(t)[1:0];",
 }
@@ -306,6 +313,9 @@ def emit(accesses, out):
         for access in group:
             values = ", ".join(f"'{p}'" for p in access.patterns)
             out.append(f"        when {values} => {access.name}({arguments});")
+        if function == "AArch64_SysRegRead":
+            values = ", ".join(f"'{p}'" for p in RESERVED_IDS)
+            out.append(f"        when {values} => isakit_read_reserved_id(t);")
         out.append("        otherwise => Undefined();")
         out.append("    end;")
         out.append("end;\n")
