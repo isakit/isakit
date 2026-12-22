@@ -73,8 +73,8 @@ function X86::Is_MSR(msr : Bits(32)) -> Boolean
 begin
     case msr of
         when 0x0000_0010 => return CPUID_TSC;
-        // IA32_BIOS_SIGN_ID, IA32_MISC_ENABLE, and IA32_PAT.
-        when 0x0000_008B, 0x0000_01A0, 0x0000_0277 => return True;
+        // IA32_PLATFORM_ID, IA32_BIOS_SIGN_ID, IA32_MISC_ENABLE, and IA32_PAT.
+        when 0x0000_0017, 0x0000_008B, 0x0000_01A0, 0x0000_0277 => return True;
         // IA32_EFER, IA32_STAR, IA32_LSTAR, IA32_CSTAR, and IA32_FMASK.
         when 0xC000_0080, 0xC000_0081, 0xC000_0082, 0xC000_0083, 0xC000_0084 => return True;
         // IA32_FS_BASE, IA32_GS_BASE, and IA32_KERNEL_GS_BASE.
@@ -93,6 +93,7 @@ function X86::RDMSR_Behavior(msr_address : Integer) -> Bits(64)
 begin
     case msr_address[31:0] of
         when 0x0000_0010 => return Read_Time_Stamp_Counter();
+        when 0x0000_0017 => return Zero(64);
         when 0x0000_008B => return IA32_BIOS_SIGN_ID;
         when 0x0000_01A0 => return IA32_MISC_ENABLE;
         when 0x0000_0277 => return IA32_PAT;
@@ -131,6 +132,8 @@ begin
         return False;
     endif;
     case msr of
+        when 0x0000_0017 =>
+            return False;
         when 0x0000_0277 =>
             return X86::Is_PAT_Valid(new_value);
         when 0xC000_0080 =>

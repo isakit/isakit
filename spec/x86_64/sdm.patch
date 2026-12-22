@@ -14,6 +14,9 @@ The comparisons of ST(0) with memory read ST(0) before the operand. The read of
 an empty register sets FP87_Status.SF, which a fault of the operand then leaves
 set.
 
+CPUID ends the model with an error for the leaf of the extended state, whose
+values come from Get_CPUID_Value like those of the other leaves.
+
 --- a/definitions.isa
 +++ b/definitions.isa
 @@ -7171,2 +7171,5 @@
@@ -116,3 +119,10 @@ set.
      let _src2 := Logical_Mem_Read?(segment, effective_address, 32);
 +    let src1 := ST[0];
      let src2 := FP87::Convert_From_Integer(_src2);
+--- a/operations.isa
++++ b/operations.isa
+@@ -1639,3 +1639,3 @@
+         when 0x0000_000d =>
+-            Unimplemented_Feature("Processor extended state information");
++            Unimplemented_Feature("Processor extended state information", continue_with_step=>True, fuzz_result=>False);
+         otherwise =>
