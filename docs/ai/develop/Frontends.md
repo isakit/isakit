@@ -22,14 +22,15 @@ the sources to `external/notices/<arch>`.
 
 The specification is the A-profile release that herdtools7 supports (2026-06).
 herdtools7's bundler extracts the shared pseudocode, instruction pseudocode, and
-system registers as ASL (indexed system registers become arrays), and `aslref`
-type-checks it. The fork adds `--serialize-bin FILE`. The stream starts with
-`["aslref-ast", 5]`, whose version `lib/ASL/Reader.h` checks, and continues
-with entries that define file names, define structurally deduplicated types,
-or hold top-level declarations. Annotated nodes
-carry positions, and expressions carry the index of their inferred type.
-`isakit-ast` prints the AST in the format of `aslref --serialize-typed`, and
-the output is byte-identical to aslref's.
+system registers as ASL (indexed system registers become arrays),
+`spec/aarch64/generate.sh` corrects errors in it with
+`spec/aarch64/shared_pseudocode.patch`, and `aslref` type-checks it. The fork
+adds `--serialize-bin FILE`. The stream starts with `["aslref-ast", 5]`, whose
+version `lib/ASL/Reader.h` checks, and continues with entries that define file
+names, define structurally deduplicated types, or hold top-level declarations.
+Annotated nodes carry positions, and expressions carry the index of their
+inferred type. `isakit-ast` prints the AST in the format of `aslref
+--serialize-typed`, and the output is byte-identical to aslref's.
 
 `spec/aarch64/encodings.py` writes the encoding tree from the A64 XML, and
 `spec/aarch64/sweep.py` specializes encodings in bulk to measure coverage.

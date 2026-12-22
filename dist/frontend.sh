@@ -127,7 +127,8 @@ fi
 cd "$SOURCE_DIR"
 install -m 644 LICENSE "$FRONTEND/LICENSE"
 install -m 644 spec/aarch64/generate.sh spec/aarch64/encodings.py \
-    spec/aarch64/sysregs.py spec/aarch64/isakit.asl spec/aarch64/*.yaml \
+    spec/aarch64/sysregs.py spec/aarch64/isakit.asl \
+    spec/aarch64/shared_pseudocode.patch spec/aarch64/*.yaml \
     "$FRONTEND/spec/aarch64"
 install -m 644 spec/x86_64/generate.sh spec/x86_64/serialize.sh \
     spec/x86_64/extract.py spec/x86_64/decoder.py spec/x86_64/encodings.py \

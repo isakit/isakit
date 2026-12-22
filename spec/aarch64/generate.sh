@@ -1,8 +1,9 @@
 #!/bin/sh
 # Downloads the Arm XML release that the download manifest of an
 # asl-pseudocode directory of herdtools7 names, extracts the ASL
-# specification and the accesses to the System registers from it, and
-# type-checks and serializes them with aslref. It writes
+# specification and the accesses to the System registers from it, corrects the
+# specification with shared_pseudocode.patch, and type-checks and serializes
+# them with aslref. It writes
 # OUT_DIR/aarch64.msgpack, the accesses OUT_DIR/aarch64-sysregs.asl, the
 # encoding tree OUT_DIR/aarch64-encodings.json, and the notices of the Arm
 # files to OUT_DIR/notices/aarch64.
@@ -26,6 +27,12 @@ cd "$1"
 make -s USE_ARRAY_VARIABLES=--use-array-variables \
     shared_pseudocode.asl features.asl all_system_registers.asl \
     all_instructions.asl pmu_event_types.asl
+
+# make keeps the shared pseudocode of an earlier run, which has the corrections.
+if ! git apply --reverse --check "$here/shared_pseudocode.patch" 2>/dev/null
+then
+    git apply "$here/shared_pseudocode.patch"
+fi
 
 # Prints the value of a variable of the download manifest.
 manifest() {

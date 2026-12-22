@@ -1,7 +1,8 @@
 #!/bin/sh
 # Checks out herdtools7 at the commit below, builds aslref, and generates the
 # Arm ASL specification in external with spec/aarch64/generate.sh, which
-# writes external/aarch64.msgpack, its encoding tree
+# corrects it with spec/aarch64/shared_pseudocode.patch and writes
+# external/aarch64.msgpack, its encoding tree
 # external/aarch64-encodings.json, and the notices of the Arm files that the
 # specification is extracted from to external/notices/aarch64. With the
 # argument tools, it only builds aslref.

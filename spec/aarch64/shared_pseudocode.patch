@@ -1,0 +1,21 @@
+Corrects the shared pseudocode of the 2026-06 release.
+
+AArch64_AbortSyndrome takes bit 14 of any syndrome for PFV, which says that the
+physical address is valid. In an abort with a valid instruction syndrome, the bit
+is AR, which marks an acquire or a release. AArch64_ReportException then asserts
+on a processor without FEAT_PFAR.
+
+--- a/shared_pseudocode.asl
++++ b/shared_pseudocode.asl
+@@ -11264,7 +11264,10 @@
+         except.ipavalid = FALSE;
+     end;
+ 
+-    if except.syndrome.iss[14] == '1' then
++    // ISS[14] is PFV only for a synchronous External abort. For an abort with a valid instruction
++    // syndrome, it is AR.
++    if (IsFeatureImplemented(FEAT_PFAR) && IsExternalSyncAbort(fault) &&
++          except.syndrome.iss[14] == '1') then
+         except.pavalid  = TRUE;
+         except.paddress = fault.paddress;
+     else
