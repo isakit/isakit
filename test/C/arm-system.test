@@ -48,14 +48,14 @@
 ; RUN: not %t/emu/isakit-system %t/tree 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=FORMAT
 
-; MAKE: RUNTIME = runtime/aarch64-system/cpu.c runtime/aarch64-system/cuts.c runtime/aarch64-system/devices.c runtime/aarch64-system/gic.c runtime/aarch64-system/memory.c runtime/system/console.c runtime/system/loader.c runtime/system/main.c{{$}}
+; MAKE: RUNTIME = runtime/aarch64-system/cpu.c runtime/aarch64-system/cuts.c runtime/aarch64-system/devices.c runtime/aarch64-system/gic.c runtime/aarch64-system/memory.c runtime/aarch64-system/vgic.c runtime/system/console.c runtime/system/loader.c runtime/system/main.c{{$}}
 ; MAKE: all: isakit-system
 
 ; CHECKS: 50 of 50 checks passed
 
-; TRACE: isakit-system: exception, ESR 0x56000007, FAR 0x0, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} at step
-; TRACE-NEXT: isakit-system: exception, ESR 0xf2000009,
-; TRACE: isakit-system: IRQ,
+; TRACE: isakit-system: exception to EL1, ESR 0x56000007, FAR 0x0, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} at step
+; TRACE-NEXT: isakit-system: exception to EL1, ESR 0xf2000009,
+; TRACE: isakit-system: IRQ to EL1,
 
 ; LIMIT: isakit-system: the limit of steps was reached at PC 0x{{[0-9a-f]+}} after 100 steps
 

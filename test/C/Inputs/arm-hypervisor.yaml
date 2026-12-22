@@ -1,0 +1,220 @@
+# The instructions of the program of arm-hypervisor.test: the integer
+# instructions, the exceptions, and the accesses to the System registers it
+# names, with the roots that the system runtime calls when there is an EL2.
+include: ../../../spec/aarch64/system-el2-roots.yaml
+features:
+  FEAT_FP: true
+  FEAT_LRCPC: true
+exclude-unimplemented: true
+classes: [general, system, float]
+encodings:
+  - dpimm
+  - dpreg
+  - condbranch
+  - exception
+  - hints
+  - barriers
+  - pstate
+  - branch_reg
+  - branch_imm
+  - compbranch
+  - testbranch
+  - ldstpair_off
+  - ldstpair_pre
+  - ldstpair_post
+  - ldst_pos
+  - ldst_unscaled
+  - ldst_immpre
+  - ldst_immpost
+  - ldst_regoff
+  - ldst_unpriv
+  - ldstord
+  - ldstexclr
+  - loadlit
+  - FMOV_D64_float2int
+  - encoding: '1101010100 1 11 011 1110 0000 000 xxxxx'
+    name: mrs_cntfrq_el0
+  - encoding: '1101010100 1 11 011 1110 0010 001 xxxxx'
+    name: mrs_cntp_ctl_el0
+  - encoding: '1101010100 1 11 011 1110 0000 001 xxxxx'
+    name: mrs_cntpct_el0
+  - encoding: '1101010100 1 11 011 1110 0011 001 xxxxx'
+    name: mrs_cntv_ctl_el0
+  - encoding: '1101010100 1 11 011 1110 0000 010 xxxxx'
+    name: mrs_cntvct_el0
+  - encoding: '1101010100 1 11 000 0100 0010 010 xxxxx'
+    name: mrs_currentel
+  - encoding: '1101010100 1 11 000 0100 0000 001 xxxxx'
+    name: mrs_elr_el1
+  - encoding: '1101010100 1 11 100 0100 0000 001 xxxxx'
+    name: mrs_elr_el2
+  - encoding: '1101010100 1 11 000 0101 0010 000 xxxxx'
+    name: mrs_esr_el1
+  - encoding: '1101010100 1 11 100 0101 0010 000 xxxxx'
+    name: mrs_esr_el2
+  - encoding: '1101010100 1 11 100 0110 0000 000 xxxxx'
+    name: mrs_far_el2
+  - encoding: '1101010100 1 11 100 0001 0001 000 xxxxx'
+    name: mrs_hcr_el2
+  - encoding: '1101010100 1 11 100 0110 0000 100 xxxxx'
+    name: mrs_hpfar_el2
+  - encoding: '1101010100 1 11 000 1100 1001 0xx xxxxx'
+    name: mrs_icc_ap1r_el1
+  - encoding: '1101010100 1 11 000 1100 1000 011 xxxxx'
+    name: mrs_icc_bpr0_el1
+  - encoding: '1101010100 1 11 000 1100 1100 011 xxxxx'
+    name: mrs_icc_bpr1_el1
+  - encoding: '1101010100 1 11 000 1100 1100 100 xxxxx'
+    name: mrs_icc_ctlr_el1
+  - encoding: '1101010100 1 11 000 1100 1000 010 xxxxx'
+    name: mrs_icc_hppir0_el1
+  - encoding: '1101010100 1 11 000 1100 1100 010 xxxxx'
+    name: mrs_icc_hppir1_el1
+  - encoding: '1101010100 1 11 000 1100 1000 000 xxxxx'
+    name: mrs_icc_iar0_el1
+  - encoding: '1101010100 1 11 000 1100 1100 000 xxxxx'
+    name: mrs_icc_iar1_el1
+  - encoding: '1101010100 1 11 000 0100 0110 000 xxxxx'
+    name: mrs_icc_pmr_el1
+  - encoding: '1101010100 1 11 000 1100 1011 011 xxxxx'
+    name: mrs_icc_rpr_el1
+  - encoding: '1101010100 1 11 100 1100 1011 011 xxxxx'
+    name: mrs_ich_eisr_el2
+  - encoding: '1101010100 1 11 100 1100 1011 101 xxxxx'
+    name: mrs_ich_elrsr_el2
+  - encoding: '1101010100 1 11 100 1100 1011 000 xxxxx'
+    name: mrs_ich_hcr_el2
+  - encoding: '1101010100 1 11 100 1100 110x xxx xxxxx'
+    name: mrs_ich_lr_el2
+  - encoding: '1101010100 1 11 100 1100 1011 010 xxxxx'
+    name: mrs_ich_misr_el2
+  - encoding: '1101010100 1 11 100 1100 1011 111 xxxxx'
+    name: mrs_ich_vmcr_el2
+  - encoding: '1101010100 1 11 000 0000 0100 000 xxxxx'
+    name: mrs_id_aa64pfr0_el1
+  - encoding: '1101010100 1 11 000 1100 0001 000 xxxxx'
+    name: mrs_isr_el1
+  - encoding: '1101010100 1 11 000 0000 0000 000 xxxxx'
+    name: mrs_midr_el1
+  - encoding: '1101010100 1 11 000 0000 0000 101 xxxxx'
+    name: mrs_mpidr_el1
+  - encoding: '1101010100 1 11 000 0111 0100 000 xxxxx'
+    name: mrs_par_el1
+  - encoding: '1101010100 1 11 000 0001 0000 000 xxxxx'
+    name: mrs_sctlr_el1
+  - encoding: '1101010100 1 11 100 0001 0000 000 xxxxx'
+    name: mrs_sctlr_el2
+  - encoding: '1101010100 1 11 100 0100 0000 000 xxxxx'
+    name: mrs_spsr_el2
+  - encoding: '1101010100 1 11 100 1101 0000 010 xxxxx'
+    name: mrs_tpidr_el2
+  - encoding: '1101010100 0 11 100 1110 0001 000 xxxxx'
+    name: msr_cnthctl_el2
+  - encoding: '1101010100 0 11 100 1110 0010 001 xxxxx'
+    name: msr_cnthp_ctl_el2
+  - encoding: '1101010100 0 11 100 1110 0010 010 xxxxx'
+    name: msr_cnthp_cval_el2
+  - encoding: '1101010100 0 11 011 1110 0011 001 xxxxx'
+    name: msr_cntv_ctl_el0
+  - encoding: '1101010100 0 11 011 1110 0011 000 xxxxx'
+    name: msr_cntv_tval_el0
+  - encoding: '1101010100 0 11 100 1110 0000 011 xxxxx'
+    name: msr_cntvoff_el2
+  - encoding: '1101010100 0 11 000 0001 0000 010 xxxxx'
+    name: msr_cpacr_el1
+  - encoding: '1101010100 0 11 100 0001 0001 010 xxxxx'
+    name: msr_cptr_el2
+  - encoding: '1101010100 0 11 000 0100 0000 001 xxxxx'
+    name: msr_elr_el1
+  - encoding: '1101010100 0 11 100 0100 0000 001 xxxxx'
+    name: msr_elr_el2
+  - encoding: '1101010100 0 11 100 0001 0001 000 xxxxx'
+    name: msr_hcr_el2
+  - encoding: '1101010100 0 11 000 1100 1000 011 xxxxx'
+    name: msr_icc_bpr0_el1
+  - encoding: '1101010100 0 11 000 1100 1100 011 xxxxx'
+    name: msr_icc_bpr1_el1
+  - encoding: '1101010100 0 11 000 1100 1100 100 xxxxx'
+    name: msr_icc_ctlr_el1
+  - encoding: '1101010100 0 11 000 1100 1011 001 xxxxx'
+    name: msr_icc_dir_el1
+  - encoding: '1101010100 0 11 000 1100 1000 001 xxxxx'
+    name: msr_icc_eoir0_el1
+  - encoding: '1101010100 0 11 000 1100 1100 001 xxxxx'
+    name: msr_icc_eoir1_el1
+  - encoding: '1101010100 0 11 000 1100 1100 110 xxxxx'
+    name: msr_icc_igrpen0_el1
+  - encoding: '1101010100 0 11 000 1100 1100 111 xxxxx'
+    name: msr_icc_igrpen1_el1
+  - encoding: '1101010100 0 11 000 0100 0110 000 xxxxx'
+    name: msr_icc_pmr_el1
+  - encoding: '1101010100 0 11 000 1100 1100 101 xxxxx'
+    name: msr_icc_sre_el1
+  - encoding: '1101010100 0 11 100 1100 1001 101 xxxxx'
+    name: msr_icc_sre_el2
+  - encoding: '1101010100 0 11 100 1100 1000 0xx xxxxx'
+    name: msr_ich_ap0r_el2
+  - encoding: '1101010100 0 11 100 1100 1001 0xx xxxxx'
+    name: msr_ich_ap1r_el2
+  - encoding: '1101010100 0 11 100 1100 1011 000 xxxxx'
+    name: msr_ich_hcr_el2
+  - encoding: '1101010100 0 11 100 1100 110x xxx xxxxx'
+    name: msr_ich_lr_el2
+  - encoding: '1101010100 0 11 100 1100 1011 111 xxxxx'
+    name: msr_ich_vmcr_el2
+  - encoding: '1101010100 0 11 000 1010 0010 000 xxxxx'
+    name: msr_mair_el1
+  - encoding: '1101010100 0 11 100 1010 0010 000 xxxxx'
+    name: msr_mair_el2
+  - encoding: '1101010100 0 11 000 0001 0000 000 xxxxx'
+    name: msr_sctlr_el1
+  - encoding: '1101010100 0 11 100 0001 0000 000 xxxxx'
+    name: msr_sctlr_el2
+  - encoding: '1101010100 0 11 100 0100 0001 000 xxxxx'
+    name: msr_sp_el1
+  - encoding: '1101010100 0 11 100 0100 0000 000 xxxxx'
+    name: msr_spsr_el2
+  - encoding: '1101010100 0 11 000 0010 0000 010 xxxxx'
+    name: msr_tcr_el1
+  - encoding: '1101010100 0 11 100 0010 0000 010 xxxxx'
+    name: msr_tcr_el2
+  - encoding: '1101010100 0 11 100 1101 0000 010 xxxxx'
+    name: msr_tpidr_el2
+  - encoding: '1101010100 0 11 000 0010 0000 000 xxxxx'
+    name: msr_ttbr0_el1
+  - encoding: '1101010100 0 11 100 0010 0000 000 xxxxx'
+    name: msr_ttbr0_el2
+  - encoding: '1101010100 0 11 000 1100 0000 000 xxxxx'
+    name: msr_vbar_el1
+  - encoding: '1101010100 0 11 100 1100 0000 000 xxxxx'
+    name: msr_vbar_el2
+  - encoding: '1101010100 0 11 100 0000 0000 101 xxxxx'
+    name: msr_vmpidr_el2
+  - encoding: '1101010100 0 11 100 0000 0000 000 xxxxx'
+    name: msr_vpidr_el2
+  - encoding: '1101010100 0 11 100 0010 0001 010 xxxxx'
+    name: msr_vtcr_el2
+  - encoding: '1101010100 0 11 100 0010 0001 000 xxxxx'
+    name: msr_vttbr_el2
+  - encoding: '1101010100 0 01 100 0111 1000 100 xxxxx'
+    name: at_s12e1r
+  - encoding: '1101010100 0 01 100 0111 1000 101 xxxxx'
+    name: at_s12e1w
+  - encoding: '1101010100 0 01 000 0111 1000 000 xxxxx'
+    name: at_s1e1r
+  - encoding: '1101010100 0 01 100 0111 1000 000 xxxxx'
+    name: at_s1e2r
+  - encoding: '1101010100 0 01 000 0111 0101 000 xxxxx'
+    name: ic_iallu
+  - encoding: '1101010100 0 01 100 1000 0111 000 xxxxx'
+    name: tlbi_alle2
+  - encoding: '1101010100 0 01 100 1000 0000 001 xxxxx'
+    name: tlbi_ipas2e1is
+  - encoding: '1101010100 0 01 000 1000 0011 011 xxxxx'
+    name: tlbi_vaae1is
+  - encoding: '1101010100 0 01 100 1000 0011 001 xxxxx'
+    name: tlbi_vae2is
+  - encoding: '1101010100 0 01 000 1000 0011 000 xxxxx'
+    name: tlbi_vmalle1is
+  - encoding: '1101010100 0 01 100 1000 0111 110 xxxxx'
+    name: tlbi_vmalls12e1

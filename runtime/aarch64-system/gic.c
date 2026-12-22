@@ -147,7 +147,7 @@ static __attribute__((unused)) unsigned acknowledge(int group) {
   return intid;
 }
 
-static __attribute__((unused)) void deactivate(unsigned intid) {
+void gic_deactivate(unsigned intid) {
   if (intid < INTERRUPTS)
     gic.active[intid / 32] &= ~(UINT32_C(1) << intid % 32);
   interrupts_changed = 1;
@@ -168,7 +168,7 @@ static __attribute__((unused)) void end_interrupt(unsigned intid) {
     return;
   --running_count;
   if (!separate_deactivation())
-    deactivate(intid);
+    gic_deactivate(intid);
   interrupts_changed = 1;
 }
 
@@ -233,7 +233,7 @@ ISAKIT_CUT_ICC_EOIR1_EL1_set {
 ISAKIT_CUT_ICC_DIR_EL1_set {
   (void)s;
   if (separate_deactivation())
-    deactivate((unsigned)a0 & 0xffffff);
+    gic_deactivate((unsigned)a0 & 0xffffff);
 }
 #endif
 #ifdef ISAKIT_CUT_ICC_SGI0R_EL1_set

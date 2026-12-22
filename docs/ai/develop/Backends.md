@@ -137,19 +137,33 @@ model:
   root `take_exception` takes it. `HVC` and `SMC` are UNDEFINED in the model, so
   the runtime serves the PSCI calls that they make at EL1. While software step is
   enabled, its two roots run around each instruction.
+* With `spec/aarch64/system-el2-roots.yaml`, the processor starts at EL2, which
+  makes `HVC` an instruction of the model and leaves PSCI calls to `SMC`.
+  `cpu.c` routes the physical interrupts by `HCR_EL2`, and takes the virtual
+  ones at EL1 and EL0.
 * `memory.c` caches the translation roots, with an entry for each page, kind of
   access, and Exception level. A TLBI instruction for an address discards its
   page, or every entry when some entry is a part of a larger block, and a change
-  of a register that translation depends on discards every entry.
+  of a register that translation depends on discards every entry. An entry holds
+  the result of both stages, so entering or leaving a virtual machine discards
+  them all.
 * `gic.c` holds the GICv3, whose CPU interface is split between the registers of
   the model and the cuts for the registers that acknowledge, end, and generate
   interrupts.
+* `vgic.c` holds the virtual CPU interface of the GICv3. The model has its
+  state, in the ICH registers, and the runtime defines the ICV registers, which
+  the model accesses instead of the ICC ones while `HCR_EL2` routes interrupts
+  to EL2.
 * `devices.c` holds the PL011 serial port.
 * `cuts.c` defines the other cuts, with the atomic operations of
   `runtime/aarch64/atomic.h`, which the user-mode runtime shares.
 
-`test/C/riscv-system.test` and `test/C/arm-system.test` run programs of their
-own, and `test/C/riscv-tests.test` the programs of riscv-tests. The program of
-`arm-system.test` also runs on the `virt` machine of QEMU, whose memory map the
-runtime has, so that QEMU can serve as a reference. The isakit-test-suite
-repository boots Linux on both (`make check-linux ARCH=aarch64`).
+`test/C/riscv-system.test`, `test/C/arm-system.test`, and
+`test/C/arm-hypervisor.test` run programs of their own, and
+`test/C/riscv-tests.test` the programs of riscv-tests. The programs of the
+AArch64 tests also run on the `virt` machine of QEMU, whose memory map the
+runtime has, so that QEMU can serve as a reference (with
+`-M virt,virtualization=on,gic-version=3` for the hypervisor). The
+isakit-test-suite repository boots Linux on both architectures (`make
+check-linux ARCH=aarch64`), and a virtual machine of KVM on AArch64 (`make
+check-kvm`).

@@ -1,10 +1,11 @@
 //===- cpu.c - AArch64 processor of the system-mode runtime ---------------===//
 //
-// Runs the instructions of an A64 processor, which starts at EL1 with the
-// address of the device tree in x0, as the boot protocol of Linux asks. The
-// model executes each instruction, takes exceptions and interrupts, and
-// translates addresses. The runtime initializes the registers, advances the
-// timer, and serves the PSCI calls that HVC and SMC make.
+// Runs the instructions of an A64 processor, which starts at its highest
+// Exception level, EL1 or EL2, with the address of the device tree in x0, as
+// the boot protocol of Linux asks. The model executes each instruction, takes
+// exceptions and interrupts, and translates addresses. The runtime initializes
+// the registers, advances the timer, and serves the PSCI calls that HVC and SMC
+// make.
 //
 //===----------------------------------------------------------------------===//
 
@@ -59,6 +60,7 @@ static struct {
 struct isakit_state *cpu;
 uint32_t current_instruction;
 struct isakit_root_take_exception_args exception;
+unsigned exception_level;
 int interrupts_changed, branch_taken, wait_requested;
 static int timers_changed;
 static jmp_buf raise_target;
@@ -89,6 +91,9 @@ static void identify(struct isakit_state *s) {
   // EL0 and EL1 in AArch64, floating point, Advanced SIMD, and the System
   // registers of the GIC, without the speculation that CSV2 and CSV3 exclude.
   s->ID_AA64PFR0_EL1 = 0x1100000001000011;
+#ifdef HAVE_EL2
+  s->ID_AA64PFR0_EL1 |= 0x100;
+#endif
 #endif
 #ifdef ISAKIT_STATE_ID_AA64DFR0_EL1
   // The Armv8 debug architecture with six breakpoints, two of them aware of
@@ -109,6 +114,18 @@ static void identify(struct isakit_state *s) {
   // bits.
   s->ID_AA64MMFR0_EL1 = 0x0f000025;
 #endif
+#ifdef ISAKIT_STATE_VPIDR_EL2
+  // The value that EL1 reads until a hypervisor chooses another.
+  s->VPIDR_EL2 = s->MIDR_EL1;
+#endif
+#ifdef ISAKIT_STATE_VMPIDR_EL2
+  s->VMPIDR_EL2 = s->MPIDR_EL1;
+#endif
+#ifdef ISAKIT_STATE_ICH_VTR_EL2
+  // Four list registers, with five bits of priority and of preemption, INTIDs
+  // of 16 bits, and no direct injection of virtual interrupts.
+  s->ICH_VTR_EL2 = 0x90180003;
+#endif
 }
 
 void machine_reset(const struct program *program) {
@@ -119,15 +136,25 @@ void machine_reset(const struct program *program) {
 #ifdef ISAKIT_STATE_R
   s->R.e[0] = program->device_tree;
 #endif
+#ifdef HAVE_EL2
+  s->PSTATE.EL = 2;
+  s->SCTLR_EL2 = 0x30c50830;
+  s->TCR_EL2 = 0x80853510;
+  s->VTCR_EL2 = 0x80053510;
+#ifdef ISAKIT_STATE_ICC_SRE_EL2
+  s->ICC_SRE_EL2 = 0xf;
+#endif
+#else
   s->PSTATE.EL = 1;
+#endif
 #ifdef ISAKIT_STATE_PSTATE_SP
   s->PSTATE.SP = 1;
 #endif
   s->PSTATE.D = s->PSTATE.A = s->PSTATE.I = s->PSTATE.F = 1;
   // The bits that are RES1, with the MMU and the caches off.
   s->SCTLR_EL1 = 0x30d00800;
-  // A value that spec/aarch64/system.yaml allows, which has no effect while
-  // the MMU is off.
+  // The translation controls have values that the configuration allows, which
+  // have no effect while the MMU is off.
   s->TCR_EL1 = 0x5b5103510;
 #ifdef ISAKIT_STATE_ICC_SRE_EL1
   s->ICC_SRE_EL1 = 7;
@@ -143,20 +170,46 @@ void machine_reset(const struct program *program) {
 // Reports an exception from the address `from`, which the processor has taken.
 static void trace(struct isakit_state *s, uint64_t from) {
   static const char *const vectors[] = {"exception", "IRQ", "FIQ", "SError"};
+  uint64_t syndrome = (uint64_t)s->ESR_EL1, address = (uint64_t)s->FAR_EL1;
+#ifdef HAVE_EL2
+  if (exception_level == 2) {
+    syndrome = (uint64_t)s->ESR_EL2;
+    address = (uint64_t)s->FAR_EL2;
+  }
+#endif
   fprintf(stderr,
-          "isakit-system: %s, ESR 0x%llx, FAR 0x%llx, from 0x%llx to 0x%llx at "
-          "step %llu\n",
+          "isakit-system: %s to EL%u, ESR 0x%llx, FAR 0x%llx, from 0x%llx to "
+          "0x%llx at step %llu\n",
           vectors[(unsigned)exception.vect_offset_in / 0x80 % 4],
-          (unsigned long long)s->ESR_EL1, (unsigned long long)s->FAR_EL1,
-          (unsigned long long)from, (unsigned long long)s->PC,
-          (unsigned long long)steps);
+          exception_level, (unsigned long long)syndrome,
+          (unsigned long long)address, (unsigned long long)from,
+          (unsigned long long)s->PC, (unsigned long long)steps);
+}
+
+// Runs the root that takes `exception` to its level.
+static isakit_outcome run_take_exception(struct isakit_state *s) {
+#ifdef HAVE_EL2
+  if (exception_level == 2) {
+#define FIELD(name) .name = exception.name
+    struct isakit_root_take_exception_el2_args a = {
+        FIELD(preferred_exception_return), FIELD(vect_offset_in),
+        FIELD(exception_in_exceptype),     FIELD(exception_in_syndrome_iss),
+        FIELD(exception_in_syndrome_iss2), FIELD(exception_in_vaddress),
+        FIELD(exception_in_ipavalid),      FIELD(exception_in_ipaddress),
+    };
+#undef FIELD
+    struct isakit_root_take_exception_el2_result r = {};
+    return isakit_root_take_exception_el2(s, &a, &r);
+  }
+#endif
+  struct isakit_root_take_exception_result r = {};
+  return isakit_root_take_exception(s, &exception, &r);
 }
 
 // Takes the exception in `exception`.
 static void take_exception(struct isakit_state *s) {
   uint64_t from = (uint64_t)s->PC;
-  struct isakit_root_take_exception_result r = {};
-  isakit_outcome outcome = isakit_root_take_exception(s, &exception, &r);
+  isakit_outcome outcome = run_take_exception(s);
   if (outcome != ISAKIT_OUTCOME_Exception_EndOfInstructionException)
     fatal("outcome %s of an exception", isakit_outcome_names[outcome]);
   if (trace_traps)
@@ -194,22 +247,124 @@ static void update_timers(struct isakit_state *s) {
     fatal("outcome %s of the timers", isakit_outcome_names[outcome]);
   gic_set_line(INTID_VIRTUAL_TIMER, timer_fires((uint64_t)s->CNTV_CTL_EL0));
   gic_set_line(INTID_PHYSICAL_TIMER, timer_fires((uint64_t)s->CNTP_CTL_EL0));
+#ifdef HAVE_EL2
+  gic_set_line(INTID_HYPERVISOR_TIMER, timer_fires((uint64_t)s->CNTHP_CTL_EL2));
+#endif
 }
 
-// Takes the next interrupt, if PSTATE does not mask it. Returns whether the
-// processor took one.
+#ifdef HAVE_EL2
+// Whether a virtual interrupt of a type is pending for EL1, which the list
+// registers or the bit `direct` of HCR_EL2 signal when the bit `route` sends
+// the physical ones to EL2.
+static int virtual_pending(const struct isakit_state *s, enum signal type,
+                           uint64_t route, uint64_t direct) {
+  int pending = !!(s->HCR_EL2 & direct);
+#ifdef HAVE_VGIC
+  pending |= vgic_signal() == type;
+#endif
+  return s->HCR_EL2 & route && pending;
+}
+
+static int virtual_irq(const struct isakit_state *s) {
+  return virtual_pending(s, SIGNAL_IRQ, HCR_IMO, HCR_VI);
+}
+
+static int virtual_fiq(const struct isakit_state *s) {
+  return virtual_pending(s, SIGNAL_FIQ, HCR_FMO, HCR_VF);
+}
+
+static int raises_virtual_serror(const struct isakit_state *s) {
+  return (s->HCR_EL2 & (HCR_AMO | HCR_VSE)) == (HCR_AMO | HCR_VSE);
+}
+
+// Returns the root of the next virtual interrupt that EL0 or EL1 takes, or
+// null.
+static isakit_root_fn next_virtual(const struct isakit_state *s) {
+  if (s->PSTATE.EL == 2 || s->HCR_EL2 & HCR_TGE)
+    return NULL;
+  if (raises_virtual_serror(s) && !s->PSTATE.A)
+    return isakit_root_take_virtual_serror;
+  if (virtual_irq(s) && !s->PSTATE.I)
+    return isakit_root_take_virtual_irq;
+  if (virtual_fiq(s) && !s->PSTATE.F)
+    return isakit_root_take_virtual_fiq;
+  return NULL;
+}
+#endif
+
+int interrupt_pending(void) {
+#ifdef HAVE_EL2
+  if (cpu->PSTATE.EL < 2 && !(cpu->HCR_EL2 & HCR_TGE) &&
+      (virtual_irq(cpu) || virtual_fiq(cpu) || raises_virtual_serror(cpu)))
+    return 1;
+#endif
+  return gic_signal() != SIGNAL_NONE;
+}
+
+// Whether the processor takes a physical interrupt of a type that `route` of
+// HCR_EL2 routes to EL2. PSTATE does not mask an interrupt that goes to EL2
+// from a lower level, and EL2 does not take one that goes to EL1.
+static int takes(const struct isakit_state *s, uint64_t route, int masked) {
+#ifdef HAVE_EL2
+  if (s->HCR_EL2 & (route | HCR_TGE))
+    return s->PSTATE.EL < 2 || !masked;
+#endif
+  (void)route;
+  return s->PSTATE.EL < 2 && !masked;
+}
+
+// Returns the root of the next physical interrupt that the processor takes, or
+// null.
+static isakit_root_fn next_physical(const struct isakit_state *s,
+                                    enum signal signal) {
+#ifndef HAVE_EL2
+  enum { HCR_IMO, HCR_FMO };
+#endif
+  if (signal == SIGNAL_IRQ && takes(s, HCR_IMO, (int)s->PSTATE.I))
+    return isakit_root_take_irq;
+  if (signal == SIGNAL_FIQ && takes(s, HCR_FMO, (int)s->PSTATE.F))
+    return isakit_root_take_fiq;
+  return NULL;
+}
+
+#ifdef ISAKIT_STATE_ISR_EL1
+// Updates the register that shows the pending interrupts, which at EL1 are the
+// virtual ones when HCR_EL2 routes the physical ones to EL2.
+static void show_pending(struct isakit_state *s, enum signal physical) {
+  int irq = physical == SIGNAL_IRQ, fiq = physical == SIGNAL_FIQ;
+#ifdef HAVE_EL2
+  if (s->PSTATE.EL < 2 && s->HCR_EL2 & HCR_IMO)
+    irq = virtual_irq(s);
+  if (s->PSTATE.EL < 2 && s->HCR_EL2 & HCR_FMO)
+    fiq = virtual_fiq(s);
+#endif
+  s->ISR_EL1 = irq << 7 | fiq << 6;
+#ifdef HAVE_EL2
+  if (s->PSTATE.EL < 2 && raises_virtual_serror(s))
+    s->ISR_EL1 |= 1 << 8;
+#endif
+}
+#endif
+
+// Takes the next interrupt that nothing masks. Returns whether the processor
+// took one.
 static int take_interrupt(struct isakit_state *s) {
+#ifdef HAVE_VGIC
+  vgic_update();
+#endif
   interrupts_changed = 0;
   enum signal signal = gic_signal();
 #ifdef ISAKIT_STATE_ISR_EL1
-  s->ISR_EL1 = (signal == SIGNAL_IRQ) << 7 | (signal == SIGNAL_FIQ) << 6;
+  show_pending(s, signal);
 #endif
-  if (signal == SIGNAL_IRQ && !s->PSTATE.I)
-    take(s, isakit_root_take_irq);
-  else if (signal == SIGNAL_FIQ && !s->PSTATE.F)
-    take(s, isakit_root_take_fiq);
-  else
+  isakit_root_fn root = next_physical(s, signal);
+#ifdef HAVE_EL2
+  if (!root)
+    root = next_virtual(s);
+#endif
+  if (!root)
     return 0;
+  take(s, root);
   return 1;
 }
 
@@ -227,14 +382,24 @@ static uint64_t ticks_until(uint64_t control, uint64_t compare, uint64_t now) {
 static void wait_for_interrupt(struct isakit_state *s) {
   uart_poll();
   update_timers(s);
-  if (gic_signal() != SIGNAL_NONE)
+  if (interrupt_pending())
     return;
-  uint64_t now = counter(s);
-  uint64_t virtual = ticks_until((uint64_t)s->CNTV_CTL_EL0,
-                                 (uint64_t)s->CNTV_CVAL_EL0, now);
-  uint64_t physical =
+  uint64_t now = counter(s), offset = 0;
+#ifdef HAVE_EL2
+  offset = (uint64_t)s->CNTVOFF_EL2;
+#endif
+  uint64_t ticks = ticks_until((uint64_t)s->CNTV_CTL_EL0,
+                               (uint64_t)s->CNTV_CVAL_EL0, now - offset);
+  uint64_t other =
       ticks_until((uint64_t)s->CNTP_CTL_EL0, (uint64_t)s->CNTP_CVAL_EL0, now);
-  uint64_t ticks = virtual < physical ? virtual : physical;
+  if (other < ticks)
+    ticks = other;
+#ifdef HAVE_EL2
+  other =
+      ticks_until((uint64_t)s->CNTHP_CTL_EL2, (uint64_t)s->CNTHP_CVAL_EL2, now);
+  if (other < ticks)
+    ticks = other;
+#endif
   advance_timer(s, console_wait(ticks, now + ticks, 1));
   uart_poll();
 }
@@ -283,11 +448,16 @@ static void call_firmware(struct isakit_state *s) {
   }
 }
 
-// Whether the current instruction is a call to firmware. The model has no
-// Exception level that serves one, so the instruction is UNDEFINED in it.
-static int calls_firmware(struct isakit_state *s) {
-  return s->PSTATE.EL == 1 && (current_instruction == INSTR_HVC_0 ||
-                               current_instruction == INSTR_SMC_0);
+// Whether the exception of the current instruction is a call to firmware. The
+// model has no Exception level that serves one, so the instruction is UNDEFINED
+// in it. EL2 serves an HVC when there is one, and an SMC that it traps.
+static int calls_firmware(const struct isakit_state *s) {
+#ifndef HAVE_EL2
+  if (current_instruction == INSTR_HVC_0)
+    return s->PSTATE.EL != 0;
+#endif
+  return s->PSTATE.EL && current_instruction == INSTR_SMC_0 &&
+         exception.exception_in_exceptype == ISAKIT_Exception_Uncategorized;
 }
 
 // Whether an instruction may write a System register or complete the write of
@@ -358,6 +528,8 @@ static void step(struct isakit_state *s) {
   isakit_outcome outcome = ISAKIT_OUTCOME_Undecoded;
   if (decoded[slot].root)
     outcome = decoded[slot].root(s, instr);
+  if (outcome == ISAKIT_OUTCOME_Undecoded)
+    outcome = isakit_root_undefined(s, instr);
   switch (outcome) {
   case ISAKIT_OUTCOME_Retired:
     retire(s);
@@ -374,14 +546,6 @@ static void step(struct isakit_state *s) {
       s->PC += 4;
     } else {
       take_exception(s);
-    }
-    return;
-  case ISAKIT_OUTCOME_Undecoded:
-    if (calls_firmware(s)) {
-      call_firmware(s);
-      s->PC += 4;
-    } else {
-      take(s, isakit_root_undefined);
     }
     return;
   }

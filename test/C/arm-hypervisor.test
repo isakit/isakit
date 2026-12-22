@@ -1,0 +1,30 @@
+; The AArch64 system runtime runs a bare-metal hypervisor, which starts at EL2,
+; and its guest. The virt machine of QEMU with EL2 gives the same output.
+; REQUIRES: aslref, arm-asl, c-compiler, aarch64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python -I %isakit_src/spec/aarch64/sysregs.py \
+; RUN:   %arm_asl/SysReg_xml_A_profile_FAT-2026-06 %t/sysregs.asl
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t/encodings.json
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 \
+; RUN:   --serialize-bin %t/spec.msgpack %arm_files \
+; RUN:   %isakit_src/spec/aarch64/isakit.asl %t/sysregs.asl
+; RUN: isakit --spec=%t/spec.msgpack --encodings=%t/encodings.json \
+; RUN:   --config=%S/Inputs/arm-hypervisor.yaml --c-project=%t/emu \
+; RUN:   --c-runtime=system
+; RUN: make -s -j4 -C %t/emu CC="%cc"
+
+; RUN: %aarch64_cc -O2 -ffreestanding -fno-builtin -fno-pic -no-pie \
+; RUN:   -mgeneral-regs-only -mstrict-align -nostdlib -static \
+; RUN:   -Wl,--build-id=none,-z,noexecstack \
+; RUN:   -T %S/Inputs/arm-hypervisor/link.ld \
+; RUN:   %S/Inputs/arm-hypervisor/start.S \
+; RUN:   %S/Inputs/arm-hypervisor/program.c -o %t/program
+; RUN: %t/emu/isakit-system -n 1000000 %t/program > %t/out.txt
+; RUN: diff %S/Inputs/arm-hypervisor/expected.txt %t/out.txt
+; RUN: %t/emu/isakit-system -t -n 1000000 %t/program 2>&1 >/dev/null \
+; RUN:   | FileCheck %s --check-prefix=TRACE
+
+; TRACE: isakit-system: exception to EL2, ESR 0x56000001,
+; TRACE: isakit-system: exception to EL1, ESR 0x56000001,
+; TRACE: isakit-system: IRQ to EL2,

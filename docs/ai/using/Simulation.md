@@ -60,6 +60,12 @@ The isakit-test-suite repository builds a kernel, a root file system, and a
 device tree for each machine, and boots Linux to a shell with
 `make linux ARCH=aarch64` or `make linux ARCH=riscv64`.
 
+The AArch64 configuration `linux-system-el2.yaml` gives the processor EL2,
+without the virtualization host extensions. The simulator then starts at EL2,
+where it can run a hypervisor and its virtual machines, and serves PSCI calls
+through `SMC` instead of `HVC`, which its device tree has to say. Its translation
+roots are larger, so `linux-system.yaml` suits software that needs only EL1.
+
 ### RISC-V
 
 The hart starts in machine mode, with supervisor and user mode, Sv39, and timer

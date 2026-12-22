@@ -96,7 +96,7 @@ ISAKIT_CUT_isakit_read_physical_64 {
   if (ram) {
     r.f0 = 1;
     memcpy(&r.f1, ram, 8);
-    walk_found_block = ((uint64_t)r.f1 & 3) == 1;
+    walk_found_block |= ((uint64_t)r.f1 & 3) == 1;
   }
   return r;
 }
@@ -140,11 +140,12 @@ ISAKIT_CUT_ClearExclusiveLocal {
 
 ISAKIT_CUT_GenPARTID { return (typeof(isakit_cut_GenPARTID(s, a0, a1))){}; }
 
-// The arguments are the target Exception level, which is always EL1, the
-// exception record, the preferred return address, and the offset in the vector
-// table.
+// The arguments are the target Exception level, the exception record, the
+// preferred return address, and the offset in the vector table. No register of
+// the model reports a physical address.
 ISAKIT_CUT_AArch64_TakeException {
-  (void)s, (void)a0;
+  (void)s;
+  exception_level = (unsigned)a0;
   exception = (struct isakit_root_take_exception_args){
       .preferred_exception_return = a2,
       .vect_offset_in = a3,
@@ -154,9 +155,6 @@ ISAKIT_CUT_AArch64_TakeException {
       .exception_in_vaddress = a1.vaddress,
       .exception_in_ipavalid = a1.ipavalid,
       .exception_in_ipaddress = a1.ipaddress,
-      .exception_in_pavalid = a1.pavalid,
-      .exception_in_paddress_address = a1.paddress.address,
-      .exception_in_paddress_paspace = a1.paddress.paspace,
   };
 }
 
@@ -164,6 +162,48 @@ ISAKIT_CUT_AArch64_TakeException {
 ISAKIT_CUT_ThisInstr {
   (void)s;
   return current_instruction;
+}
+#endif
+
+#ifdef ISAKIT_CUT_LSInstructionSyndrome
+// Describes the load or store of a general-purpose register that a second stage
+// fault stopped, so that a hypervisor can emulate it: bit 10 when the
+// description is valid, the size, whether a load extends the sign, the
+// register, whether it has 64 bits, and whether the access is ordered. An
+// access with writeback, of a pair, or of an exclusive has no description.
+ISAKIT_CUT_LSInstructionSyndrome {
+  (void)s;
+  uint32_t instr = current_instruction;
+  unsigned size = instr >> 30, opc = instr >> 22 & 3, form = instr >> 10 & 3;
+  unsigned signs = opc >> 1, wide = signs ? opc == 2 : size == 3, ordered = 0;
+  if ((instr & 0x3f000000) == 0x39000000) {
+    // An unsigned offset.
+  } else if ((instr & 0x3f200000) == 0x38000000) {
+    // An unscaled offset, or an unprivileged access.
+    if (form & 1)
+      return 0;
+  } else if ((instr & 0x3f200c00) == 0x38200800) {
+    // A register offset.
+  } else if ((instr & 0x3f200c00) == 0x19000000) {
+    // LDAPUR and STLUR.
+    ordered = 1;
+  } else if ((instr & 0x3f000000) == 0x18000000) {
+    // A literal, whose upper bits are 0 or 1 for a load of 4 or 8 bytes, and 2
+    // for a load of 4 bytes that extends the sign to 64 bits.
+    signs = size == 2;
+    wide = size != 0;
+    size = size == 1 ? 3 : 2;
+  } else if ((instr & 0x3fa00000) == 0x08800000 ||
+             (instr & 0x3ffffc00) == 0x38bfc000) {
+    // LDAR, STLR, and LDAPR.
+    signs = 0;
+    wide = size == 3;
+    ordered = 1;
+  } else {
+    return 0;
+  }
+  return (isakit_b11)(1 << 10 | size << 8 | signs << 7 | (instr & 31) << 2 |
+                      wide << 1 | ordered);
 }
 #endif
 
@@ -178,7 +218,7 @@ ISAKIT_CUT_Hint_Branch {
 // A pending interrupt makes a WFI do nothing, whether PSTATE masks it or not.
 ISAKIT_CUT_AArch64_InterruptPending {
   (void)s;
-  return gic_signal() != SIGNAL_NONE;
+  return interrupt_pending();
 }
 #endif
 

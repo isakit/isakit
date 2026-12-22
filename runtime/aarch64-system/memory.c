@@ -64,16 +64,18 @@ void tlb_flush_page(uint64_t address) {
 }
 
 void tlb_check(struct isakit_state *s) {
-  static isakit_b128 ttbr0, ttbr1;
-  static isakit_b64 tcr, sctlr, mair;
-  if (s->TTBR0_EL1 == ttbr0 && s->TTBR1_EL1 == ttbr1 && s->TCR_EL1 == tcr &&
-      s->SCTLR_EL1 == sctlr && s->MAIR_EL1 == mair)
+  // The registers that translation depends on.
+  const isakit_b128 now[] = {
+      s->TTBR0_EL1, s->TTBR1_EL1, s->TCR_EL1,   s->SCTLR_EL1, s->MAIR_EL1,
+#ifdef HAVE_EL2
+      s->TTBR0_EL2, s->TCR_EL2,   s->SCTLR_EL2, s->MAIR_EL2,  s->HCR_EL2,
+      s->VTTBR_EL2, s->VTCR_EL2,
+#endif
+  };
+  static isakit_b128 last[sizeof now / sizeof *now];
+  if (!memcmp(now, last, sizeof now))
     return;
-  ttbr0 = s->TTBR0_EL1;
-  ttbr1 = s->TTBR1_EL1;
-  tcr = s->TCR_EL1;
-  sctlr = s->SCTLR_EL1;
-  mair = s->MAIR_EL1;
+  memcpy(last, now, sizeof now);
   tlb_flush();
 }
 
@@ -110,6 +112,7 @@ static struct entry *fill(struct entry *e, uint64_t tag, uint64_t physical) {
   e->host = ram_pointer(e->page, PAGE_SIZE);
   if (walk_found_block)
     has_blocks[tag >> 55 & 1] = 1;
+  walk_found_block = 0;
   return e;
 }
 
