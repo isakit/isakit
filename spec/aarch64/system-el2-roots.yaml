@@ -1,0 +1,17 @@
+# The roots of system-roots.yaml on the processor of system-el2.yaml, with those
+# that take an exception to EL2 and a virtual interrupt. The system runtime needs
+# the accesses to the ICH registers when a configuration has those to the ICC
+# registers.
+include: [system-roots.yaml, system-el2.yaml]
+functions:
+  - name: take_exception_el2
+    function: AArch64_TakeException
+    arguments:
+      target_el: '10'
+      vect_offset_in: '0 .. 384'
+  - name: take_virtual_irq
+    function: AArch64_TakeVirtualIRQException
+  - name: take_virtual_fiq
+    function: AArch64_TakeVirtualFIQException
+  - name: take_virtual_serror
+    function: AArch64_TakeVirtualSErrorException

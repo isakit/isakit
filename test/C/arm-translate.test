@@ -13,4 +13,14 @@
 ; RUN: %cc -O1 -I %t %t/model.c %S/Inputs/arm-translate.c -o %t/translate
 ; RUN: %t/translate | FileCheck %s
 
+; The same with EL2, which adds its own translation and a second stage for the
+; lower levels.
+; RUN: mkdir %t/el2
+; RUN: isakit --spec=%t/spec.msgpack \
+; RUN:   --config=%isakit_src/spec/aarch64/system-el2-roots.yaml \
+; RUN:   -o %t/el2/model.c
+; RUN: %cc -O1 -I %t/el2 %t/el2/model.c %S/Inputs/arm-translate.c \
+; RUN:   -o %t/el2/translate
+; RUN: %t/el2/translate | FileCheck %s
+
 ; CHECK: 0 wrong, 16 fault codes, enough translated

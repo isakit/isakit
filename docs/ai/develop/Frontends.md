@@ -70,6 +70,16 @@ UNDEFINED at both levels. The features of `linux-user.yaml` and
 matches in `system.yaml`, since matching a watchpoint against each byte of an
 access makes the translation roots too large.
 
+`system-el2.yaml` adds EL2 to this processor, without the virtualization host
+extensions, and `system-el2-roots.yaml` and `linux-system-el2.yaml` add the
+roots and the System register accesses of EL2. They are separate since a second
+stage of translation makes the translation roots about six times as large.
+Software leaves the translation controls of a disabled stage at any value, so
+this configuration does not pin them. Instead, `isakit_s1_walk_params` and
+`isakit_s2_walk_params` replace the functions that read the parameters of a
+walk, assert that those of an enabled stage are within the limits of the pins,
+and give them the pinned bits.
+
 ## Intel ISL
 
 The SDM XML holds instruction operations and shared definitions as fragments of

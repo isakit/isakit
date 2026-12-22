@@ -1,0 +1,69 @@
+# The processor of system.yaml with EL2, for a hypervisor. EL2 has no
+# virtualization host extensions, so it has one range of virtual addresses and
+# runs no code of EL0.
+#
+# TCR_EL1, TCR_EL2, and VTCR_EL2 may have any value, and a translation that one
+# of them controls has the limits that system.yaml gives TCR_EL1. One that
+# exceeds the limits ends with the outcome Error_DAF. Accesses of EL2 are
+# little-endian.
+#
+# The registers of the virtual CPU interface of the GIC, which are views of the
+# ICH registers, the ICH registers that report the state of the list registers,
+# and the syndrome that describes the instruction of a second stage fault are
+# left abstract.
+include: system.yaml
+features:
+  FEAT_AA64EL2: true
+impdef:
+  "Number of GIC list registers": 4
+  "Apply effective shareability at stage 1": false
+  "ISV on second stage translation table walk": false
+  "Trap SMC execution at EL1 to EL2": true
+  "Treat ICC_SRE_EL2.SRE as RAO/WI": true
+  "Treat ICC_SRE_EL2.Enable as RAO/WI": true
+  "Trapped by MDCR_EL2.TDOSA": true
+  "ID_AA64DFR2_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64FPFR0_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64ISAR2_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64ISAR3_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64MMFR2_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64MMFR3_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64MMFR4_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64PFR2_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64SMFR0_EL1 trapped by HCR_EL2.TID3": true
+  "ID_AA64ZFR0_EL1 trapped by HCR_EL2.TID3": true
+  "ID_DFR1_EL1 trapped by HCR_EL2.TID3": true
+  "ID_ISAR6_EL1 trapped by HCR_EL2.TID3": true
+  "ID_MMFR4_EL1 trapped by HCR_EL2.TID3": true
+  "ID_MMFR5_EL1 trapped by HCR_EL2.TID3": true
+  "ID_PFR2_EL1 trapped by HCR_EL2.TID3": true
+  "Virtual SError syndrome": '0000000000000000000000000'
+pinned:
+  PSTATE.EL: 'xx'
+  _TCR_EL1: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+  _SCTLR_EL2: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0xxxxxxxxxxxxxxxxxxxxxxxxx'
+  _CNTVOFF_EL2: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+replace:
+  AArch64_GetS1TTWParams: isakit_s1_walk_params
+  AArch64_GetS2TTWParams: isakit_s2_walk_params
+cuts:
+  - LSInstructionSyndrome
+  - ICV_IAR0_EL1
+  - ICV_IAR1_EL1
+  - ICV_EOIR0_EL1
+  - ICV_EOIR1_EL1
+  - ICV_DIR_EL1
+  - ICV_HPPIR0_EL1
+  - ICV_HPPIR1_EL1
+  - ICV_RPR_EL1
+  - ICV_PMR_EL1
+  - ICV_BPR0_EL1
+  - ICV_BPR1_EL1
+  - ICV_CTLR_EL1
+  - ICV_IGRPEN0_EL1
+  - ICV_IGRPEN1_EL1
+  - ICV_AP0R_EL1
+  - ICV_AP1R_EL1
+  - ICH_MISR_EL2
+  - ICH_EISR_EL2
+  - ICH_ELRSR_EL2

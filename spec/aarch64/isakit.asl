@@ -173,6 +173,60 @@ begin
     return NoFault(accdesc, address);
 end;
 
+// Whether the parameters of a translation table walk are within the limits of a
+// processor that supports the 4 KB granule, 48-bit physical addresses, inner
+// shareable write-back walks, and input addresses of 48, 47, 40, or 39 bits.
+readonly func isakit_supports_walk(tgx : TGx, ps : bits(3), sh : bits(2), irgn : bits(2),
+                                   orgn : bits(2), txsz : bits(6)) => boolean
+begin
+    return (tgx == TGx_4KB && ps == '101' && sh == '11' && irgn == '01' && orgn == '01' &&
+            txsz[5:4] == '01' && txsz[2:1] == '00');
+end;
+
+// Returns the parameters of the first stage of translation, which are within
+// the limits when a walk may use them. A disabled stage has no walk, and EPD0
+// and EPD1 of TCR_EL1 disable the walks of each half of the address space.
+func isakit_s1_walk_params(regime : Regime, el : bits(2), ss : SecurityState,
+                           va : bits(64)) => S1TTWParams
+begin
+    var params : S1TTWParams;
+    if regime == Regime_EL2 then
+        params = AArch64_S1TTWParamsEL2(ss);
+    else
+        params = AArch64_S1TTWParamsEL10(el, AArch64_GetVARange(va));
+    end;
+    let walks : boolean = (AArch64_S1Enabled(regime, AccessType_TTW) &&
+                           !(regime == Regime_EL10 && AArch64_S1EPD(regime, va) == '1'));
+    assert (!walks ||
+            isakit_supports_walk(params.tgx, params.ps, params.sh, params.irgn, params.orgn,
+                                 params.txsz));
+    params.tgx = TGx_4KB;
+    params.ps = '101';
+    params.sh = '11';
+    params.irgn = '01';
+    params.orgn = '01';
+    params.txsz = '01' :: params.txsz[3] :: '00' :: params.txsz[0];
+    return params;
+end;
+
+// Returns the parameters of the second stage of translation, which are within
+// the limits when the stage is enabled.
+func isakit_s2_walk_params(ss : SecurityState, ipaspace : PASpace,
+                           s1aarch64 : boolean) => S2TTWParams
+begin
+    var params : S2TTWParams = AArch64_NSS2TTWParams(s1aarch64);
+    assert (!(params.vm == '1') ||
+            isakit_supports_walk(params.tgx, params.ps, params.sh, params.irgn, params.orgn,
+                                 params.txsz));
+    params.tgx = TGx_4KB;
+    params.ps = '101';
+    params.sh = '11';
+    params.irgn = '01';
+    params.orgn = '01';
+    params.txsz = '01' :: params.txsz[3] :: '00' :: params.txsz[0];
+    return params;
+end;
+
 // Returns a random number, from a reseeded generator when `reseed` is true. The
 // first result is false when none is available.
 impdef func isakit_random(reseed : boolean) => (boolean, bits(64))
@@ -198,6 +252,8 @@ begin
         else
             Undefined();
         end;
+    elsif PSTATE.EL == EL1 && EL2Enabled() && HCR_EL2().TID3 == '1' then
+        AArch64_SystemAccessTrap(EL2, 0x18);
     else
         X{64}(t) = Zeros{64};
     end;
