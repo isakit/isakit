@@ -290,6 +290,22 @@ std::optional<StatePath> isakit::spec::resolvePath(ModuleOp module,
   return result;
 }
 
+SmallVector<std::pair<StatePath, std::pair<APInt, APInt>>>
+isakit::spec::uncheckedRanges(ModuleOp module, Machine &machine) {
+  SmallVector<std::pair<StatePath, std::pair<APInt, APInt>>> result;
+  auto frontend = module->getAttrOfType<StringAttr>("isa.frontend");
+  if (!frontend || frontend.getValue() != "intel")
+    return result;
+  for (auto global : module.getOps<var::GlobalOp>())
+    if (Cell *cell = machine.getGlobal(global.getSymNameAttr());
+        cell && global.getKind() == var::GlobalKind::var)
+      for (auto &[path, range] : cell->ranges)
+        result.push_back({{global.getSymNameAttr(), SmallVector<unsigned>(path),
+                           ap::IntType::get(module.getContext())},
+                          range});
+  return result;
+}
+
 std::optional<ArgumentPath> isakit::spec::resolveArgument(func::FuncOp root,
                                                           StringRef text) {
   size_t end = text.find_first_of(".[");

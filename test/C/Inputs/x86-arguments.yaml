@@ -1,0 +1,10 @@
+# Functions of the SDM as roots that take arguments, with the privilege level as
+# an input: whether an event pushes an error code, the check of a protection
+# key, and whether alignment is checked.
+functions:
+  - name: pushes_error_code
+    function: Should_Push_Error_Code
+  - name: check_protection_key
+    function: Check_Protection_Key_Access_Violation
+  - name: check_alignment
+    function: Is_Alignment_Checking_Enabled

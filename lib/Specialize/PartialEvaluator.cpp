@@ -5643,7 +5643,15 @@ bool Specializer::finalize(Location loc) {
            inputs[v.input].global == where.global &&
            inputs[v.input].path == where.path;
   };
-  // A path that leaves a pinned value changed ends with the outcome Unpinned.
+  auto isPinned = [&](const StatePath &where) {
+    return llvm::any_of(pinned, [&](const Pinned &pin) {
+      return pin.where.global == where.global && pin.where.path == where.path;
+    });
+  };
+  // A path that leaves a pinned value changed ends with the outcome Unpinned,
+  // and so does one that leaves an integer outside the range that the roots
+  // assume of it.
+  auto ranges = uncheckedRanges(module, machine);
   for (size_t i = 0; i < exits.size(); ++i) {
     for (const Pinned &pin : pinned) {
       if (exits[i].outcome == "Unpinned")
@@ -5790,15 +5798,58 @@ bool Specializer::finalize(Location loc) {
       exits[i].path.insert = ok;
       exits.push_back(std::move(unpinned));
     }
+    for (const auto &[where, range] : ranges) {
+      if (exits[i].outcome == "Unpinned")
+        break;
+      if (!exits[i].path.globals.count(where.global) || isPinned(where))
+        continue;
+      PValue v = leafValue(exits[i].path, where);
+      if (v.isUnspecified() || unreadInputOf(v, where))
+        continue;
+      std::optional<Interval> r = rangeOf(v);
+      if (!r)
+        return fail(loc, "output integer without a bounded range");
+      bool below = num::compare(r->lo, range.first) < 0;
+      bool above = num::compare(r->hi, range.second) > 0;
+      if (!below && !above)
+        continue;
+      if (num::compare(r->hi, range.first) < 0 ||
+          num::compare(r->lo, range.second) > 0) {
+        exits[i].outcome = "Unpinned";
+        continue;
+      }
+      unsigned width = widthOf(hull(*r, Interval{range.first, range.second}));
+      Value actual = materialize(exits[i].path, v, where.type,
+                                 builder.getIntegerType(width), loc);
+      if (!actual)
+        return false;
+      OpBuilder b = at(exits[i].path);
+      auto holds = [&](comb::ICmpPredicate predicate, const APInt &bound) {
+        Value c = hw::ConstantOp::create(b, loc, bound.sextOrTrunc(width));
+        return comb::ICmpOp::create(b, loc, predicate, actual, c).getResult();
+      };
+      Value inside;
+      if (below)
+        inside = holds(comb::ICmpPredicate::sge, range.first);
+      if (above) {
+        Value under = holds(comb::ICmpPredicate::sle, range.second);
+        inside = inside ? comb::AndOp::create(b, loc, inside, under).getResult()
+                        : under;
+      }
+      Block *ok = new Block(), *bad = new Block();
+      function.getBody().push_back(ok);
+      function.getBody().push_back(bad);
+      cf::CondBranchOp::create(b, loc, inside, ok, bad);
+      Exit unpinned = exits[i];
+      unpinned.path.insert = bad;
+      unpinned.outcome = "Unpinned";
+      exits[i].path.insert = ok;
+      exits.push_back(std::move(unpinned));
+    }
   }
 
   // Every leaf of a global that some path wrote is an output.
   SmallVector<StatePath> leaves;
-  auto isPinned = [&](const StatePath &where) {
-    return llvm::any_of(pinned, [&](const Pinned &pin) {
-      return pin.where.global == where.global && pin.where.path == where.path;
-    });
-  };
   std::function<void(const PValue &, const PValue &, StatePath)> collect =
       [&](const PValue &now, const PValue &before, StatePath where) {
         if (same(now, before))

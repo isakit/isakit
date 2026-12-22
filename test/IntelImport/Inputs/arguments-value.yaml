@@ -1,0 +1,5 @@
+functions:
+  - name: halves
+    function: Halves
+    arguments:
+      size: '12'

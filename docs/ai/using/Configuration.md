@@ -60,13 +60,16 @@ value must have the width and be in the range of the type of the choice.
 **Pinned state.** Bitvectors are written in binary, integers in decimal,
 booleans as `true` or `false`, and enumerations by label. A bitvector of a
 mutable global outside an array may contain `x` bits, which stay inputs while
-the pinned bits fold. An enumeration of a mutable global outside an array may
-be pinned to several labels separated by `|`, such as
-`'User | Supervisor | Machine'`, which leaves it an input holding one of them,
-so comparisons with the other labels fold. A path that ends with a pinned
-value changed, or with an enumeration outside its labels, ends with the
-outcome `Unpinned`, so callers must pass states whose pinned bits and labels
-match.
+the pinned bits fold. An enumeration of a mutable global outside an array may be
+pinned to several labels separated by `|`, such as `'User | Supervisor |
+Machine'`, which leaves it an input holding one of them, so comparisons with the
+other labels fold. A path that ends with a pinned value changed, or with an
+enumeration outside its labels, ends with the outcome `Unpinned`, so callers
+must pass states whose pinned bits and labels match. An integer variable of an
+Intel specification outside an array needs no pin when its range is written with
+literals and starts at zero, as that of `CPL` does. The language does not check
+what is assigned to it, so a path that leaves it outside its range ends with
+`Unpinned` too, and callers must pass a value within the range.
 
 **Cuts.** A call to a cut function becomes an `isa.cut` operation, which is an
 `Env` method in Lean, an uninterpreted function in SMT-LIB, and an
@@ -122,18 +125,18 @@ structures and unions of the result that a returning path defines is an output
 named `result:<path>`, or `result` for a result that is not a structure or
 union. An array of bitvectors or booleans is one leaf, and a leaf of zero width
 is not an output. A returned string, or an array of anything else, is an error.
-The ASL and Sail importers give the shapes of the arguments, and the Intel one
-does not.
 
 `arguments` maps paths of arguments to values written as pinned values are, so
 that a leaf holds a value, has some fixed bits, or holds one of some labels. An
 integer may also have a range, written as `'0 .. 31'`. Its value or range must
-be within its type, and callers must respect the range. An integer has the
-range of its type by default. One whose type has no bounds, or allows values
-with gaps between them, such as `integer{1, 2, 4, 8}`, needs a value or a range
-without a gap when the root uses it. A parameter of an ASL function, such as
-the `N` of `bits(N)`, is named like an argument and needs a value, since it
-decides the widths of the others. An argument may not be an array.
+be within its type, and callers must respect the range. An integer has the range
+of its type by default. One whose type has no bounds, or allows values with gaps
+between them, such as `integer{1, 2, 4, 8}`, needs a value or a range without a
+gap when the root uses it. A parameter of an ASL function, such as the `N` of
+`bits(N)`, is named like an argument and needs a value, since it decides the
+widths of the others. So does an implicit argument of an Intel function, and an
+argument that the type of another one refers to. An argument may not be an
+array.
 
 ```yaml
 functions:

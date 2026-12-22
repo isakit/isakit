@@ -121,8 +121,10 @@ int main(int argc, char **argv) {
         isakit::intel::readProgram(std::move(*buffer));
     if (!program)
       return fail(program.takeError());
+    isakit::intel::ImportOptions options;
+    options.roots.assign(roots.begin(), roots.end());
     isakit::intel::ImportResult result =
-        isakit::intel::importProgram(**program, context);
+        isakit::intel::importProgram(**program, context, options);
     module = std::move(result.module);
     failures = result.failures;
   } else {

@@ -1,0 +1,53 @@
+functions:
+  - name: halves32
+    function: Halves
+    arguments:
+      size: '32'
+  - name: halves8
+    function: Halves
+    arguments:
+      size: '8'
+  - name: slot
+    function: Slot
+    arguments:
+      size: '16'
+  - name: serve
+    function: Serve
+    arguments:
+      request.count: '1 .. 64'
+      request.index: '2 .. 5'
+  - name: above
+    function: Above
+    arguments:
+      n: '3 .. 9'
+  - name: level
+    function: Raise
+  - name: assign
+    function: Assign
+  - name: assign_inside
+    function: Assign
+    arguments:
+      amount: '1 .. 3'
+  - name: assign_outside
+    function: Assign
+    arguments:
+      amount: '4 .. 9'
+  - name: assign_field
+    function: Assign_Field
+    arguments:
+      amount: '-2 .. 20'
+  - name: first
+    function: Over.0
+  - name: second
+    function: Over.1
+  - name: set
+    function: Entry_Write.0
+  - name: aliased
+    function: Aliased
+    arguments:
+      n: '32'
+  - name: sized
+    function: Sized
+    arguments:
+      n: '4'
+      m: '6'

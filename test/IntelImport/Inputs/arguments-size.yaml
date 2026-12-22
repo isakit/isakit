@@ -1,0 +1,3 @@
+functions:
+  - name: halves
+    function: Halves

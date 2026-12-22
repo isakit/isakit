@@ -1,0 +1,37 @@
+; Functions of the SDM that take arguments are roots, also next to instructions,
+; and their C models agree with the interpreter.
+; REQUIRES: x86-spec, c-compiler
+; RUN: rm -rf %t && mkdir -p %t/functions %t/user
+; RUN: isakit --spec=%x86_ast --config=%S/Inputs/x86-arguments.yaml \
+; RUN:   --check=100 -o %t/functions/model.c --c-checks=200
+; RUN: FileCheck %s < %t/functions/model.h
+; RUN: %cc -O1 %t/functions/model.c %t/functions/model-checks.c \
+; RUN:   -o %t/functions/checks
+; RUN: %t/functions/checks | FileCheck %s --check-prefix=CHECKS
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%S/Inputs/x86-arguments-user.yaml --check=100 \
+; RUN:   -o %t/user/model.c --c-checks=200
+; RUN: FileCheck %s --check-prefix=USER < %t/user/model.h
+; RUN: %cc -O1 %t/user/model.c %t/user/model-checks.c -o %t/user/checks
+; RUN: %t/user/checks | FileCheck %s --check-prefix=CHECKS
+
+; An integer has the range of its type, as an argument, in a field of one, and as
+; a state variable.
+; CHECK-LABEL: struct isakit_state {
+; CHECK: isakit_b3 CPL;
+; CHECK-LABEL: struct isakit_root_pushes_error_code_args {
+; CHECK-NEXT: isakit_e_Vectored_Event_Type event_type;
+; CHECK-NEXT: isakit_b9 vector;
+; CHECK-LABEL: struct isakit_root_check_protection_key_args {
+; CHECK: isakit_b3 linear_translation_cpl;
+; CHECK: isakit_b64 linear_linear_address;
+; CHECK: isakit_outcome isakit_root_check_alignment(struct isakit_state *s, uint32_t instr);
+
+; USER-LABEL: struct isakit_root_add_args {
+; USER-NEXT: isakit_b64 x;
+; USER-NEXT: isakit_b64 y;
+; USER-NEXT: isakit_b1 carry_in;
+; USER-NEXT: };
+; USER: isakit_outcome isakit_root_ADD_GPR8_GPR8_00(struct isakit_state *s, isakit_b120 instr);
+
+; CHECKS: 200 of 200 checks passed

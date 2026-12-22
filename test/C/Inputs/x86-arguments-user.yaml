@@ -1,0 +1,10 @@
+# A function that takes arguments, with its width, next to an instruction of the
+# user configuration.
+include: ../../../spec/x86_64/user.yaml
+functions:
+  - name: add
+    function: Add
+    arguments:
+      size: '64'
+encodings:
+  - ADD_GPR8_GPR8_00

@@ -1,0 +1,6 @@
+functions:
+  - name: slot
+    function: Slot
+    arguments:
+      size: '16'
+      k: '5 .. 12'

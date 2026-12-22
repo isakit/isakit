@@ -1,0 +1,159 @@
+// RUN: env ISA_PATH=%isa_tools %iii_serialize --lang-hex-is-bits -o %t.msgpack %s
+// RUN: isakit-import --root Halves --root Slot %t.msgpack \
+// RUN:   | FileCheck %s --check-prefix=IMPORT
+// RUN: isakit --spec=%t.msgpack --config=%S/Inputs/arguments.yaml --check=200 \
+// RUN:   --emit=mlir | FileCheck %s
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-open.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=OPEN
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-size.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=SIZE
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-outside.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=OUTSIDE
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-value.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=VALUE
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-alias.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=ALIAS
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-reads.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=READS
+// RUN: not isakit --spec=%t.msgpack --config=%S/Inputs/arguments-calls.yaml \
+// RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=CALLS
+// REQUIRES: iii-serialize
+
+enumeration Access = { Access_Read, Access_Write, Access_Execute };
+record Request = { access : Access, index : {0..7}, count : Integer };
+
+let Limit : Integer := 11;
+
+// Only the roots have shapes, which take the type parameters of the root. An
+// argument that a type refers to is a parameter too, and has its value.
+// IMPORT-LABEL: func.func @Halves.0(
+// IMPORT-SAME: isa.arguments = @Halves.0.arguments
+// IMPORT: func.func private @Halves.0.arguments(%[[N:.*]]: !ap.int) -> (!ap.int, !ap.int, !ap.bits, i1) {
+// IMPORT: isa.arbitrary(%[[N]], %[[N]]) ranges [1] : !ap.int
+// IMPORT-NOT: .arguments(
+// IMPORT: func.func private @Slot.0.arguments(
+// IMPORT-NOT: .arguments(
+// CHECK-LABEL: func.func @halves32(
+// CHECK-SAME: %arg0: i1 {isa.input = "argument:upper"}, %arg1: i32 {isa.input = "argument:x"})
+// CHECK-SAME: i16 {isa.output = "result"}
+// CHECK-LABEL: func.func @halves8(
+// CHECK-SAME: %arg1: i8 {isa.input = "argument:x"}
+function Halves(size : {8, 16, 32}, x : Bits(size), upper : Boolean) -> Bits(16)
+begin
+    return Zero_Extend(if upper then x[size - 1 : size / 2] else x[size / 2 - 1 : 0], 16);
+end
+
+// The name of a root is not that of another function that starts with it.
+function Halves_Other(x : Bits(16)) -> Bits(8) begin return x[7:0]; end
+
+// An integer has the range of its type, also in a field and with a bound that
+// is a constant of the specification or depends on a parameter. The
+// configuration gives a range to one without bounds, and a smaller one to one
+// with bounds.
+// CHECK-LABEL: func.func @slot(
+// CHECK-SAME: isa.input = "argument:n", isa.range = [#ap.int<0> : !ap.int, #ap.int<15> : !ap.int]
+// CHECK-SAME: isa.input = "argument:k", isa.range = [#ap.int<0> : !ap.int, #ap.int<11> : !ap.int]
+function Slot(implicit size : Integer, x : Bits(size), n : {0..size - 1}, k : {0..Limit}) -> Bits(5)
+begin
+    return Std::Bits::From_Integer(n + k, 5) + Zero_Extend(x[n], 5);
+end
+
+// CHECK-LABEL: func.func @serve(
+// CHECK-SAME: isa.input = "argument:request.access"
+// CHECK-SAME: isa.input = "argument:request.index", isa.range = [#ap.int<2> : !ap.int, #ap.int<5> : !ap.int]
+// CHECK-SAME: isa.input = "argument:request.count", isa.range = [#ap.int<1> : !ap.int, #ap.int<64> : !ap.int]
+function Serve(base : Bits(64), request : Request) -> Bits(64)
+begin
+    let scale : Integer := if request.access == Access_Write then 2 else 1;
+    return base + request.index * request.count * scale;
+end
+
+// An open range has no bound that the configuration need not give.
+// OPEN: specialization error: integer without a bounded range
+// OPEN: the argument n has no range, which the configuration can give
+// CHECK-LABEL: func.func @above(
+// CHECK-SAME: isa.input = "argument:n", isa.range = [#ap.int<3> : !ap.int, #ap.int<9> : !ap.int]
+function Above(n : {0..}) -> Bits(8)
+begin
+    return Std::Bits::From_Integer(n, 8);
+end
+
+// A state variable whose range starts with zero is an input with the range. The
+// language does not check an assignment, so a path that leaves the variable
+// outside the range that the other roots assume ends with the outcome Unpinned.
+// CHECK-LABEL: func.func @level(
+// CHECK-SAME: isa.input = "global:Level", isa.range = [#ap.int<0> : !ap.int, #ap.int<3> : !ap.int]
+// CHECK-SAME: isa.output = "global:Level"
+// CHECK-LABEL: func.func @assign(
+// CHECK-SAME: "Retired", "Unpinned"
+// CHECK: comb.icmp slt
+// CHECK-LABEL: func.func @assign_inside(
+// CHECK-SAME: isa.enum<"Outcome", ["Retired"]>
+// CHECK-LABEL: func.func @assign_outside(
+// CHECK-SAME: isa.enum<"Outcome", ["Unpinned"]>
+// CHECK-LABEL: func.func @assign_field(
+// CHECK-SAME: "Retired", "Unpinned"
+// CHECK: comb.icmp sgt
+// CHECK: comb.icmp slt
+var Level : {0..3};
+var Current : Request;
+function Assign(amount : {0..100}) begin Level := amount; end
+function Assign_Field(amount : Integer) begin Current.index := amount; end
+function Raise(amount : {0..3}) -> Boolean
+begin
+    let fits := Level + amount <= 3;
+    if fits then Level := Level + amount; endif;
+    return fits;
+end
+
+// An overload has the name with the tag that the type checker gives it.
+// CHECK-LABEL: func.func @first(
+// CHECK-SAME: isa.input = "argument:x"
+// CHECK-LABEL: func.func @second(
+// CHECK-SAME: isa.input = "argument:n"
+function Over(x : Bits(8)) -> Bits(8) begin return x; end
+function Over(n : {0..3}) -> Bits(8) begin return Std::Bits::From_Integer(n, 8); end
+
+// A setter takes the assigned value as its last argument.
+// CHECK-LABEL: func.func @set(
+// CHECK-SAME: isa.input = "argument:i", isa.range = [#ap.int<0> : !ap.int, #ap.int<1> : !ap.int]
+// CHECK-SAME: isa.input = "argument:value"
+var Table : array [2] of Bits(8);
+function Entry[i : {0..1}] -> Bits(8) begin return Table[i]; end
+function Entry[i : {0..1}] := value : Bits(8) begin Table[i] := value; end
+
+// The expressions of a type definition refer to its own parameters, and not to
+// one of the root with the same name.
+// CHECK-LABEL: func.func @aliased(
+// CHECK-SAME: isa.input = "argument:k", isa.range = [#ap.int<0> : !ap.int, #ap.int<7> : !ap.int]
+// CHECK-SAME: i8 {isa.input = "argument:v"}
+type Below(n) = {0..n - 1};
+type Below_8 = Below(8);
+type Vector(n) = Bits(n);
+type Vector_8 = Vector(8);
+function Aliased(n : {0..100}, k : Below_8, x : Bits(n), v : Vector_8) -> Bits(8)
+begin
+    return if k == 5 and x[0] == 0b1 then v else Zero(8);
+end
+
+// CHECK-LABEL: func.func @sized(
+// CHECK-SAME: i4 {isa.input = "argument:x"}
+// CHECK-SAME: i6 {isa.input = "argument:y"}
+function Sized(implicit n : Integer, implicit m : Below_8, x : Bits(n), y : Bits(m)) -> Bits(16)
+begin
+    return Zero_Extend(x, 16) + Zero_Extend(y, 16);
+end
+
+// The value of a parameter is one that its type allows.
+// ALIAS: specialization error: root sized has a parameter whose value its type does not allow
+// VALUE: specialization error: root halves has a parameter whose value its type does not allow
+
+// SIZE: specialization error: root halves needs an integer value of its parameter size in the configuration
+// OUTSIDE: specialization error: the argument k cannot be 5 .. 12, since its type allows 0 .. 11
+
+// A type that reads a variable or calls a function has no shape.
+// READS: specialization error: root reads takes arguments whose shapes the frontend does not give
+// CALLS: specialization error: root calls takes arguments whose shapes the frontend does not give
+function Reads(n : {0..Level}) -> Bits(8) begin return Std::Bits::From_Integer(n, 8); end
+function Twice(n : Integer) -> Integer begin return n * 2; end
+function Calls(n : {0..Twice(4)}) -> Bits(8) begin return Std::Bits::From_Integer(n, 8); end

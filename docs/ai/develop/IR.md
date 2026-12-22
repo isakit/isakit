@@ -60,14 +60,15 @@ the authoritative list of operations.
   `isa.arbitrary` (nondeterministic choice), `isa.cut`, strings and printing,
   enumerations, arrays, exceptions, and `isa.clmul`.
 
-The ASL and Intel importers name each function argument with `isa.name`, and
-the Sail importer names those of each root that takes arguments. The ASL and
-Sail importers give such a root a function `<root>.arguments`, named in its
-`isa.arguments`, that returns an unspecified value of each argument with the
-shape its type gives it. It takes the arguments of the root that have
-`isa.parameter`, the parameters of an ASL function. The Sail importer marks the
-module with `isa.frontend = "sail"` and the Intel importer with `isa.frontend =
-"intel"`.
+The ASL and Intel importers name each function argument with `isa.name`, and the
+Sail importer names those of each root that takes arguments. The importers give
+such a root a function `<root>.arguments`, named in its `isa.arguments`, that
+returns an unspecified value of each argument with the shape its type gives it.
+It takes the arguments of the root that have `isa.parameter`, the parameters of
+an ASL function and the type parameters of an Intel one. An argument of an Intel
+function that the type of another refers to is also a type parameter, and has
+its value. The Sail importer marks the module with `isa.frontend = "sail"` and
+the Intel importer with `isa.frontend = "intel"`.
 
 ## Static IR
 

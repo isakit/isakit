@@ -98,6 +98,12 @@ std::optional<llvm::SmallVector<unsigned>> resolveFields(mlir::Type &type,
 /// Formats the fields and elements of a path from a type.
 std::string formatFields(mlir::Type type, llvm::ArrayRef<unsigned> path);
 
+/// Returns the integers of the variables of a module whose range the roots
+/// assume and the language does not check when it assigns them, which only the
+/// ISA language of Intel leaves unchecked.
+llvm::SmallVector<std::pair<StatePath, std::pair<llvm::APInt, llvm::APInt>>>
+uncheckedRanges(mlir::ModuleOp module, Machine &machine);
+
 /// Resolves a path such as `gva.Virtaddr` against the arguments of a root,
 /// which the importer names with isa.name.
 std::optional<ArgumentPath> resolveArgument(mlir::func::FuncOp root,

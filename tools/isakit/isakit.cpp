@@ -1192,7 +1192,7 @@ static StringRef guestArch() {
 /// reaches a call to it, so the diagnostics of the import are counted
 /// rather than reported.
 static mlir::OwningOpRef<mlir::ModuleOp>
-loadIntelSpec(mlir::MLIRContext &context) {
+loadIntelSpec(mlir::MLIRContext &context, const isakit::spec::Config *config) {
   Expected<std::unique_ptr<isakit::intel::Program>> program = [&] {
     StageTimer timer("read spec");
     return isakit::intel::readProgramFile(specFilename);
@@ -1202,10 +1202,15 @@ loadIntelSpec(mlir::MLIRContext &context) {
     return nullptr;
   }
   StageTimer timer("import");
+  isakit::intel::ImportOptions options;
+  if (config)
+    for (const isakit::spec::Root &root : config->roots)
+      if (root.encoding.empty())
+        options.roots.push_back(root.function);
   isakit::intel::ImportResult result = [&] {
     mlir::ScopedDiagnosticHandler quiet(
         &context, [](mlir::Diagnostic &) { return mlir::success(); });
-    return isakit::intel::importProgram(**program, context);
+    return isakit::intel::importProgram(**program, context, options);
   }();
   if (result.failures)
     WithColor::warning(errs(), "isakit")
@@ -1267,7 +1272,7 @@ loadSpec(mlir::MLIRContext &context, SourceMgr &sourceMgr,
   if (isSailFile(specFilename))
     return loadSailSpec(context, config);
   if (isIntelFile(specFilename))
-    return loadIntelSpec(context);
+    return loadIntelSpec(context, config);
   Expected<std::unique_ptr<isakit::asl::Program>> program = [&] {
     StageTimer timer("read spec");
     return isakit::asl::readProgramFile(specFilename);

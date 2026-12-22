@@ -258,6 +258,8 @@ public:
   Value expr(const intel::Expr *e);
   void stmts(ArrayRef<intel::Stmt *> ss);
   Value arbitrary(const intel::Type *type);
+  Value exactly(Value integer);
+  void checkRanges(Value value, const intel::Type *type);
   Value fail(const Twine &message, Type type = {});
   bool terminated();
 
@@ -267,6 +269,9 @@ public:
   Region &region;
   mlir::Location loc;
   bool failed = false;
+  /// The declared ranges that unspecified integers keep: none, those of
+  /// literals that start with an interval from zero, or all.
+  enum class Ranges { None, FromZero, All } integerRanges = Ranges::None;
   /// The number of results of the function being imported.
   unsigned numResults = 0;
 
@@ -325,6 +330,9 @@ private:
   const intel::Type *resolveValueType(const intel::Type *type);
   Value shapeOf(const intel::Type *type, SmallVectorImpl<Value> &shape,
                 SmallVectorImpl<int64_t> &ranges);
+  bool keepsRanges(const intel::IntegerType *type);
+  Value rangesOf(const intel::IntegerType *type, SmallVectorImpl<Value> &shape,
+                 SmallVectorImpl<int64_t> &ranges);
   Value arrayLength(const intel::IndexType &index);
 
   Value literal(const intel::Value &v);
@@ -380,8 +388,10 @@ private:
 
 class ModuleImporter {
 public:
-  ModuleImporter(const intel::Program &program, MLIRContext &context)
-      : program(program), context(&context), builder(&context) {}
+  ModuleImporter(const intel::Program &program, MLIRContext &context,
+                 const intel::ImportOptions &options)
+      : program(program), context(&context), builder(&context),
+        options(options) {}
 
   intel::ImportResult run();
 
@@ -396,6 +406,7 @@ public:
   const intel::Program &program;
   MLIRContext *context;
   OpBuilder builder;
+  const intel::ImportOptions &options;
   ModuleOp module;
   DenseMap<const intel::Ident *, const intel::Decl *> typeDecls;
   DenseMap<const intel::Ident *, const intel::EnumDecl *> labelEnums;
@@ -421,6 +432,8 @@ private:
   void declareFunction(const intel::Ident *name, Function &f);
   void importGlobal(Global g);
   void importFunction(Function &f);
+  bool isRoot(StringRef symbol);
+  void importArguments(const Function &f);
 };
 
 } // namespace
@@ -682,8 +695,11 @@ void ModuleImporter::importGlobal(Global g) {
     value = body.expr(c->value);
   else if (auto *c = dyn_cast<intel::ConfigDecl>(g.decl))
     value = body.expr(c->value);
-  else
+  else {
+    // iii starts a variable without an initial value at zero.
+    body.integerRanges = BodyImporter::Ranges::FromZero;
     value = body.arbitrary(g.type);
+  }
   if (!body.failed && value.getType() != type)
     body.fail("initial value has a different type");
   if (!body.terminated())
@@ -729,6 +745,77 @@ void ModuleImporter::importFunction(Function &f) {
   op.getBody().dropAllReferences();
   op.getBody().getBlocks().clear();
   op.setPrivate();
+}
+
+/// Returns whether a function is a root, or an overload of one, which the
+/// type checker tells apart with a tag.
+bool ModuleImporter::isRoot(StringRef symbol) {
+  return llvm::any_of(options.roots, [&](StringRef root) {
+    unsigned tag;
+    StringRef rest = symbol;
+    return rest.consume_front(root) &&
+           (rest.empty() ||
+            (rest.consume_front(".") && !rest.getAsInteger(10, tag)));
+  });
+}
+
+/// Gives a function that takes arguments a function that returns an
+/// unspecified value of each of them with the shape its type gives it, which
+/// the root names in isa.arguments. The shapes depend on the type parameters,
+/// so it takes the parameters and returns them first. The type checker makes an
+/// argument that a type refers to a parameter too, whose value the argument
+/// has. A function with a type that calls a function or reads a variable gets
+/// none.
+void ModuleImporter::importArguments(const Function &f) {
+  func::FuncOp op = f.op;
+  const intel::FunctionType &type = *f.type;
+  if (op.getNumArguments() == 0)
+    return;
+  ScopedDiagnosticHandler quiet(context,
+                                [](Diagnostic &) { return success(); });
+  unsigned n = type.parameters.size();
+  ArrayRef<Type> types = op.getArgumentTypes();
+  auto shapes = func::FuncOp::create(
+      builder, op.getLoc(),
+      uniqueSymbol((op.getSymName() + ".arguments").str()),
+      FunctionType::get(context, types.take_front(n), types));
+  shapes.setPrivate();
+  Block *entry = shapes.addEntryBlock();
+  BodyImporter body(*this, shapes.getBody(), op.getLoc());
+  body.integerRanges = BodyImporter::Ranges::All;
+  body.b.setInsertionPointToEnd(entry);
+  SmallVector<Value> values(entry->getArguments());
+  for (auto [i, p] : llvm::enumerate(type.parameters))
+    body.bind(p.name, entry->getArgument(i), false, p.type);
+  for (auto [i, p] : llvm::enumerate(type.parameters))
+    if (p.type)
+      body.checkRanges(entry->getArgument(i), p.type);
+  for (const intel::Parameter &p : type.args) {
+    const auto *parameter =
+        llvm::find_if(type.parameters, [&](const intel::TypeParameter &q) {
+          return q.name == p.name;
+        });
+    values.push_back(parameter == type.parameters.end()
+                         ? body.arbitrary(p.type)
+                         : body.exactly(entry->getArgument(
+                               parameter - type.parameters.begin())));
+  }
+  if (type.setterName)
+    values.push_back(body.arbitrary(type.setterType));
+  WalkResult state = shapes.walk([&](Operation *o) {
+    auto ref = dyn_cast<var::GlobalRefOp>(o);
+    return isa<func::CallOp>(o) ||
+                   (ref && module.lookupSymbol<var::GlobalOp>(ref.getGlobal())
+                                   .getKind() == var::GlobalKind::var)
+               ? WalkResult::interrupt()
+               : WalkResult::advance();
+  });
+  if (body.failed || state.wasInterrupted()) {
+    shapes.erase();
+    return;
+  }
+  func::ReturnOp::create(body.b, body.loc, values);
+  op->setAttr("isa.arguments", FlatSymbolRefAttr::get(shapes.getSymNameAttr()));
 }
 
 intel::ImportResult ModuleImporter::run() {
@@ -818,6 +905,9 @@ intel::ImportResult ModuleImporter::run() {
     if (f.defn && f.op)
       importFunction(f);
   }
+  for (const intel::Ident *name : order)
+    if (Function &f = functions[name]; f.op && isRoot(f.op.getSymName()))
+      importArguments(f);
   intel::ImportResult result;
   result.module = module;
   result.failures = failures;
@@ -825,8 +915,9 @@ intel::ImportResult ModuleImporter::run() {
 }
 
 intel::ImportResult intel::importProgram(const Program &program,
-                                         MLIRContext &context) {
-  return ModuleImporter(program, context).run();
+                                         MLIRContext &context,
+                                         const ImportOptions &options) {
+  return ModuleImporter(program, context, options).run();
 }
 
 //===----------------------------------------------------------------------===//
@@ -1008,18 +1099,104 @@ Value BodyImporter::arbitrary(const intel::Type *type) {
       ranges.empty() ? DenseI64ArrayAttr() : b.getDenseI64ArrayAttr(ranges));
 }
 
+/// Returns an unspecified integer whose range is the value of another one.
+Value BodyImporter::exactly(Value integer) {
+  return ISA::ArbitraryOp::create(b, loc, intType(),
+                                  ValueRange{integer, integer},
+                                  b.getDenseI64ArrayAttr({1}));
+}
+
+/// Checks that an integer is in the ranges of its type.
+void BodyImporter::checkRanges(Value value, const intel::Type *type) {
+  // The ranges of a type definition refer to its own parameters.
+  if (auto *c = dyn_cast<intel::ConstructorType>(type))
+    if (auto *def =
+            dyn_cast_or_null<intel::TypedefDecl>(m.typeDecls.lookup(c->name));
+        def && def->parameters.size() == c->args.size()) {
+      SmallVector<Value> args;
+      for (const intel::Expr *arg : c->args)
+        args.push_back(expr(arg));
+      Scope scope(vars);
+      for (auto [param, arg] : llvm::zip(def->parameters, args))
+        bind(param, arg, false, nullptr);
+      return checkRanges(value, def->type);
+    }
+  auto *integer = dyn_cast_or_null<intel::IntegerType>(m.resolve(type));
+  if (!integer || !integer->constrained)
+    return;
+  Value found = boolConst(false);
+  for (const intel::SetRange &r : integer->ranges) {
+    if (!r.isRange) {
+      found = ori(found, icmp(Predicate::eq, value, expr(r.low)));
+      continue;
+    }
+    Value inside = boolConst(true);
+    if (r.low)
+      inside = andi(inside, icmp(Predicate::ge, value, expr(r.low)));
+    if (r.high)
+      inside = andi(inside, icmp(Predicate::le, value, expr(r.high)));
+    found = ori(found, inside);
+  }
+  check(found, ISA::ErrorCode::AET, "integer outside its type");
+}
+
+/// Returns whether unspecified integers of a type keep its ranges, as
+/// integerRanges selects. An integer without ranges or with an open one has
+/// none.
+bool BodyImporter::keepsRanges(const intel::IntegerType *type) {
+  if (integerRanges == Ranges::None || type->ranges.empty())
+    return false;
+  auto literal = [](const intel::Expr *e) -> const intel::Value * {
+    auto *l = dyn_cast<intel::LitExpr>(e);
+    return l && l->value.kind == intel::Value::Kind::Int ? &l->value : nullptr;
+  };
+  for (const intel::SetRange &r : type->ranges) {
+    if (!r.low || (r.isRange && !r.high))
+      return false;
+    if (integerRanges == Ranges::FromZero &&
+        (!literal(r.low) || (r.isRange && !literal(r.high))))
+      return false;
+  }
+  if (integerRanges == Ranges::All)
+    return true;
+  const intel::SetRange &first = type->ranges.front();
+  return literal(first.low)->text == "0" &&
+         (!first.isRange || !literal(first.high)->text.starts_with("-"));
+}
+
+/// Evaluates the ranges of an integer type for isa.arbitrary, and returns
+/// whether it has a value. An integer that does not keep its ranges is
+/// unconstrained, and iii takes an unknown integer as zero whatever its
+/// declared type.
+Value BodyImporter::rangesOf(const intel::IntegerType *type,
+                             SmallVectorImpl<Value> &shape,
+                             SmallVectorImpl<int64_t> &ranges) {
+  if (!keepsRanges(type)) {
+    ranges.push_back(0);
+    return boolConst(true);
+  }
+  Value nonEmpty = boolConst(false);
+  for (const intel::SetRange &r : type->ranges) {
+    Value low = expr(r.low);
+    Value high = r.isRange ? expr(r.high) : low;
+    shape.append({low, high});
+    nonEmpty = ori(nonEmpty, icmp(Predicate::le, low, high));
+  }
+  ranges.push_back(type->ranges.size());
+  return nonEmpty;
+}
+
 /// Evaluates the shape of a type for isa.arbitrary, in its operand order,
-/// and returns whether the type has a value. Integers are unconstrained,
-/// since iii takes an unknown integer as zero whatever its declared type.
+/// and returns whether the type has a value.
 Value BodyImporter::shapeOf(const intel::Type *type,
                             SmallVectorImpl<Value> &shape,
                             SmallVectorImpl<int64_t> &ranges) {
-  // A type definition with parameters defines a type whose expressions refer
-  // to them, which the arguments of the use give.
+  // The expressions of a type definition refer to its own parameters, which
+  // the arguments of the use give, and not to those of an enclosing type.
   if (auto *c = dyn_cast_or_null<intel::ConstructorType>(type))
     if (auto *def =
             dyn_cast_or_null<intel::TypedefDecl>(m.typeDecls.lookup(c->name));
-        def && !def->parameters.empty()) {
+        def) {
       if (def->parameters.size() != c->args.size())
         return fail("type with a wrong number of arguments", b.getI1Type());
       SmallVector<Value> args;
@@ -1033,10 +1210,8 @@ Value BodyImporter::shapeOf(const intel::Type *type,
   const intel::Type *t = m.resolve(type);
   if (!t)
     return boolConst(true);
-  if (isa<intel::IntegerType>(t)) {
-    ranges.push_back(0);
-    return boolConst(true);
-  }
+  if (auto *integer = dyn_cast<intel::IntegerType>(t))
+    return rangesOf(integer, shape, ranges);
   if (auto *bits = dyn_cast<intel::BitsType>(t)) {
     Value w = expr(bits->width);
     shape.push_back(w);

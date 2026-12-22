@@ -795,6 +795,19 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
       expectedOutcome = "Unpinned";
   }
 
+  for (const auto &[leafPath, range] : uncheckedRanges(dynamic, reference)) {
+    const StatePath &where = leafPath;
+    bool isPinned = llvm::any_of(pinned, [&](const auto &pin) {
+      return pin.first.global == where.global && pin.first.path == where.path;
+    });
+    RuntimeValue leaf =
+        leafOf(reference.getGlobal(where.global)->value, where.path);
+    if (!isPinned && leaf.getKind() == RuntimeValue::Kind::Int &&
+        (num::compare(leaf.getInt(), range.first) < 0 ||
+         num::compare(leaf.getInt(), range.second) > 0))
+      expectedOutcome = "Unpinned";
+  }
+
   bool ok = true;
   if (!unmatched.empty()) {
     report(root, trial, args, fn,
