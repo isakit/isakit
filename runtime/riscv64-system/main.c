@@ -1,7 +1,8 @@
 //===- main.c - RISC-V system mode of the C runtime -----------------------===//
 //
-// Loads a bare-metal RV64 executable into RAM and runs it in machine mode
-// from its entry point, one instruction at a time. The model executes each
+// Loads a bare-metal RV64 executable into RAM, along with raw images and a
+// device tree for an operating system, and runs it in machine mode from its
+// entry point, one instruction at a time. The model executes each
 // instruction, takes the traps of exceptions and interrupts, and translates
 // addresses, and the runtime fetches and decodes instructions, advances the
 // timer, and ends the waits of WFI. The only source of time is the count of
@@ -18,7 +19,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -28,11 +28,17 @@
 
 #define DEFAULT_RAM_MIB 256
 
+// The space for the device tree at the end of the RAM.
+#define DEVICE_TREE_SIZE (UINT64_C(2) << 20)
+
 // The number of instructions in each tick of the timer.
 #define STEPS_PER_TICK 100
 
 // The longest wait of a WFI for the timer, in ticks.
 #define WAIT_LIMIT TIMEBASE
+
+// The number of ticks between looks at the input of a terminal.
+#define TICKS_PER_POLL 1000
 
 #define OPCODE_SYSTEM 0x73
 #define MIE_MTIE (UINT64_C(1) << 7)
@@ -103,28 +109,69 @@ static uint64_t physical_address(const Elf64_Phdr *ph, unsigned count,
   return address;
 }
 
+// Returns the contents of a file, which may be a pipe, and sets its size.
+static uint8_t *read_file(const char *path, uint64_t *size) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0)
+    fatal("cannot open %s", path);
+  uint64_t space = UINT64_C(1) << 20;
+  uint8_t *file = malloc(space);
+  ssize_t n = 0;
+  *size = 0;
+  while (file && (n = read(fd, file + *size, space - *size)) > 0) {
+    *size += (uint64_t)n;
+    if (*size == space)
+      file = realloc(file, space *= 2);
+  }
+  if (!file || n < 0)
+    fatal("cannot read %s", path);
+  close(fd);
+  return file;
+}
+
+// The ranges of the RAM that hold a file.
+static struct range {
+  const char *path;
+  uint64_t address, size;
+} *loaded;
+static size_t loaded_count;
+
+// Returns the host address of a range of the RAM for a part of a file, which
+// may not overlap another file.
+static void *place(const char *path, uint64_t address, uint64_t size) {
+  void *to = ram_pointer(address, size);
+  if (!to)
+    fatal("%s does not fit in the RAM at 0x%llx", path,
+          (unsigned long long)address);
+  for (size_t i = 0; i < loaded_count; ++i)
+    if (loaded[i].path != path &&
+        address < loaded[i].address + loaded[i].size &&
+        loaded[i].address < address + size)
+      fatal("%s at 0x%llx overlaps %s at 0x%llx", path,
+            (unsigned long long)address, loaded[i].path,
+            (unsigned long long)loaded[i].address);
+  loaded = realloc(loaded, (loaded_count + 1) * sizeof *loaded);
+  if (!loaded)
+    fatal("cannot load %s", path);
+  loaded[loaded_count++] = (struct range){path, address, size};
+  return to;
+}
+
+// Loads a file at a physical address.
+static void load_image(const char *path, uint64_t address) {
+  uint64_t size;
+  uint8_t *file = read_file(path, &size);
+  memcpy(place(path, address, size), file, size);
+  free(file);
+}
+
 // Loads the segments of an executable at their physical addresses and
 // returns the physical address of its entry point. A position-independent
 // executable linked below the RAM is loaded relative to the start of the RAM,
 // and relocates itself.
 static uint64_t load_elf(const char *path) {
-  int fd = open(path, O_RDONLY);
-  struct stat st;
-  if (fd < 0 || fstat(fd, &st) != 0)
-    fatal("cannot open %s", path);
-  uint64_t size = (uint64_t)st.st_size;
-  uint8_t *file = malloc(size ? size : 1);
-  uint64_t done = 0;
-  while (file && done < size) {
-    ssize_t n = read(fd, file + done, size - done);
-    if (n <= 0)
-      break;
-    done += (uint64_t)n;
-  }
-  if (!file || done < size)
-    fatal("cannot read %s", path);
-  close(fd);
-
+  uint64_t size;
+  uint8_t *file = read_file(path, &size);
   Elf64_Ehdr *eh = (Elf64_Ehdr *)file;
   if (size < sizeof *eh || memcmp(eh->e_ident, ELFMAG, SELFMAG) ||
       eh->e_ident[EI_CLASS] != ELFCLASS64 || eh->e_machine != EM_RISCV ||
@@ -142,15 +189,12 @@ static uint64_t load_elf(const char *path) {
   for (unsigned i = 0; i < eh->e_phnum; ++i) {
     if (ph[i].p_type != PT_LOAD || !ph[i].p_memsz)
       continue;
-    void *to = ram_pointer(bias + ph[i].p_paddr, ph[i].p_memsz);
-    if (!to)
-      fatal("%s has a segment at 0x%llx, outside the RAM", path,
-            (unsigned long long)(bias + ph[i].p_paddr));
     if (ph[i].p_filesz > ph[i].p_memsz ||
         (ph[i].p_filesz && (ph[i].p_offset > size ||
                             ph[i].p_filesz > size - ph[i].p_offset)))
       fatal("%s has a malformed segment", path);
-    memcpy(to, file + ph[i].p_offset, ph[i].p_filesz);
+    memcpy(place(path, bias + ph[i].p_paddr, ph[i].p_memsz),
+           file + ph[i].p_offset, ph[i].p_filesz);
   }
   uint64_t tohost = find_tohost(file, size);
   if (tohost) {
@@ -243,7 +287,10 @@ static isakit_outcome end_wait(struct isakit_state *s, uint32_t instr) {
   if (!(s->mip.bits & s->mie.bits) && ((uint64_t)s->mie.bits & MIE_MTIE) &&
       s->mtime < s->mtimecmp) {
     uint64_t ticks = (uint64_t)(s->mtimecmp - s->mtime);
-    s->mtime += ticks < WAIT_LIMIT ? ticks : WAIT_LIMIT;
+    if (ticks > WAIT_LIMIT)
+      ticks = WAIT_LIMIT;
+    s->mtime += ticks;
+    console_wait(ticks, (uint64_t)s->mtime);
   }
   struct isakit_root_end_wfi_args a = {.bits = instr};
   struct isakit_root_end_wfi_result r = {};
@@ -331,9 +378,11 @@ static void report(void) {
 static _Noreturn void usage(const char *program) {
   fprintf(stderr,
           "usage: %s [options] program\n"
-          "  -m MIB     size of the RAM, %d by default\n"
-          "  -n STEPS   stop with an error after this many steps\n"
-          "  -t         report each trap\n",
+          "  -d FILE       device tree, whose address the program gets in a1\n"
+          "  -l ADDR:FILE  load a raw image at a physical address\n"
+          "  -m MIB        size of the RAM, %d by default\n"
+          "  -n STEPS      stop with an error after this many steps\n"
+          "  -t            report each trap\n",
           program, DEFAULT_RAM_MIB);
   exit(2);
 }
@@ -346,11 +395,27 @@ static uint64_t number(const char *program, const char *text) {
   return value;
 }
 
+// Loads the image of an option of the form ADDR:FILE.
+static void load_option(const char *program, const char *text) {
+  char *end;
+  uint64_t address = strtoull(text, &end, 0);
+  if (end == text || *end != ':')
+    usage(program);
+  load_image(end + 1, address);
+}
+
 int main(int argc, char **argv) {
   uint64_t ram_mib = DEFAULT_RAM_MIB, limit = UINT64_MAX;
+  const char *device_tree = NULL;
+  const char **images = calloc((size_t)argc, sizeof *images);
+  unsigned image_count = 0;
   int option;
-  while ((option = getopt(argc, argv, "+m:n:t")) != -1) {
-    if (option == 'm')
+  while ((option = getopt(argc, argv, "+d:l:m:n:t")) != -1) {
+    if (option == 'd')
+      device_tree = optarg;
+    else if (option == 'l')
+      images[image_count++] = optarg;
+    else if (option == 'm')
       ram_mib = number(argv[0], optarg);
     else if (option == 'n')
       limit = number(argv[0], optarg);
@@ -364,16 +429,26 @@ int main(int argc, char **argv) {
   ram_init(ram_mib << 20);
   static struct isakit_state state;
   state.pc_reset_address = load_elf(argv[optind]);
+  for (unsigned i = 0; i < image_count; ++i)
+    load_option(argv[0], images[i]);
+  free(images);
+  // The boot protocol passes the hart ID in a0 and the device tree in a1.
+  if (device_tree) {
+    state.x11 = RAM_BASE + (ram_mib << 20) - DEVICE_TREE_SIZE;
+    load_image(device_tree, (uint64_t)state.x11);
+  }
   hart = &state;
   isakit_outcome outcome = isakit_root_hart_reset(&state, 0);
   if (outcome != ISAKIT_OUTCOME_Retired)
     fatal("outcome %s of the reset", isakit_outcome_names[outcome]);
   csrs_changed(&state);
+  console_init();
 
   if (getenv("ISAKIT_STATS")) {
     clock_gettime(CLOCK_MONOTONIC, &start);
     atexit(report);
   }
+  unsigned until_poll = TICKS_PER_POLL;
   for (unsigned until_tick = STEPS_PER_TICK; steps < limit; ++steps) {
     while (interrupts_changed)
       take_interrupt(&state);
@@ -386,6 +461,10 @@ int main(int argc, char **argv) {
       until_tick = STEPS_PER_TICK;
       ++state.mtime;
       interrupts_changed = 1;
+      if (--until_poll == 0) {
+        until_poll = TICKS_PER_POLL;
+        console_poll();
+      }
     }
   }
   fatal("the limit of steps was reached");

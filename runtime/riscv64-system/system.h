@@ -18,6 +18,8 @@
 #include <stdint.h>
 
 // The physical memory map. The CLINT is where spec/riscv/hart.yaml has it.
+#define FINISHER_BASE UINT64_C(0x100000)
+#define FINISHER_SIZE UINT64_C(0x1000)
 #define CLINT_BASE UINT64_C(0x2000000)
 #define CLINT_SIZE UINT64_C(0xc000)
 #define UART_BASE UINT64_C(0x10000000)
@@ -63,6 +65,15 @@ int device_contains(uint64_t address, uint64_t size);
 // whether a device has the register.
 int device_read(uint64_t address, unsigned size, uint64_t *value);
 int device_write(uint64_t address, unsigned size, uint64_t value);
+
+// Prepares the console, and restores a terminal when the run ends.
+void console_init(void);
+// Takes the input of a terminal, which may hold a command to the simulator.
+void console_poll(void);
+// Sleeps for a wait of a number of ticks that ends at a time of the timer,
+// when the console is a terminal, so that the timer follows the clock of the
+// host.
+void console_wait(uint64_t ticks, uint64_t time);
 
 // Sets the physical address of the tohost word of the program, through which
 // it writes characters and ends the run.

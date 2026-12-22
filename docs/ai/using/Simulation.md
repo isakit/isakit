@@ -43,19 +43,35 @@ isakit --target=riscv64 \
     --config=$(isakit --print-sysroot)/riscv64/configs/linux-system.yaml \
     --c-project=rv64-sys --c-runtime=system
 make -C rv64-sys -j$(nproc)
-./rv64-sys/isakit-system [-m MIB] [-n STEPS] [-t] ./program
+./rv64-sys/isakit-system [-d DTB] [-l ADDR:FILE] [-m MIB] [-n STEPS] [-t] \
+    ./program
 ```
 
 The program is an ELF executable whose segments have physical addresses in the
-RAM, which starts at `0x80000000`. `-m` sets the size of the RAM, `-n` stops
-with an error after a number of steps, and `-t` reports each trap. The machine
-has a CLINT at `0x2000000` with a 10 MHz timer and a 16550 serial port at
-`0x10000000`, which has no interrupt line and must be polled. Timer ticks count
-instructions, so a run without input is repeatable. A position-independent
-executable linked at address 0 is loaded at the start of the RAM. A program
-with the symbol `tohost` ends the run by storing an odd value there, whose
-upper bits are the exit status, as the programs of riscv-tests do. The
-configuration must include `system-roots.yaml`, as `linux-system.yaml` does.
+RAM, which starts at `0x80000000`. `-d` loads a device tree at the end of the
+RAM and passes its address in `a1`, `-l` loads a raw image at a physical
+address, `-m` sets the size of the RAM, which is 256 MiB by default and which a
+device tree must describe, `-n` stops with an error after a number of steps,
+and `-t` reports each trap. The machine has a CLINT at `0x2000000` with a 10
+MHz timer and a 16550 serial port at `0x10000000`, which has no interrupt line
+and must be polled. Timer ticks count instructions, so a run without input is
+repeatable. A position-independent executable linked at address 0 is loaded at
+the start of the RAM. A program with the symbol `tohost` ends the run by
+storing an odd value there, whose upper bits are the exit status, as the
+programs of riscv-tests do. The configuration must include `system-roots.yaml`,
+as `linux-system.yaml` does.
+
+An operating system boots from firmware such as OpenSBI, with its kernel as a
+raw image:
+
+```
+./rv64-sys/isakit-system -d machine.dtb -l 0x80200000:Image fw_jump.elf
+```
+
+The isakit-test-suite repository builds these files and boots Linux to a shell
+with `make linux ARCH=riscv64`. On a terminal, Ctrl-A x ends the simulator. A
+program powers the machine off by writing `0x5555` to the test finisher at
+`0x100000`.
 
 ## Checks
 

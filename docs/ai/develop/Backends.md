@@ -118,7 +118,10 @@ model:
   the SUM and MXR bits. `flush_TLB` and a change of `satp`, `menvcfg`, or
   `senvcfg` empty it. The TLB of the model itself is cut and never hits.
 * `devices.c` holds the RAM, the CLINT, a 16550 serial port without
-  an interrupt line, and the `tohost` word of test programs.
+  an interrupt line, the test finisher that powers the machine off, and the
+  `tohost` word of test programs.
 
 `test/C/riscv-system.test` runs a program of its own, and
-`test/C/riscv-tests.test` the programs of riscv-tests.
+`test/C/riscv-tests.test` the programs of riscv-tests. The
+isakit-test-suite repository boots Linux on it
+(`make check-linux ARCH=riscv64`).

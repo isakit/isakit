@@ -2,11 +2,16 @@
 // system: an illegal instruction, a misaligned atomic, and the timer in
 // machine mode, and under Sv39 in supervisor mode a page fault, which it
 // handles by mapping the page, a stale translation that SFENCE.VMA discards,
-// accesses that a device does not take, and an environment call. It prints what each trap reports to the serial
-// port and ends through tohost.
+// accesses that a device does not take, and an environment call. It prints
+// what each trap reports to the serial port and ends through tohost. With a
+// device tree, it instead prints the first words of the tree and of an image
+// and a line of its input, and writes the word of the image to the test
+// finisher.
 
 #include <stdint.h>
 
+#define FINISHER ((volatile uint32_t *)0x100000)
+#define IMAGE ((volatile uint32_t *)0x81000000)
 #define UART ((volatile uint8_t *)0x10000000)
 #define MSIP ((volatile uint32_t *)0x2000000)
 #define MTIMECMP ((volatile uint64_t *)0x2004000)
@@ -119,9 +124,22 @@ static void supervisor(void) {
   __asm__ volatile("ecall");
 }
 
-int main(void) {
+int main(uint64_t hart, const volatile uint32_t *device_tree) {
   WRITE(mtvec, machine_vector);
   print("hello\n");
+  if (device_tree) {
+    report("hart", hart);
+    report("device tree", device_tree[0]);
+    report("image", IMAGE[0]);
+    char c;
+    do {
+      while (!(UART[5] & 1))
+        ;
+      c = UART[0];
+      *UART = c;
+    } while (c != '\n');
+    *FINISHER = IMAGE[0];
+  }
   __asm__ volatile(".option push\n.option norvc\nunimp\n.option pop");
 
   __asm__ volatile(".option push\n.option norvc\n"

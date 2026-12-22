@@ -38,6 +38,29 @@
 ; RUN: %t.dir/emu/isakit-system -n 100000 %t.dir/high \
 ; RUN:   | FileCheck %s --check-prefix=PROGRAM
 
+; RUN: printf 'tree' > %t.dir/tree
+; RUN: printf 'UU\000\000' > %t.dir/success
+; RUN: printf '33\005\000' > %t.dir/failure
+; RUN: printf 'ww\000\000' > %t.dir/reset
+; RUN: echo typed | %t.dir/emu/isakit-system -n 100000 -d %t.dir/tree \
+; RUN:   -l 0x81000000:%t.dir/success %t.dir/program \
+; RUN:   | FileCheck %s --check-prefix=BOOT
+; RUN: sh -c 'echo | %t.dir/emu/isakit-system -n 100000 -d %t.dir/tree \
+; RUN:   -l 0x81000000:%t.dir/failure %t.dir/program; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=FAILURE
+; RUN: echo > %t.dir/line
+; RUN: not %t.dir/emu/isakit-system -n 100000 -d %t.dir/tree \
+; RUN:   -l 0x81000000:%t.dir/reset %t.dir/program < %t.dir/line 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=RESET
+; RUN: not %t.dir/emu/isakit-system -l 0x90000000:%t.dir/tree %t.dir/program \
+; RUN:   2>&1 | FileCheck %s --check-prefix=OUTSIDE
+; RUN: not %t.dir/emu/isakit-system -l 0x80000100:%t.dir/tree %t.dir/program \
+; RUN:   2>&1 | FileCheck %s --check-prefix=OVERLAP
+; RUN: %riscv_cc -march=rv64i -T %S/Inputs/riscv-system/link.ld \
+; RUN:   %S/Inputs/riscv-system/spin.S -o %t.dir/spin
+; RUN: %python %S/Inputs/riscv-system/terminal.py %t.dir/emu/isakit-system \
+; RUN:   %t.dir/spin | FileCheck %s --check-prefix=TERMINAL
+
 ; PROJECT: --c-runtime requires --c-project
 
 ; The project has the system runtime and the floating-point cuts of the
@@ -69,6 +92,25 @@
 ; PROGRAM-NEXT: machine value 00000000c0000000
 ; PROGRAM-NEXT: machine cause 0000000000000009
 ; PROGRAM-NEXT: instret grows 0000000000000001
+
+; BOOT: hello
+; BOOT-NEXT: hart 0000000000000000
+; BOOT-NEXT: device tree 0000000065657274
+; BOOT-NEXT: image 0000000000005555
+; BOOT-NEXT: typed
+; BOOT-NOT: {{.}}
+
+; FAILURE: status 5
+; RESET: isakit-system: the program reset the machine
+
+; OUTSIDE: isakit-system: {{.*}}tree does not fit in the RAM at 0x90000000
+; OVERLAP: isakit-system: {{.*}}tree at 0x80000100 overlaps {{.*}}program at 0x80000000
+
+; TERMINAL: escape raw True status 0 restored True
+; TERMINAL-NEXT: SIGINT raw True status -2 restored True
+; TERMINAL-NEXT: SIGTERM raw True status -15 restored True
+; TERMINAL-NEXT: SIGHUP raw True status -1 restored True
+; TERMINAL-NEXT: background status 127
 
 ; TRACE: isakit-system: exception 2, value 0xc0001073, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} in machine mode
 ; TRACE-NEXT: isakit-system: exception 7,
