@@ -14,6 +14,7 @@ using namespace isakit::spec;
 namespace ap = isakit::ap;
 namespace var = isakit::var;
 namespace ISA = isakit::isa;
+namespace num = isakit::ap::num;
 using llvm::APInt;
 
 StringRef isakit::spec::baseName(StringRef symbol) {
@@ -40,6 +41,17 @@ func::FuncOp isakit::spec::lookupFunction(ModuleOp module, StringRef name) {
   return found;
 }
 
+/// Parses an integer in decimal, with an optional sign.
+static std::optional<APInt> parseInteger(StringRef text) {
+  text = text.trim();
+  bool negative = text.consume_front("-");
+  APInt value;
+  if (text.getAsInteger(10, value))
+    return std::nullopt;
+  value = value.zext(value.getBitWidth() + 1);
+  return num::normalize(negative ? -value : value);
+}
+
 std::optional<RuntimeValue> isakit::spec::parseValue(StringRef text, Type type,
                                                      const RuntimeValue *like) {
   text = text.trim();
@@ -54,10 +66,9 @@ std::optional<RuntimeValue> isakit::spec::parseValue(StringRef text, Type type,
     return RuntimeValue::bits(APInt(text.size(), text, 2));
   }
   if (llvm::isa<ap::IntType>(type)) {
-    APInt value;
-    if (text.getAsInteger(10, value))
-      return std::nullopt;
-    return RuntimeValue::integer(value);
+    if (std::optional<APInt> value = parseInteger(text))
+      return RuntimeValue::integer(*value);
+    return std::nullopt;
   }
   if (type.isInteger(1)) {
     if (text == "true" || text == "TRUE")
@@ -275,6 +286,104 @@ std::string isakit::spec::formatArgument(func::FuncOp root,
   std::string text =
       name ? name.str() : "arg" + std::to_string(path.index);
   return text + formatFields(root.getArgumentTypes()[path.index], path.path);
+}
+
+llvm::Expected<SmallVector<ArgumentShape>>
+isakit::spec::argumentShapes(const Root &root, func::FuncOp source,
+                             Machine &machine) {
+  auto error = [&](const Twine &message) {
+    return llvm::createStringError("root " + root.name + " " + message);
+  };
+  auto name = source->getAttrOfType<FlatSymbolRefAttr>("isa.arguments");
+  auto shapes = name ? source->getParentOfType<ModuleOp>()
+                           .lookupSymbol<func::FuncOp>(name.getAttr())
+                     : nullptr;
+  if (!shapes)
+    return error("takes arguments whose shapes the frontend does not give");
+  for (auto &[path, text] : root.arguments)
+    if (!resolveArgument(source, path))
+      return error("has no argument " + path);
+  SmallVector<RuntimeValue> parameters;
+  for (unsigned i = 0; i < source.getNumArguments(); ++i) {
+    if (!source.getArgAttr(i, "isa.parameter"))
+      continue;
+    std::string parameter =
+        formatArgument(source, {i, {}, source.getArgumentTypes()[i]});
+    std::optional<RuntimeValue> value;
+    for (auto &[path, text] : root.arguments)
+      if (path == parameter)
+        value = parseValue(text, source.getArgumentTypes()[i]);
+    if (!value)
+      return error("needs an integer value of its parameter " + parameter +
+                   " in the configuration");
+    parameters.push_back(std::move(*value));
+  }
+  SmallVector<SmallVector<IntegerBounds>> bounds;
+  CallResult result = machine.call(shapes, parameters, bounds);
+  if (result.outcome == Outcome::DynamicError)
+    return error(parameters.empty()
+                     ? "has an argument whose type has no value"
+                     : "has a parameter whose value its type does not allow, "
+                       "or an argument whose type has no value");
+  if (result.outcome != Outcome::Exit || result.exception ||
+      result.results.size() != source.getNumArguments())
+    return error("has arguments whose shapes cannot be evaluated");
+  SmallVector<ArgumentShape> arguments;
+  for (auto [value, integers] : llvm::zip(result.results, bounds))
+    arguments.push_back({std::move(value), std::move(integers)});
+  return std::move(arguments);
+}
+
+/// Parses the range of an integer, or a value as a range of one value.
+static std::optional<IntegerRange> parseRange(StringRef text) {
+  auto [low, high] = text.split("..");
+  std::optional<APInt> lo = parseInteger(low);
+  std::optional<APInt> hi = text.contains("..") ? parseInteger(high) : lo;
+  if (!lo || !hi || num::compare(*lo, *hi) > 0)
+    return std::nullopt;
+  return IntegerRange(*lo, *hi);
+}
+
+llvm::Expected<std::optional<IntegerRange>>
+isakit::spec::argumentRange(const ArgumentShape &argument,
+                            ArrayRef<unsigned> path, const std::string *text) {
+  // The bounds of the type, as separate intervals in order.
+  SmallVector<IntegerRange> allowed, merged;
+  for (const IntegerBounds &bounds : argument.integers)
+    if (ArrayRef(bounds.path) == path)
+      allowed = bounds.intervals;
+  llvm::sort(allowed, [](const IntegerRange &a, const IntegerRange &b) {
+    return num::compare(a.first, b.first) < 0;
+  });
+  for (const IntegerRange &i : allowed) {
+    if (merged.empty() ||
+        num::compare(i.first,
+                     num::add(merged.back().second, num::integer(1))) > 0)
+      merged.push_back(i);
+    else if (num::compare(i.second, merged.back().second) > 0)
+      merged.back().second = i.second;
+  }
+  if (!text) {
+    if (merged.size() == 1)
+      return merged.front();
+    return std::nullopt;
+  }
+  std::optional<IntegerRange> range = parseRange(*text);
+  if (!range)
+    return llvm::createStringError("has the invalid value " + *text);
+  if (merged.empty() || llvm::any_of(merged, [&](const IntegerRange &i) {
+        return num::compare(i.first, range->first) <= 0 &&
+               num::compare(range->second, i.second) <= 0;
+      }))
+    return range;
+  std::string intervals;
+  for (const IntegerRange &i : merged) {
+    intervals += (intervals.empty() ? "" : ", ") + toString(i.first, 10, true);
+    if (num::compare(i.first, i.second) != 0)
+      intervals += " .. " + toString(i.second, 10, true);
+  }
+  return llvm::createStringError("cannot be " + *text +
+                                 ", since its type allows " + intervals);
 }
 
 bool isakit::spec::takesUnit(func::FuncOp root) {

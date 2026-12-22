@@ -10,10 +10,13 @@
 #define ISAKIT_LIB_SPECIALIZE_CONFIGURED_H
 
 #include "isakit/Specialize/Config.h"
+#include "isakit/Specialize/Evaluator.h"
 #include "isakit/Specialize/Value.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
+
+#include "llvm/Support/Error.h"
 
 namespace isakit::spec {
 
@@ -92,6 +95,33 @@ std::optional<ArgumentPath> resolveArgument(mlir::func::FuncOp root,
 
 /// Formats a path of an argument of a root.
 std::string formatArgument(mlir::func::FuncOp root, const ArgumentPath &path);
+
+/// A value with the shape of an argument of a root, and the bounds that the
+/// types of its integers give them.
+struct ArgumentShape {
+  RuntimeValue value;
+  llvm::SmallVector<IntegerBounds> integers;
+};
+
+/// Calls the function that gives the arguments of a root their shapes with a
+/// machine. It takes the parameters of the root, whose values the
+/// configuration gives. Returns the shape of each argument, or an error
+/// message.
+llvm::Expected<llvm::SmallVector<ArgumentShape>>
+argumentShapes(const Root &root, mlir::func::FuncOp source, Machine &machine);
+
+/// The bounds of a range of integers.
+using IntegerRange = std::pair<llvm::APInt, llvm::APInt>;
+
+/// Returns the range of the integer at a path of an argument. It is the value
+/// or the range that the configuration gives it, written as a value or as
+/// bounds separated by `..`, which must be within one interval of its type, or
+/// that of its type. An integer whose type has no bounds, or allows values with
+/// gaps between them, has no range of its own. The message of an error follows
+/// the name of the argument.
+llvm::Expected<std::optional<IntegerRange>>
+argumentRange(const ArgumentShape &argument, llvm::ArrayRef<unsigned> path,
+              const std::string *text);
 
 /// Returns whether a root without an encoding takes the unit value of Sail,
 /// the empty structure, as its one argument.

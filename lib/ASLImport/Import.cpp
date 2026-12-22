@@ -67,6 +67,9 @@ public:
   Value shapeOf(const asl::Type *type, SmallVectorImpl<Value> &shape,
                 SmallVectorImpl<int64_t> &ranges);
   bool needsShape(const asl::Type *type);
+  bool resolvable(const asl::Type *type, bool here);
+  bool shapeResolvable(const asl::Type *type);
+  Value atc(Value value, const asl::Type *type);
   void prepare(const asl::LExpr *le);
   Value fail(const Twine &message, Type type = {});
   bool terminated();
@@ -130,7 +133,6 @@ private:
   void continueAt(Block *block);
 
   bool resolvable(const asl::Expr *e, bool here = false);
-  bool resolvable(const asl::Type *type, bool here);
   Value literal(const asl::Literal &literal, const asl::Expr *e);
   Value readVar(StringRef name, const asl::Expr *e);
   void writeVar(StringRef name, Value value);
@@ -138,7 +140,6 @@ private:
   Value binop(asl::Binop op, Value lhs, Value rhs);
   Value shortCircuit(const asl::BinopExpr *e);
   Value unop(const asl::UnopExpr *e);
-  Value atc(Value value, const asl::Type *type);
   Value membership(Value value, ArrayRef<Value> bounds);
   Value fill(Value length, Value value);
   std::optional<Value> call(const asl::Call &call, const asl::Expr *e);
@@ -181,8 +182,10 @@ private:
 
 class ModuleImporter {
 public:
-  ModuleImporter(const asl::Program &program, MLIRContext &context)
-      : program(program), context(&context), builder(&context) {}
+  ModuleImporter(const asl::Program &program, MLIRContext &context,
+                 const asl::ImportOptions &options)
+      : program(program), context(&context), builder(&context),
+        options(options) {}
 
   asl::ImportResult run();
 
@@ -205,6 +208,7 @@ public:
   unsigned failures = 0;
 
 private:
+  const asl::ImportOptions &options;
   llvm::StringSet<> symbols;
 
   const asl::FuncDecl *entryPoint = nullptr;
@@ -216,6 +220,8 @@ private:
   void declareFunction(const asl::FuncDecl *d);
   void importGlobal(const asl::GlobalStorageDecl *d, var::GlobalOp op);
   void importFunction(const asl::FuncDecl *d, func::FuncOp op);
+  bool isRoot(StringRef symbol);
+  void importArguments(const asl::FuncDecl *d, func::FuncOp op);
 };
 
 } // namespace
@@ -529,6 +535,59 @@ void ModuleImporter::importFunction(const asl::FuncDecl *d, func::FuncOp op) {
   op.setPrivate();
 }
 
+/// Returns whether a function is a root, or an overload of one, which the
+/// type checker names with a suffix after a hyphen.
+bool ModuleImporter::isRoot(StringRef symbol) {
+  return llvm::any_of(options.roots, [&](StringRef root) {
+    StringRef rest = symbol;
+    return rest.consume_front(root) && (rest.empty() || rest.front() == '-');
+  });
+}
+
+/// Gives a function that takes arguments a function that returns an
+/// unspecified value of each of them with the shape its type gives it, which
+/// the root names in isa.arguments. The shapes depend on the parameters, so
+/// it takes the parameters and returns them first. A function with a type
+/// that refers to another argument or calls a function, also in a field, gets
+/// none.
+void ModuleImporter::importArguments(const asl::FuncDecl *d, func::FuncOp op) {
+  if (op.getNumArguments() == 0)
+    return;
+  unsigned n = d->parameters.size();
+  ArrayRef<Type> types = op.getArgumentTypes();
+  auto shapes = func::FuncOp::create(
+      builder, op.getLoc(),
+      uniqueSymbol((op.getSymName() + ".arguments").str()),
+      FunctionType::get(context, types.take_front(n), types));
+  shapes.setPrivate();
+  Block *entry = shapes.addEntryBlock();
+  BodyImporter body(*this, shapes.getBody(), op.getLoc());
+  body.b.setInsertionPointToEnd(entry);
+  SmallVector<Value> values;
+  for (auto [i, param] : llvm::enumerate(d->parameters)) {
+    Value value = entry->getArgument(i);
+    body.bind(param.name, value, false);
+    if (param.type)
+      value = body.atc(value, param.type);
+    body.bind(param.name, value, false);
+    values.push_back(value);
+  }
+  for (const asl::Parameter &arg : d->args) {
+    if (!body.shapeResolvable(arg.type)) {
+      shapes.erase();
+      return;
+    }
+    values.push_back(body.arbitrary(arg.type));
+  }
+  if (body.failed) {
+    ++failures;
+    shapes.erase();
+    return;
+  }
+  func::ReturnOp::create(body.b, body.loc, values);
+  op->setAttr("isa.arguments", FlatSymbolRefAttr::get(shapes.getSymNameAttr()));
+}
+
 asl::ImportResult ModuleImporter::run() {
   module = ModuleOp::create(UnknownLoc::get(context));
   ISA::setStage(module, ISA::Stage::Dynamic);
@@ -572,6 +631,9 @@ asl::ImportResult ModuleImporter::run() {
     if (it != funcs.end())
       importFunction(f, it->second);
   }
+  for (const asl::FuncDecl *f : functions)
+    if (func::FuncOp op = funcs.lookup(f->name); op && isRoot(op.getSymName()))
+      importArguments(f, op);
   asl::ImportResult result;
   result.module = module;
   result.failures = failures;
@@ -579,8 +641,9 @@ asl::ImportResult ModuleImporter::run() {
 }
 
 asl::ImportResult asl::importProgram(const Program &program,
-                                     MLIRContext &context) {
-  return ModuleImporter(program, context).run();
+                                     MLIRContext &context,
+                                     const ImportOptions &options) {
+  return ModuleImporter(program, context, options).run();
 }
 
 //===----------------------------------------------------------------------===//
@@ -749,6 +812,26 @@ bool BodyImporter::resolvable(const asl::Type *type, bool here) {
       return resolvable(element, here);
     });
   return true;
+}
+
+/// Returns whether every expression in the shape of a type is resolvable
+/// here, also in the fields and elements of the type.
+bool BodyImporter::shapeResolvable(const asl::Type *type) {
+  auto [t, name] = m.resolve(type);
+  if (!t)
+    return false;
+  if (auto *array = dyn_cast<asl::ArrayType>(t))
+    return resolvable(array->length, /*here=*/true) &&
+           shapeResolvable(array->element);
+  if (auto *tuple = dyn_cast<asl::TupleType>(t))
+    return llvm::all_of(tuple->elements, [&](const asl::Type *element) {
+      return shapeResolvable(element);
+    });
+  if (auto *record = dyn_cast<asl::StructuredType>(t))
+    return llvm::all_of(record->fields, [&](const asl::Field &f) {
+      return shapeResolvable(f.type);
+    });
+  return resolvable(t, /*here=*/true);
 }
 
 //===----------------------------------------------------------------------===//

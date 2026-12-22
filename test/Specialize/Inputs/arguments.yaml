@@ -1,0 +1,58 @@
+functions:
+  - name: add32
+    function: add
+    arguments:
+      N: '32'
+  - name: add8
+    function: add
+    arguments:
+      N: '8'
+  - name: bounded
+    function: bounded
+  - name: serve
+    function: serve
+    arguments:
+      request.reg: '0 .. 31'
+      request.kind: 'Kind_Read | Kind_Write'
+  - name: narrowed
+    function: bounded
+    arguments:
+      n: '2 .. 5'
+  - name: below
+    function: low80
+    arguments:
+      n: '-5 .. -2'
+  - name: wide
+    function: low80
+    arguments:
+      n: '-1 .. 9223372036854775808'
+  - name: fixed
+    function: low80
+    arguments:
+      n: '9223372036854775808'
+  - name: paths
+    function: paths
+    arguments:
+      n: '-9 .. 100'
+  - name: copy
+    function: copy
+  - name: power
+    function: size
+    arguments:
+      n: '4'
+  - name: powers
+    function: size
+    arguments:
+      n: '1 .. 2'
+  - name: first
+    function: over
+  - name: second
+    function: over-1
+  - name: select
+    function: select
+    arguments:
+      N: '16'
+  - name: above
+    function: above
+    arguments:
+      n: '-1 .. 9223372036854775808'

@@ -279,6 +279,17 @@ function clause run_op(Dec(x)) = (x + 0xFF, sail_zeros(0))
 // ENCODING: an entry of functions with an encoding has no arguments
 // NONE: specialization error: root loads takes no arguments that the configuration names
 
+// An integer argument has the range of its type, also in a field, and the
+// configuration gives one to an integer without bounds.
+struct entry = { index : range(0, 7), value : bits(4) }
+val total : (range(1, 5), entry, int) -> int
+function total(n, e, m) = n + e.index + m
+
+// CHECK-LABEL: func.func @total(
+// CHECK-SAME: isa.input = "argument:n", isa.range = [#ap.int<1> : !ap.int, #ap.int<5> : !ap.int]
+// CHECK-SAME: isa.input = "argument:e.index", isa.range = [#ap.int<0> : !ap.int, #ap.int<7> : !ap.int]
+// CHECK-SAME: isa.input = "argument:m", isa.range = [#ap.int<-3> : !ap.int, #ap.int<9> : !ap.int]
+
 // A leaf of a result that has no residual form is an error.
 val places : bits(16) -> vector(2, place)
 function places(base) =

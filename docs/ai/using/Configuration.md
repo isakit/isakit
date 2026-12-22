@@ -114,15 +114,22 @@ selected roots.
 A root without an encoding whose function takes arguments other than the unit
 value takes them as inputs: each leaf of an argument is an input named
 `argument:<path>`, such as `argument:gva.Virtaddr`, and each leaf below the
-structures and unions of the result that a returning path defines is an
-output named `result:<path>`, or `result` for a result that is not a
-structure or union. An array of bitvectors or booleans is one leaf, and a
-leaf of zero width is not an output. A returned string, or an array of
-anything else, is an error. The frontend gives the shapes of the arguments,
-which only the Sail importer does. An argument may not be an array, and may
-be an integer only when the configuration gives it a value. `arguments` maps paths of arguments to values
-written as pinned values are, so that a leaf holds a value, has some fixed
-bits, or holds one of some labels:
+structures and unions of the result that a returning path defines is an output
+named `result:<path>`, or `result` for a result that is not a structure or
+union. An array of bitvectors or booleans is one leaf, and a leaf of zero width
+is not an output. A returned string, or an array of anything else, is an error.
+The ASL and Sail importers give the shapes of the arguments, and the Intel one
+does not.
+
+`arguments` maps paths of arguments to values written as pinned values are, so
+that a leaf holds a value, has some fixed bits, or holds one of some labels. An
+integer may also have a range, written as `'0 .. 31'`. Its value or range must
+be within its type, and callers must respect the range. An integer has the
+range of its type by default. One whose type has no bounds, or allows values
+with gaps between them, such as `integer{1, 2, 4, 8}`, needs a value or a range
+without a gap when the root uses it. A parameter of an ASL function, such as
+the `N` of `bits(N)`, is named like an argument and needs a value, since it
+decides the widths of the others. An argument may not be an array.
 
 ```yaml
 functions:
@@ -132,6 +139,11 @@ functions:
       access.tag: 'Load'
       access.Load: 'Data'
       p: 'User | Supervisor | Machine'
+  - name: take_exception
+    function: AArch64_TakeException
+    arguments:
+      target_el: '01'
+      vect_offset_in: '0 .. 384'
 ```
 
 A root that other roots cut keeps its body.

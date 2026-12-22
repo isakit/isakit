@@ -477,6 +477,9 @@ struct InputInfo {
   /// The argument of the root that this input is a leaf of, at `path`, when
   /// it is not a global.
   std::optional<unsigned> parameter;
+  /// Whether something needed the range of this integer argument, which has
+  /// none.
+  bool rangeNeeded = false;
 };
 
 struct Pinned {
@@ -625,8 +628,13 @@ private:
   Value argument(unsigned input, Location loc);
   std::string inputName(const InputInfo &info);
   std::string describeInput(const InputInfo &info);
-  std::optional<PValue> rootArgument(const Root &root, const RuntimeValue &shape,
+  std::optional<PValue> rootArgument(const Root &root,
+                                     const ArgumentShape &argument,
+                                     const RuntimeValue &shape,
                                      ArgumentPath where, Location loc);
+  std::optional<PValue> integerArgument(const ArgumentShape &argument,
+                                        InputInfo info,
+                                        const std::string *text, Location loc);
   Value wholeArgument(unsigned input, Location loc);
   std::optional<unsigned> arrayInput(ArrayRef<PValue> elements);
   Value arrayIndex(Path &p, const PValue &index, Interval range,

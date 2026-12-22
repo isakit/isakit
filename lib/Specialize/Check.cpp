@@ -231,6 +231,10 @@ private:
   bool checkRoot(const Root &root, unsigned trial);
   RuntimeValue draw(Type type, ArrayAttr range, ArrayAttr labels, bool state);
   APInt specialFloat(unsigned width);
+  bool checkRange(const Root &root, unsigned trial,
+                  ArrayRef<RuntimeValue> args, func::FuncOp fn,
+                  func::FuncOp source, unsigned index, ArgumentShape &shape,
+                  ArrayRef<unsigned> path);
   void report(const Root &root, unsigned trial, ArrayRef<RuntimeValue> args,
               func::FuncOp fn, const Twine &message);
 };
@@ -261,11 +265,8 @@ RuntimeValue Checker::draw(Type type, ArrayAttr range, ArrayAttr labels,
   if (range) {
     APInt lo = llvm::cast<ap::IntAttr>(range[0]).getValue();
     APInt hi = llvm::cast<ap::IntAttr>(range[1]).getValue();
-    APInt span = num::add(num::sub(hi, lo), num::integer(1));
-    uint64_t size =
-        span.getActiveBits() > 63 ? UINT64_MAX : span.getZExtValue();
-    APInt offset(64, size == UINT64_MAX ? random() : random() % size);
-    value = num::add(lo, num::normalize(offset.zext(65))).sextOrTrunc(width);
+    value = num::drawBetween(lo, hi, [&] { return random(); })
+                .sextOrTrunc(width);
   } else if (state && width % 16 == 0 && random() % 2) {
     // Half the bitvectors that may hold floating-point values hold lanes of
     // values that random bits rarely produce.
@@ -384,6 +385,46 @@ static bool excludedInstruction(const Root &root, func::FuncOp fn,
   });
 }
 
+/// Checks that the input for an integer of an argument has the range that its
+/// type and the configuration give it, and sets the integer of a range of one
+/// value, which has no input.
+bool Checker::checkRange(const Root &root, unsigned trial,
+                         ArrayRef<RuntimeValue> args, func::FuncOp fn,
+                         func::FuncOp source, unsigned index,
+                         ArgumentShape &shape, ArrayRef<unsigned> path) {
+  const std::string *text = nullptr;
+  for (auto &[name, value] : root.arguments)
+    if (std::optional<ArgumentPath> where = resolveArgument(source, name);
+        where && where->index == index && ArrayRef(where->path) == path)
+      text = &value;
+  auto range = argumentRange(shape, path, text);
+  if (!range) {
+    report(root, trial, args, fn, llvm::toString(range.takeError()));
+    return false;
+  }
+  if (*range && num::compare((*range)->first, (*range)->second) == 0)
+    shape.value = withLeaf(shape.value, path,
+                           RuntimeValue::integer((*range)->first));
+  std::string input =
+      "argument:" +
+      formatArgument(source, {index, SmallVector<unsigned>(path), Type()});
+  for (unsigned i = 0; i < fn.getNumArguments(); ++i) {
+    if (fn.getArgAttrOfType<StringAttr>(i, "isa.input") != input)
+      continue;
+    auto actual = fn.getArgAttrOfType<ArrayAttr>(i, "isa.range");
+    auto bound = [&](unsigned k) {
+      return llvm::cast<ap::IntAttr>(actual[k]).getValue();
+    };
+    if (!*range || !actual ||
+        num::compare(bound(0), (*range)->first) != 0 ||
+        num::compare(bound(1), (*range)->second) != 0) {
+      report(root, trial, args, fn, "the input " + input + " has a wrong range");
+      return false;
+    }
+  }
+  return true;
+}
+
 bool Checker::checkRoot(const Root &root, unsigned trial) {
   auto fn = residual.lookupSymbol<func::FuncOp>(root.name);
   auto source = lookupFunction(dynamic, root.function);
@@ -492,16 +533,18 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
   bool typed = root.encoding.empty() && source.getNumArguments() > 0 &&
                !takesUnit(source);
   if (typed) {
-    auto shapes = source->getAttrOfType<FlatSymbolRefAttr>("isa.arguments");
-    auto shapeFn =
-        shapes ? dynamic.lookupSymbol<func::FuncOp>(shapes.getAttr()) : nullptr;
-    CallResult shaped = shapeFn ? reference.call(shapeFn, {}) : CallResult();
-    if (!shapeFn || shaped.outcome != Outcome::Exit ||
-        shaped.results.size() != source.getNumArguments()) {
-      report(root, trial, args, fn, "the arguments have no shapes");
+    llvm::Expected<SmallVector<ArgumentShape>> shapes =
+        argumentShapes(root, source, reference);
+    if (!shapes) {
+      report(root, trial, args, fn, llvm::toString(shapes.takeError()));
       return false;
     }
-    rootArgs = shaped.results;
+    for (auto [i, shape] : llvm::enumerate(*shapes)) {
+      for (const IntegerBounds &integer : shape.integers)
+        if (!checkRange(root, trial, args, fn, source, i, shape, integer.path))
+          return false;
+      rootArgs.push_back(std::move(shape.value));
+    }
     for (auto &[path, text] : root.arguments) {
       std::optional<ArgumentPath> where = resolveArgument(source, path);
       if (!where)

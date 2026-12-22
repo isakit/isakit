@@ -1,0 +1,30 @@
+; Functions of the Arm specification that take arguments are roots, whose
+; parameters and unbounded integers the configuration bounds, and their C
+; model agrees with the interpreter.
+; REQUIRES: aslref, arm-asl, c-compiler
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t.msgpack %arm_files
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit --spec=%t.msgpack --config=%S/Inputs/arm-arguments.yaml \
+; RUN:   --check=100 -o %t.dir/model.c --c-checks=200
+; RUN: FileCheck %s < %t.dir/model.h
+; RUN: %cc -O1 %t.dir/model.c %t.dir/model-checks.c -o %t.dir/checks
+; RUN: %t.dir/checks | FileCheck %s --check-prefix=CHECKS
+
+; CHECK-LABEL: struct isakit_root_add_args {
+; CHECK-NEXT: isakit_b64 x;
+; CHECK-NEXT: isakit_b64 y;
+; CHECK-NEXT: isakit_b1 carry_in;
+; CHECK-NEXT: };
+; CHECK-LABEL: struct isakit_root_add_result {
+; CHECK-NEXT: isakit_b64 f0;
+; CHECK-NEXT: isakit_b4 f1;
+; CHECK-NEXT: };
+; CHECK-LABEL: struct isakit_root_take_exception_args {
+; CHECK: isakit_b64 preferred_exception_return;
+; CHECK: exception_in_exceptype;
+; CHECK: isakit_b10 vect_offset_in;
+; CHECK-LABEL: struct isakit_root_exception_return_args {
+; CHECK: isakit_b64 new_pc_in;
+
+; CHECKS: 200 of 200 checks passed

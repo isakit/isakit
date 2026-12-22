@@ -1,0 +1,5 @@
+functions:
+  - name: size
+    function: size
+    arguments:
+      n: '2 .. 4'

@@ -79,6 +79,13 @@ struct CallResult {
   std::string errorCode;
 };
 
+/// The intervals of values that the type of an integer allows, which is at a
+/// path of an aggregate. An integer without bounds has none.
+struct IntegerBounds {
+  llvm::SmallVector<unsigned> path;
+  llvm::SmallVector<std::pair<llvm::APInt, llvm::APInt>> intervals;
+};
+
 /// Replaces a call, or implements an isa.cut, when it returns results.
 using CallHook = std::function<std::optional<llvm::SmallVector<RuntimeValue>>(
     llvm::StringRef callee, llvm::ArrayRef<RuntimeValue> args,
@@ -113,6 +120,11 @@ public:
   Cell *getGlobal(mlir::StringAttr name);
   /// Calls a function with the current globals.
   CallResult call(mlir::func::FuncOp func, llvm::ArrayRef<RuntimeValue> args);
+  /// Calls a function that returns unspecified values of isa.arbitrary, and
+  /// gives the bounds of the integers of each result.
+  CallResult call(mlir::func::FuncOp func, llvm::ArrayRef<RuntimeValue> args,
+                  llvm::SmallVectorImpl<llvm::SmallVector<IntegerBounds>>
+                      &bounds);
   /// Evaluates an operation free of memory effects on the given operands.
   bool evaluate(mlir::Operation &op, llvm::ArrayRef<RuntimeValue> operands,
                 llvm::SmallVectorImpl<RuntimeValue> &results);

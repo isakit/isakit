@@ -422,3 +422,24 @@ APInt num::round(const Rational &a, APInt::Rounding rounding) {
 unsigned num::bitWidth(const Rational &a) {
   return std::max(a.numerator.getBitWidth(), a.denominator.getBitWidth());
 }
+
+APInt num::drawBetween(const APInt &lo, const APInt &hi,
+                       llvm::function_ref<uint64_t()> random) {
+  APInt size = add(sub(hi, lo), integer(1));
+  if (size.getActiveBits() <= 63)
+    return add(lo, integer(static_cast<int64_t>(random() %
+                                                size.getZExtValue())));
+  switch (random() % 8) {
+  case 0:
+    return lo;
+  case 1:
+    return hi;
+  }
+  // An offset below the size, from 64 more random bits than the size has.
+  unsigned bits = size.getActiveBits() + 64;
+  APInt draw(bits, 0);
+  for (unsigned low = 0; low < bits; low += 64)
+    draw.insertBits(APInt(64, random()).trunc(std::min(64u, bits - low)), low);
+  APInt offset = draw.urem(size.zextOrTrunc(bits));
+  return add(lo, normalize(offset.zext(bits + 1)));
+}

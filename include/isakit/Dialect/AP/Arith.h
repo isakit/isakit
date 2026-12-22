@@ -16,6 +16,7 @@
 #include "isakit/Dialect/AP/AP.h"
 
 #include "llvm/ADT/APInt.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 
 #include <optional>
 
@@ -118,6 +119,12 @@ APInt ilog2(const Rational &a);
 
 /// Returns the number of bits of the larger part of a rational.
 unsigned bitWidth(const Rational &a);
+
+/// Returns an integer of a range, drawn with a source of random bits. The
+/// bounds of a range too large for one draw are more likely than its other
+/// values.
+APInt drawBetween(const APInt &lo, const APInt &hi,
+                  llvm::function_ref<uint64_t()> random);
 
 } // namespace isakit::ap::num
 

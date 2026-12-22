@@ -1,0 +1,5 @@
+functions:
+  - name: unused
+    function: unused
+  - name: missing
+    function: missing

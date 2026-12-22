@@ -44,8 +44,9 @@ static cl::opt<std::string> outputFilename("o", cl::desc("Output filename"),
 
 static cl::list<std::string>
     roots("root",
-          cl::desc("Function of a Sail program to import with everything it "
-                   "reaches, where every function is imported without one"),
+          cl::desc("Function to give the shapes of its arguments. Of a Sail "
+                   "program, only the roots and what they reach are imported, "
+                   "or every function without one"),
           cl::value_desc("name"));
 
 static cl::list<std::string>
@@ -129,8 +130,10 @@ int main(int argc, char **argv) {
         isakit::asl::readProgram(std::move(*buffer));
     if (!program)
       return fail(program.takeError());
+    isakit::asl::ImportOptions options;
+    options.roots.assign(roots.begin(), roots.end());
     isakit::asl::ImportResult result =
-        isakit::asl::importProgram(**program, context);
+        isakit::asl::importProgram(**program, context, options);
     module = std::move(result.module);
     failures = result.failures;
   }

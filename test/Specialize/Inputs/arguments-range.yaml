@@ -1,0 +1,5 @@
+functions:
+  - name: serve
+    function: serve
+    arguments:
+      request.reg: '31 .. 0'

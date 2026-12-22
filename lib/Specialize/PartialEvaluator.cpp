@@ -44,6 +44,10 @@ bool Specializer::fail(Location loc, const Twine &message) {
     if (active)
       for (auto &frame : llvm::reverse(active->frames))
         err << "  in " << frame->func.getSymName() << "\n";
+    for (const InputInfo &info : inputs)
+      if (info.parameter && info.rangeNeeded)
+        err << "  " << describeInput(info)
+            << " has no range, which the configuration can give\n";
   }
   failed = true;
   return false;
@@ -3025,8 +3029,12 @@ std::optional<Interval> Specializer::rangeOf(const PValue &v) {
     return point(v.value.getInt());
   if (v.kind == PValue::Kind::Dynamic && v.dyn->range)
     return v.dyn->range;
-  if (v.kind == PValue::Kind::Unread)
-    return inputs[v.input].range;
+  if (v.kind == PValue::Kind::Unread) {
+    InputInfo &info = inputs[v.input];
+    if (!info.range && info.initial.getKind() == RuntimeValue::Kind::Int)
+      info.rangeNeeded = true;
+    return info.range;
+  }
   return std::nullopt;
 }
 
@@ -3141,8 +3149,10 @@ PValue Specializer::scalar(Path &p, const PValue &v, Type type, Location loc) {
   const RuntimeValue &initial = inputs[v.input].initial;
   if (initial.getKind() == RuntimeValue::Kind::Aggregate)
     return v;
-  if (initial.getKind() == RuntimeValue::Kind::Int && !inputs[v.input].range)
+  if (initial.getKind() == RuntimeValue::Kind::Int && !inputs[v.input].range) {
+    inputs[v.input].rangeNeeded = true;
     return v;
+  }
   if (initial.getKind() == RuntimeValue::Kind::Bits &&
       initial.getBits().getBitWidth() == 0)
     return PValue::of(initial);
@@ -4468,7 +4478,8 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
       InputInfo &info = inputs[v.input];
       if (info.initial.getKind() != RuntimeValue::Kind::Int)
         return result(v);
-      if (!info.argument)
+      // The range of an argument comes from its type and the configuration.
+      if (!info.argument && !info.parameter)
         info.range = fact;
       return result(scalar(p, v, intType, loc));
     }
@@ -5185,6 +5196,7 @@ bool Specializer::specializeRoot(const Root &root) {
   // has a budget of operations of its own.
   function = nullptr;
   steps = 0;
+  inputs.clear();
   source = lookupFunction(module, root.function);
   if (!source || source.isExternal())
     return fail(module.getLoc(), "unknown root function " + root.function);
@@ -5207,7 +5219,6 @@ bool Specializer::specializeRoot(const Root &root) {
   argNames.clear();
   argRanges.clear();
   argLabels.clear();
-  inputs.clear();
   rootInputs.clear();
   choices.clear();
   initialGlobals.clear();
@@ -5263,24 +5274,14 @@ bool Specializer::specializeRoot(const Root &root) {
   // function the frontend names in isa.arguments returns.
   SmallVector<PValue> rootArgs;
   if (typedRoot) {
-    auto shapes = source->getAttrOfType<FlatSymbolRefAttr>("isa.arguments");
-    auto shapeFn =
-        shapes ? module.lookupSymbol<func::FuncOp>(shapes.getAttr()) : nullptr;
-    if (!shapeFn)
-      return fail(loc, "root " + root.name +
-                           " takes arguments whose shapes the frontend does "
-                           "not give");
-    for (auto &[path, text] : root.arguments)
-      if (!resolveArgument(source, path))
-        return fail(loc, "root " + root.name + " has no argument " + path);
-    CallResult shaped = machine.call(shapeFn, {});
-    if (shaped.outcome != Outcome::Exit ||
-        shaped.results.size() != source.getNumArguments())
-      return fail(loc, "the shapes of the arguments of root " + root.name +
-                           " cannot be evaluated");
-    for (auto [i, shape] : llvm::enumerate(shaped.results)) {
+    llvm::Expected<SmallVector<ArgumentShape>> shapes =
+        argumentShapes(root, source, machine);
+    if (!shapes)
+      return fail(loc, llvm::toString(shapes.takeError()));
+    for (auto [i, shape] : llvm::enumerate(*shapes)) {
       std::optional<PValue> v = rootArgument(
-          root, shape, {unsigned(i), {}, source.getArgumentTypes()[i]}, loc);
+          root, shape, shape.value,
+          {unsigned(i), {}, source.getArgumentTypes()[i]}, loc);
       if (!v)
         return false;
       rootArgs.push_back(*v);
@@ -5378,6 +5379,7 @@ bool Specializer::specializeRoot(const Root &root) {
 /// configuration gives it, and a configured pattern or set of labels
 /// restricts an input as a pin does.
 std::optional<PValue> Specializer::rootArgument(const Root &root,
+                                                const ArgumentShape &argument,
                                                 const RuntimeValue &shape,
                                                 ArgumentPath where,
                                                 Location loc) {
@@ -5404,7 +5406,7 @@ std::optional<PValue> Specializer::rootArgument(const Root &root,
       child.path.push_back(i);
       child.type = field.type;
       std::optional<PValue> v =
-          rootArgument(root, shape.getElements()[i], child, loc);
+          rootArgument(root, argument, shape.getElements()[i], child, loc);
       if (!v)
         return std::nullopt;
       elements.push_back(std::move(*v));
@@ -5421,6 +5423,8 @@ std::optional<PValue> Specializer::rootArgument(const Root &root,
   info.path = where.path;
   info.type = where.type;
   info.initial = shape;
+  if (shape.getKind() == RuntimeValue::Kind::Int)
+    return integerArgument(argument, std::move(info), text, loc);
   if (text) {
     if (std::optional<BitPattern> pattern =
             parsePattern(*text, where.type, &shape)) {
@@ -5436,12 +5440,6 @@ std::optional<PValue> Specializer::rootArgument(const Root &root,
       return std::nullopt;
     }
   }
-  if (shape.getKind() == RuntimeValue::Kind::Int) {
-    fail(loc, "the argument " + name +
-                  " is an integer, which a root takes only with a value in "
-                  "the configuration");
-    return std::nullopt;
-  }
   if (shape.getKind() == RuntimeValue::Kind::Bits &&
       shape.getBits().getBitWidth() == 0)
     return PValue::of(shape);
@@ -5450,6 +5448,24 @@ std::optional<PValue> Specializer::rootArgument(const Root &root,
   if (auto enumType = llvm::dyn_cast<ISA::EnumType>(where.type);
       enumType && enumType.getLabels().size() == 1)
     return PValue::of(RuntimeValue::label(0));
+  inputs.push_back(std::move(info));
+  return PValue::unread(inputs.size() - 1);
+}
+
+/// Returns the value of an integer argument of a root, an input with the range
+/// of argumentRange.
+std::optional<PValue>
+Specializer::integerArgument(const ArgumentShape &argument, InputInfo info,
+                             const std::string *text, Location loc) {
+  auto range = argumentRange(argument, info.path, text);
+  if (!range) {
+    fail(loc, describeInput(info) + " " + llvm::toString(range.takeError()));
+    return std::nullopt;
+  }
+  if (*range)
+    info.range = Interval{(*range)->first, (*range)->second};
+  if (info.range && isPoint(*info.range))
+    return PValue::of(RuntimeValue::integer(info.range->lo));
   inputs.push_back(std::move(info));
   return PValue::unread(inputs.size() - 1);
 }

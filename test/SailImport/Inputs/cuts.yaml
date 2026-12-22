@@ -46,3 +46,7 @@ functions:
     function: signed_of
   - name: run_op
     function: run_op
+  - name: total
+    function: total
+    arguments:
+      m: '-3 .. 9'

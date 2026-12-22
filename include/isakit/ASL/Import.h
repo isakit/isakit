@@ -13,7 +13,16 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OwningOpRef.h"
 
+#include <string>
+#include <vector>
+
 namespace isakit::asl {
+
+struct ImportOptions {
+  /// The functions whose argument shapes the module gives, for roots that
+  /// take arguments. A name also stands for its overloads.
+  std::vector<std::string> roots;
+};
 
 struct ImportResult {
   mlir::OwningOpRef<mlir::ModuleOp> module;
@@ -25,7 +34,8 @@ struct ImportResult {
 
 /// Imports a program. The context must have the func, cf, arith, ub, hw, ap,
 /// var, and isa dialects loaded.
-ImportResult importProgram(const Program &program, mlir::MLIRContext &context);
+ImportResult importProgram(const Program &program, mlir::MLIRContext &context,
+                           const ImportOptions &options = {});
 
 } // namespace isakit::asl
 

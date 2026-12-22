@@ -1,0 +1,3 @@
+functions:
+  - name: size
+    function: size

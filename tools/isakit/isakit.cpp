@@ -1277,8 +1277,13 @@ loadSpec(mlir::MLIRContext &context, SourceMgr &sourceMgr,
     return nullptr;
   }
   StageTimer timer("import");
+  isakit::asl::ImportOptions options;
+  if (config)
+    for (const isakit::spec::Root &root : config->roots)
+      if (root.encoding.empty())
+        options.roots.push_back(root.function);
   isakit::asl::ImportResult result =
-      isakit::asl::importProgram(**program, context);
+      isakit::asl::importProgram(**program, context, options);
   if (result.failures) {
     error(Twine(result.failures) + " declarations could not be imported");
     return nullptr;

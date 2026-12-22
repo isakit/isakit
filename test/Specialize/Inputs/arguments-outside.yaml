@@ -1,0 +1,5 @@
+functions:
+  - name: bounded
+    function: bounded
+    arguments:
+      n: '5 .. 20'

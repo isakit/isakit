@@ -93,6 +93,10 @@ public:
   /// initialized, whose integer ranges go into the cell of the global.
   Operation *rangesOf = nullptr;
   Cell *rangesCell = nullptr;
+  /// The operations whose integers a caller wants the bounds of, with the
+  /// place for them, and the place of the one being evaluated.
+  DenseMap<Operation *, SmallVector<IntegerBounds> *> boundsOf;
+  SmallVector<IntegerBounds> *currentBounds = nullptr;
   SmallVector<unsigned> arbitraryPath;
 
   bool runFrames();
@@ -412,6 +416,8 @@ Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
   };
   if (llvm::isa<ap::IntType>(type)) {
     int64_t count = ranges[integer++];
+    if (count == 0 && currentBounds)
+      currentBounds->push_back({arbitraryPath, {}});
     if (count == 0)
       return RuntimeValue::integer(
           options.seed ? num::integer(int64_t(random() % 2001) - 1000)
@@ -428,6 +434,8 @@ Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
     }
     if (nonEmpty.empty())
       return fail("ARBITRARY of an empty integer type");
+    if (currentBounds)
+      currentBounds->push_back({arbitraryPath, nonEmpty});
     if (rangesCell) {
       APInt lo = nonEmpty.front().first, hi = nonEmpty.front().second;
       for (auto &[l, h] : nonEmpty) {
@@ -463,8 +471,13 @@ Machine::Impl::arbitrary(Type type, ArrayRef<RuntimeValue> shape,
       return std::nullopt;
     // The ranges of the elements of an array are not recorded.
     Cell *saved = rangesCell;
+    SmallVector<IntegerBounds> *savedBounds = currentBounds;
     rangesCell = nullptr;
-    llvm::scope_exit restore([&] { rangesCell = saved; });
+    currentBounds = nullptr;
+    llvm::scope_exit restore([&] {
+      rangesCell = saved;
+      currentBounds = savedBounds;
+    });
     size_t elementOperand = operand, elementInteger = integer;
     Elements elements;
     for (uint64_t i = 0; i < *length; ++i) {
@@ -1062,8 +1075,10 @@ bool Machine::Impl::execute(Operation &op) {
         Cell *saved = rangesCell;
         if (o != rangesOf)
           rangesCell = nullptr;
+        currentBounds = boundsOf.lookup(o);
         std::optional<RuntimeValue> value =
             arbitrary(o.getType(), shape, ranges, operand, integer, o.getLoc());
+        currentBounds = nullptr;
         rangesCell = saved;
         return value && set(o, std::move(*value));
       })
@@ -1486,6 +1501,20 @@ Cell *Machine::getGlobal(StringAttr name) {
 
 CallResult Machine::call(func::FuncOp func, ArrayRef<RuntimeValue> args) {
   return impl->callFunction(func, args);
+}
+
+CallResult
+Machine::call(func::FuncOp func, ArrayRef<RuntimeValue> args,
+              SmallVectorImpl<SmallVector<IntegerBounds>> &bounds) {
+  bounds.assign(func.getNumResults(), {});
+  for (Block &block : func.getBody())
+    if (auto ret = dyn_cast<func::ReturnOp>(block.getTerminator()))
+      for (auto [i, value] : llvm::enumerate(ret.getOperands()))
+        if (auto op = value.getDefiningOp<ISA::ArbitraryOp>())
+          impl->boundsOf[op] = &bounds[i];
+  CallResult result = impl->callFunction(func, args);
+  impl->boundsOf.clear();
+  return result;
 }
 
 bool Machine::evaluate(Operation &op, ArrayRef<RuntimeValue> operands,

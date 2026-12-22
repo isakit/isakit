@@ -1,0 +1,5 @@
+functions:
+  - name: add
+    function: add
+    arguments:
+      N: '9'

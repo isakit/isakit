@@ -1,0 +1,19 @@
+# Functions of the Arm specification as roots that take arguments: an addition
+# with its width, and the entry to and the return from an exception of EL1 at
+# either level.
+include: ../../../spec/aarch64/el0.yaml
+pinned:
+  PSTATE.EL: '0x'
+  PSTATE.SP: 'x'
+functions:
+  - name: add
+    function: AddWithCarry
+    arguments:
+      N: '64'
+  - name: take_exception
+    function: AArch64_TakeException
+    arguments:
+      target_el: '01'
+      vect_offset_in: '0 .. 384'
+  - name: exception_return
+    function: AArch64_ExceptionReturn

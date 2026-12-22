@@ -14,6 +14,7 @@
 
 #include "isakit/C/Emitter.h"
 #include "isakit/Dialect/AP/AP.h"
+#include "isakit/Dialect/AP/Arith.h"
 #include "isakit/Dialect/ISA/ISA.h"
 #include "isakit/Model/Model.h"
 #include "isakit/Specialize/Evaluator.h"
@@ -1953,12 +1954,9 @@ bool Emitter::emitChecks(llvm::raw_ostream &os) {
       if (auto range = func.getArgAttrOfType<ArrayAttr>(i, "isa.range")) {
         APInt lo = llvm::cast<isakit::ap::IntAttr>(range[0]).getValue();
         APInt hi = llvm::cast<isakit::ap::IntAttr>(range[1]).getValue();
-        unsigned w = type.getIntOrFloatBitWidth();
-        unsigned wide = std::max({lo.getBitWidth(), hi.getBitWidth(), 64u}) + 2;
-        APInt span = hi.sext(wide) - lo.sext(wide) + 1;
-        uint64_t size = span.getActiveBits() > 63 ? 0 : span.getZExtValue();
-        APInt offset(wide, size ? random() % size : random());
-        v = RuntimeValue::bits((lo.sext(wide) + offset).trunc(w));
+        v = RuntimeValue::bits(
+            isakit::ap::num::drawBetween(lo, hi, [&] { return random(); })
+                .sextOrTrunc(type.getIntOrFloatBitWidth()));
       }
       args.push_back(v);
       StringRef name =
