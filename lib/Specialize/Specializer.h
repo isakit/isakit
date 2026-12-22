@@ -555,6 +555,9 @@ private:
   DenseMap<StringAttr, unsigned> rootInputs;
   llvm::StringMap<Value> choices;
   DenseMap<StringAttr, PValue> initialGlobals;
+  /// The reasons why the configuration does not decide the values of some
+  /// immutable globals.
+  DenseMap<StringAttr, std::string> undecidedGlobals;
   std::vector<Exit> exits;
   /// The encoding pattern of the root, with x for free bits.
   std::string encoding;
@@ -604,6 +607,7 @@ private:
   bool isLive(Value v, Operation *at);
   Operation *positionOf(Frame &frame);
   bool compatible(const PValue &a, const PValue &b, Type type);
+  bool distinct(const PValue &a, const PValue &b, Type type);
   std::optional<Path> mergeCluster(ArrayRef<Path *> paths, Location loc);
   std::optional<PValue> mergeValues(ArrayRef<Path *> paths,
                                     ArrayRef<PValue> vals, Type type,
@@ -771,6 +775,8 @@ private:
                                        Location loc);
   std::optional<RuntimeValue> lookahead(Path &p, Value v, Operation *call,
                                         unsigned depth);
+  bool fitsFacts(Path &p, const RuntimeValue &value, Value result,
+                 Operation *call);
   Type cutResultType(Path &p, Value result, Type type, Operation *call,
                      SmallVectorImpl<std::optional<Interval>> &ranges);
   Type unionType(ArrayRef<PValue> vals, Type type);

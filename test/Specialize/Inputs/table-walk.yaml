@@ -1,0 +1,3 @@
+functions:
+  - name: walk
+    function: Translate

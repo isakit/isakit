@@ -1,0 +1,9 @@
+impdef:
+  "wide": true
+  "Mask": '11110000'
+  Level: 2
+functions:
+  - name: mask
+    function: Mask
+  - name: clear
+    function: Clear

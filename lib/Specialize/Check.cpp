@@ -695,6 +695,7 @@ bool Checker::checkRoot(const Root &root, unsigned trial) {
         ConfiguredCall decision = decideCall(config, function, statics);
         switch (decision.kind) {
         case ConfiguredCall::Kind::None:
+        case ConfiguredCall::Kind::Invalid:
           return std::nullopt;
         case ConfiguredCall::Kind::Value:
           return SmallVector<RuntimeValue>{decision.value};
@@ -925,6 +926,11 @@ LogicalResult Checker::run(unsigned trials) {
         value = withPinnedLeaf(value, type, where.path, pin);
       }
   };
+  reference.setCallHook([&](StringRef callee, ArrayRef<RuntimeValue> values,
+                            Operation *) {
+    return configuredValue(config, dynamic.lookupSymbol<func::FuncOp>(callee),
+                           values);
+  });
   bool initialized = reference.initialize(settle);
   if (!invalid.empty()) {
     err << "check: invalid value for " << invalid << "\n";

@@ -1,0 +1,7 @@
+features:
+  default: false
+  FEAT_WIDE: true
+functions:
+  - name: count
+    function: count
+    encoding: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'

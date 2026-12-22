@@ -52,7 +52,10 @@ constant, so an encoding that needs a missing feature decodes to its undefined
 behavior (or a NOP for hints).
 
 **Implementation choices.** A choice without an entry becomes an input of the
-model (an `Env` method in Lean), so the model stays general over it.
+model (an `Env` method in Lean), so the model stays general over it. A choice
+that the initializer of an immutable global makes, also through another global,
+needs an entry when a root reads the global, unless the global is pinned. A
+value must have the width and be in the range of the type of the choice.
 
 **Pinned state.** Bitvectors are written in binary, integers in decimal,
 booleans as `true` or `false`, and enumerations by label. A bitvector of a

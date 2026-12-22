@@ -174,6 +174,8 @@ ConfiguredCall isakit::spec::decideCall(const Config &config,
       decision.choice = choice;
       return decision;
     }
+    decision.kind = ConfiguredCall::Kind::Invalid;
+    decision.choice = choice;
     if (std::optional<RuntimeValue> value = parseValue(it->second, result)) {
       decision.kind = ConfiguredCall::Kind::Value;
       decision.value = *value;
@@ -184,14 +186,41 @@ ConfiguredCall isakit::spec::decideCall(const Config &config,
   if (override && override.getValue() == "impdef" &&
       callee.getNumResults() == 1) {
     auto it = config.impdef.find(name);
-    if (it != config.impdef.end())
+    if (it != config.impdef.end()) {
+      decision.kind = ConfiguredCall::Kind::Invalid;
+      decision.choice = name.str();
       if (std::optional<RuntimeValue> value =
               parseValue(it->second, callee.getResultTypes().front())) {
         decision.kind = ConfiguredCall::Kind::Value;
         decision.value = *value;
       }
+    }
   }
   return decision;
+}
+
+std::optional<SmallVector<RuntimeValue>>
+isakit::spec::configuredValue(const Config &config, func::FuncOp callee,
+                              ArrayRef<RuntimeValue> args,
+                              std::string *problem) {
+  if (!callee)
+    return std::nullopt;
+  SmallVector<const RuntimeValue *> statics;
+  for (const RuntimeValue &arg : args)
+    statics.push_back(&arg);
+  ConfiguredCall decision = decideCall(config, callee, statics);
+  if (problem && decision.kind == ConfiguredCall::Kind::Choice)
+    *problem = "implementation choice \"" + decision.choice +
+               "\" needs a value in the configuration";
+  if (problem && decision.kind == ConfiguredCall::Kind::Invalid)
+    *problem =
+        "invalid value for implementation choice \"" + decision.choice + "\"";
+  if (problem && decision.kind == ConfiguredCall::Kind::Cut)
+    *problem = "the initializer of a global calls the cut " +
+               baseName(callee.getSymName()).str();
+  if (decision.kind != ConfiguredCall::Kind::Value)
+    return std::nullopt;
+  return SmallVector<RuntimeValue>{decision.value};
 }
 
 std::optional<SmallVector<unsigned>>

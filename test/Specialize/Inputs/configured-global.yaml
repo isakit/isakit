@@ -1,0 +1,9 @@
+features:
+  default: false
+  FEAT_WIDE: true
+impdef:
+  "Number of counters": 6
+functions:
+  - name: count
+    function: count
+    encoding: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'

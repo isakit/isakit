@@ -798,6 +798,14 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
   ConfiguredCall decision = decideCall(config, callee, statics);
   switch (decision.kind) {
   case ConfiguredCall::Kind::Value:
+    // A value that breaks a fact about the result would make the path
+    // infeasible.
+    for (Value r : op.getResults())
+      if (!fitsFacts(p, decision.value, r, &op)) {
+        fail(op.getLoc(), "invalid value for implementation choice \"" +
+                              decision.choice + "\"");
+        return Step::Failed;
+      }
     return finish({PValue::of(decision.value)});
   case ConfiguredCall::Kind::Choice: {
     Type type = callee.getResultTypes().front();
@@ -951,6 +959,10 @@ Step Specializer::call(Path &p, Operation &op, StringRef calleeName,
       results.push_back(lift(r, type));
     return finish(results);
   }
+  case ConfiguredCall::Kind::Invalid:
+    fail(op.getLoc(),
+         "invalid value for implementation choice \"" + decision.choice + "\"");
+    return Step::Failed;
   case ConfiguredCall::Kind::None:
     break;
   }
@@ -2023,6 +2035,55 @@ unsigned Specializer::orderOf(Value v) {
   return positions.lookup(v);
 }
 
+/// Returns whether a value depends on a fixed choice, or holds one that does.
+static bool holdsFixed(const PValue &v) {
+  return v.fixed || (v.kind == PValue::Kind::Aggregate &&
+                     llvm::any_of(*v.elements, holdsFixed));
+}
+
+/// Returns whether exactly one of two values depends on a fixed choice, at any
+/// position of an aggregate.
+static bool mixesFixed(const PValue &a, const PValue &b) {
+  if (a.kind == PValue::Kind::Aggregate && b.kind == PValue::Kind::Aggregate &&
+      a.elements->size() == b.elements->size())
+    return llvm::any_of(llvm::zip(*a.elements, *b.elements), [](auto pair) {
+      return mixesFixed(std::get<0>(pair), std::get<1>(pair));
+    });
+  return holdsFixed(a) != holdsFixed(b);
+}
+
+/// Returns whether two values are known to differ in a boolean or in the label
+/// of an enumeration, or in one that a structure holds.
+bool Specializer::distinct(const PValue &a, const PValue &b, Type type) {
+  if (llvm::isa<hw::StructType>(type)) {
+    std::optional<SmallVector<PValue>> ea = elementsOf(a, type);
+    std::optional<SmallVector<PValue>> eb = elementsOf(b, type);
+    return ea && eb &&
+           llvm::any_of(
+               llvm::zip(*ea, *eb,
+                         llvm::cast<hw::StructType>(type).getElements()),
+               [&](auto t) {
+                 return distinct(std::get<0>(t), std::get<1>(t),
+                                 std::get<2>(t).type);
+               });
+  }
+  if (a.isUnspecified() || b.isUnspecified())
+    return false;
+  if (type.isInteger(1))
+    return a.isStatic() && b.isStatic() && !same(a, b);
+  if (!llvm::isa<ISA::EnumType>(type))
+    return false;
+  auto labels = [](const PValue &v) -> std::optional<SmallVector<unsigned>> {
+    if (v.isStatic())
+      return SmallVector<unsigned>{v.value.getLabel()};
+    return v.kind == PValue::Kind::Dynamic ? v.dyn->labels : std::nullopt;
+  };
+  std::optional<SmallVector<unsigned>> la = labels(a), lb = labels(b);
+  return la && lb && llvm::none_of(*la, [&](unsigned label) {
+           return llvm::is_contained(*lb, label);
+         });
+}
+
 SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
   using Key = std::pair<size_t, Operation *>;
   llvm::MapVector<Key, SmallVector<size_t>> groups;
@@ -2049,6 +2110,7 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
       SmallVector<StringAttr> looseGlobals;
       bool scanned = false;
     };
+    SmallVector<Cluster> clusters;
     auto fitsFirst = [&](Path &a, Path &b) {
       if (threaded) {
         auto &xa = a.frames.back()->values, &xb = b.frames.back()->values;
@@ -2056,6 +2118,7 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
         if (x == xa.end() || y == xb.end() || !same(x->second, y->second))
           return false;
       }
+      bool mixed = false, apart = false;
       for (size_t level = 0; level < a.frames.size(); ++level) {
         Frame &fa = *a.frames[level], &fb = *b.frames[level];
         if (&fa == &fb)
@@ -2063,11 +2126,22 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
         Operation *position = positionOf(fa);
         for (auto &[v, pv] : fa.values) {
           auto it = fb.values.find(v);
-          if (it != fb.values.end() &&
-              !compatible(pv, it->second, v.getType()) && isLive(v, position))
+          if (it == fb.values.end())
+            continue;
+          if (!compatible(pv, it->second, v.getType()) && isLive(v, position))
             return false;
+          mixed |= !mixed && mixesFixed(pv, it->second) && isLive(v, position);
+          apart |= !apart && distinct(pv, it->second, v.getType()) &&
+                   isLive(v, position);
         }
       }
+      // The integer that a copy takes for an ARBITRARY one would keep the
+      // integers of the other copies from being used after a merge. The copies
+      // stay apart while a value tells them apart, as the status of a fault
+      // tells whether its other fields are set. The bound keeps the copies of
+      // several such values from multiplying.
+      if (mixed && apart && clusters.size() < 8)
+        return false;
       for (auto &[name, value] : b.globals) {
         auto global = module.lookupSymbol<var::GlobalOp>(name);
         if (!compatible(value, readGlobal(a, name), global.getType()))
@@ -2105,7 +2179,6 @@ SmallVector<Path> Specializer::mergePaths(SmallVector<Path> paths) {
       }
       return true;
     };
-    SmallVector<Cluster> clusters;
     for (size_t i : members) {
       Path &q = paths[i];
       auto cluster = llvm::find_if(clusters, [&](Cluster &c) {
@@ -2685,13 +2758,27 @@ PValue Specializer::withLeaf(const PValue &base, ArrayRef<unsigned> path,
       std::vector<PValue>(elements->begin(), elements->end()));
 }
 
+/// Returns whether a type has a width or a length that it does not state.
+static bool hasShape(Type type) {
+  if (auto structType = llvm::dyn_cast<hw::StructType>(type))
+    return llvm::any_of(structType.getElements(),
+                        [](const auto &field) { return hasShape(field.type); });
+  return llvm::isa<ap::BitsType, ISA::ArrayType>(type);
+}
+
 PValue Specializer::initialGlobal(StringAttr name) {
   auto it = initialGlobals.find(name);
   if (it != initialGlobals.end())
     return it->second;
   auto op = module.lookupSymbol<var::GlobalOp>(name);
   PValue value;
-  if (op.getKind() == var::GlobalKind::var) {
+  // The initial value of a mutable global is an input, but its initializer
+  // gives the widths and the lengths of its type.
+  bool isVar = op.getKind() == var::GlobalKind::var;
+  auto undecided = undecidedGlobals.find(name);
+  if (undecided != undecidedGlobals.end() && (!isVar || hasShape(op.getType())))
+    fail(op.getLoc(), undecided->second);
+  if (isVar) {
     value = PValue::unread(rootInput(name));
   } else if (Cell *cell = machine.getGlobal(name)) {
     value = PValue::of(cell->value);
@@ -3140,6 +3227,21 @@ Type Specializer::typeOf(const PValue &v, Type type) {
   return {};
 }
 
+/// Returns whether two bitvectors hold the same constant or the same bit of the
+/// same residual value at every position, so that they are always equal.
+static bool sameBits(ArrayRef<Segment> a, ArrayRef<Segment> b) {
+  auto bitsOf = [](ArrayRef<Segment> segments) {
+    SmallVector<std::pair<Value, unsigned>> bits;
+    for (const Segment &s : segments)
+      for (unsigned i = 0; i < s.width; ++i)
+        bits.push_back(s.constant
+                           ? std::pair(Value(), unsigned((*s.constant)[i]))
+                           : std::pair(s.residual, s.low + i));
+    return bits;
+  };
+  return bitsOf(a) == bitsOf(b);
+}
+
 /// Turns an input leaf into a dynamic value.
 PValue Specializer::scalar(Path &p, const PValue &v, Type type, Location loc) {
   if (v.kind != PValue::Kind::Unread)
@@ -3458,6 +3560,43 @@ Specializer::lookahead(Path &p, Value v, Operation *call, unsigned depth) {
   if (!machine.evaluate(*def, operands, results))
     return std::nullopt;
   return results.front();
+}
+
+/// Returns whether a static result of a call fits the width and the ranges that
+/// the facts of its type give it.
+bool Specializer::fitsFacts(Path &p, const RuntimeValue &value, Value result,
+                            Operation *call) {
+  for (Operation *user : result.getUsers()) {
+    if (auto assume = dyn_cast<ap::BitsAssumeWidthOp>(user);
+        assume && !assume.getAsserted() &&
+        value.getKind() == RuntimeValue::Kind::Bits) {
+      std::optional<RuntimeValue> width =
+          lookahead(p, assume.getWidth(), call, 0);
+      if (width && width->getKind() == RuntimeValue::Kind::Int &&
+          num::compare(width->getInt(),
+                       num::integer(value.getBits().getBitWidth())) != 0)
+        return false;
+    }
+    if (auto assume = dyn_cast<ap::IntAssumeOp>(user);
+        assume && !assume.getAsserted() &&
+        value.getKind() == RuntimeValue::Kind::Int) {
+      SmallVector<APInt> bounds;
+      for (Value bound : assume.getBounds()) {
+        std::optional<RuntimeValue> b = lookahead(p, bound, call, 0);
+        if (!b || b->getKind() != RuntimeValue::Kind::Int)
+          break;
+        bounds.push_back(b->getInt());
+      }
+      bool inside =
+          bounds.empty() || bounds.size() != assume.getBounds().size();
+      for (size_t i = 0; !inside && i + 1 < bounds.size(); i += 2)
+        inside = num::compare(bounds[i], value.getInt()) <= 0 &&
+                 num::compare(value.getInt(), bounds[i + 1]) <= 0;
+      if (!inside)
+        return false;
+    }
+  }
+  return true;
 }
 
 /// Returns the number of scalars of a residual type.
@@ -4936,6 +5075,9 @@ bool Specializer::dynamicOp(Path &p, Operation &op,
           }))
         return result(PValue::of(
             RuntimeValue::boolean(cmp.getPredicate() != ap::Predicate::eq)));
+      if (sameBits(*left, *right))
+        return result(PValue::of(
+            RuntimeValue::boolean(cmp.getPredicate() == ap::Predicate::eq)));
       if (l.size() == r.size() && excludedEquality(*left, r))
         return result(PValue::of(
             RuntimeValue::boolean(cmp.getPredicate() != ap::Predicate::eq)));
@@ -6001,8 +6143,26 @@ OwningOpRef<ModuleOp> Specializer::run() {
     if (std::optional<StatePath> where = resolvePath(module, path))
       if (std::optional<RuntimeValue> value = parseValue(text, where->type))
         early.push_back({*where, *value, path});
-  std::string invalid;
+  std::string invalid, undecided;
+  machine.setGlobalHook([&](StringAttr name) {
+    auto it = undecidedGlobals.find(name);
+    if (it != undecidedGlobals.end())
+      undecided = it->second;
+  });
+  machine.setCallHook(
+      [&](StringRef callee, ArrayRef<RuntimeValue> values,
+          Operation *) -> std::optional<SmallVector<RuntimeValue>> {
+        return configuredValue(config, symbols.lookup<func::FuncOp>(callee),
+                               values, &undecided);
+      });
   auto settle = [&](StringAttr global, RuntimeValue &value) {
+    // A pin of the whole global decides it.
+    std::string reason = std::exchange(undecided, "");
+    if (!reason.empty() && llvm::none_of(early, [&](auto &pin) {
+          return std::get<0>(pin).global == global &&
+                 std::get<0>(pin).path.empty();
+        }))
+      undecidedGlobals[global] = reason;
     Type type = module.lookupSymbol<var::GlobalOp>(global).getType();
     for (auto &[where, pin, path] : early)
       if (where.global == global) {
@@ -6012,6 +6172,8 @@ OwningOpRef<ModuleOp> Specializer::run() {
       }
   };
   bool initialized = machine.initialize(settle);
+  machine.setCallHook(nullptr);
+  machine.setGlobalHook(nullptr);
   if (!invalid.empty()) {
     err << "specialization error: invalid value for " << invalid << "\n";
     return nullptr;

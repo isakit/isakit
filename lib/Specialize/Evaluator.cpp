@@ -82,6 +82,7 @@ public:
   EvaluationResult result{Outcome::Exit};
   CallHook hook;
   FactHook factHook;
+  GlobalHook globalHook;
   bool stopped = false;
   /// Whether an exception leaving the outermost frame is captured as the
   /// result of a call rather than reported as an error.
@@ -1026,6 +1027,8 @@ bool Machine::Impl::execute(Operation &op) {
         return true;
       })
       .Case([&](var::GlobalRefOp o) {
+        if (globalHook)
+          globalHook(o.getGlobalAttr().getAttr());
         auto cell = globals.find(o.getGlobalAttr().getAttr());
         if (cell == globals.end())
           return internalError(o.getLoc(), "reference to an unknown global");
@@ -1484,6 +1487,9 @@ Machine::~Machine() = default;
 void Machine::setCallHook(CallHook hook) { impl->hook = std::move(hook); }
 
 void Machine::setFactHook(FactHook hook) { impl->factHook = std::move(hook); }
+void Machine::setGlobalHook(GlobalHook hook) {
+  impl->globalHook = std::move(hook);
+}
 
 size_t Machine::depth() const { return impl->stack.size(); }
 

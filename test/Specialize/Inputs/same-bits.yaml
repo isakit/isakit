@@ -1,0 +1,5 @@
+functions:
+  - name: same
+    function: Same
+  - name: other
+    function: Other

@@ -45,6 +45,8 @@ struct ConfiguredCall {
     Choice,
     /// The callee is a cut.
     Cut,
+    /// The configuration gives a value that the result type does not allow.
+    Invalid,
   };
   Kind kind = Kind::None;
   RuntimeValue value;
@@ -56,6 +58,14 @@ struct ConfiguredCall {
 /// decision needs that is not static is null.
 ConfiguredCall decideCall(const Config &config, mlir::func::FuncOp callee,
                           llvm::ArrayRef<const RuntimeValue *> args);
+
+/// Returns the result that the configuration gives a call in the initializer of
+/// a global, or nothing when it gives none. Sets `problem` to the reason when
+/// the call cannot be evaluated either.
+std::optional<llvm::SmallVector<RuntimeValue>>
+configuredValue(const Config &config, mlir::func::FuncOp callee,
+                llvm::ArrayRef<RuntimeValue> args,
+                std::string *problem = nullptr);
 
 /// A global or a field of one, named by a path of element positions.
 struct StatePath {

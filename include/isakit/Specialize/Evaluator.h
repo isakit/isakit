@@ -96,6 +96,9 @@ using CallHook = std::function<std::optional<llvm::SmallVector<RuntimeValue>>(
 using FactHook = std::function<void(mlir::Operation *fact,
                                     llvm::ArrayRef<RuntimeValue> operands)>;
 
+/// Observes a reference to a global.
+using GlobalHook = std::function<void(mlir::StringAttr name)>;
+
 /// An evaluator of one module that keeps its globals between calls.
 class Machine {
 public:
@@ -105,6 +108,7 @@ public:
 
   void setCallHook(CallHook hook);
   void setFactHook(FactHook hook);
+  void setGlobalHook(GlobalHook hook);
   /// Returns the number of active calls, which tells apart the frames that a
   /// hook runs in.
   size_t depth() const;
