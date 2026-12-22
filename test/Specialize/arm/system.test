@@ -1,0 +1,77 @@
+; The accesses to the System registers extract from the Arm XML, and the roots
+; of a system at EL0 and EL1 agree with the specification.
+; REQUIRES: aslref, arm-asl
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python -I %isakit_src/spec/aarch64/sysregs.py \
+; RUN:   %arm_asl/SysReg_xml_A_profile_FAT-2026-06 %t/sysregs.asl
+; RUN: FileCheck %s --check-prefix=ASL < %t/sysregs.asl
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t/encodings.json
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 \
+; RUN:   --serialize-bin %t/spec.msgpack %arm_files \
+; RUN:   %isakit_src/spec/aarch64/isakit.asl %t/sysregs.asl
+; RUN: sed 's|@SPEC@|%isakit_src/spec/aarch64|' %S/Inputs/system.yaml \
+; RUN:   > %t/system.yaml
+; RUN: isakit --spec=%t/spec.msgpack --encodings=%t/encodings.json \
+; RUN:   --config=%t/system.yaml --check=50 --emit=mlir -o %t/out.mlir
+; RUN: FileCheck %s < %t/out.mlir
+; An unknown element and an unknown value in the XML are errors.
+; RUN: mkdir %t/element %t/value
+; RUN: sed '0,/<encoding>/s//<unknown\/><encoding>/' \
+; RUN:   %arm_asl/SysReg_xml_A_profile_FAT-2026-06/AArch64-ttbr0_el1.xml \
+; RUN:   > %t/element/AArch64-ttbr0_el1.xml
+; RUN: not %python -I %isakit_src/spec/aarch64/sysregs.py %t/element \
+; RUN:   %t/none.asl 2>&1 | FileCheck %s --check-prefix=ELEMENT
+; RUN: sed '0,/v="0b0000"/s//v="0b0000 0b"/' \
+; RUN:   %arm_asl/SysReg_xml_A_profile_FAT-2026-06/AArch64-ttbr0_el1.xml \
+; RUN:   > %t/value/AArch64-ttbr0_el1.xml
+; RUN: not %python -I %isakit_src/spec/aarch64/sysregs.py %t/value \
+; RUN:   %t/none.asl 2>&1 | FileCheck %s --check-prefix=VALUE
+
+; ASL: func AArch64_SysRegRead_DBGBVRm_EL1(
+; ELEMENT: unknown elements ['unknown']
+; VALUE: unknown value 0b0000 0b of a field
+
+; ASL: func AArch64_SysRegRead_TTBR0_EL1(
+; ASL: X{64}(t) = TTBR0_EL1()[63:0];
+; An access exists under the condition that the XML gives for it.
+; ASL: func AArch64_SysRegRead_TCRALIAS_EL1(
+; ASL-NEXT: begin
+; ASL-NEXT: if !(IsFeatureImplemented(FEAT_SRMASK)) then Undefined(); end;
+; ASL: implementation func AArch64_SysRegRead(
+; ASL: when '1100000100000000' => AArch64_SysRegRead_TTBR0_EL1(
+; ASL: otherwise => Undefined();
+
+; CHECK-LABEL: func.func @translate_fetch(
+; CHECK: isa.cut @isakit_read_physical({{.*}}) parameters [64]
+; CHECK-LABEL: func.func @translate_load(
+; CHECK-SAME: isa.output = "result"
+; CHECK-LABEL: func.func @mrs_ttbr0_el1(
+; CHECK-SAME: isa.input = "global:_TTBR0_EL1"
+; CHECK-SAME: "Cut_AArch64_TakeException", "Retired"
+; CHECK-LABEL: func.func @mrs_cntvct_el0(
+; CHECK-SAME: isa.input = "global:_CNTKCTL_EL1"
+; CHECK: isa.cut @ThisInstr
+; CHECK-LABEL: func.func @mrs_dbgbvr_el1(
+; CHECK-SAME: isa.input = "global:_DBGBVR_EL1
+; A value of TCR_EL1 outside the pinned bits is Unpinned.
+; CHECK-LABEL: func.func @msr_tcr_el1(
+; CHECK-SAME: "Unpinned"
+; CHECK-LABEL: func.func @msr_icc_eoir1_el1(
+; CHECK: isa.cut @ICC_EOIR1_EL1
+; The flags report whether the number is random.
+; CHECK-LABEL: func.func @mrs_rndr(
+; CHECK-SAME: isa.output = "global:PSTATE.Z"
+; CHECK: isa.cut @isakit_random
+; Writes keep the RES0 bits of FPCR and the read-only fields of ICC_CTLR_EL1.
+; CHECK-LABEL: func.func @msr_fpcr(
+; CHECK: comb.concat %c0_i37, %{{.*}}, %c0_i22 : i37, i5, i22
+; CHECK-LABEL: func.func @msr_icc_ctlr_el1(
+; CHECK-SAME: isa.input = "global:_ICC_CTLR_EL1"
+; CHECK-SAME: isa.output = "global:_ICC_CTLR_EL1"
+; CHECK: comb.extract %{{.*}} from 7 : (i64) -> i57
+; An EL2 register is always UNDEFINED.
+; CHECK-LABEL: func.func @mrs_sctlr_el2(
+; CHECK-NOT: _SCTLR_EL2
+; CHECK-LABEL: func.func @tlbi_vae1(
+; CHECK: isa.cut @TLBI

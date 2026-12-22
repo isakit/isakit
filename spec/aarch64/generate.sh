@@ -1,9 +1,11 @@
 #!/bin/sh
 # Downloads the Arm XML release that the download manifest of an
 # asl-pseudocode directory of herdtools7 names, extracts the ASL
-# specification from it, and type-checks and serializes it with aslref. It
-# writes OUT_DIR/aarch64.msgpack, the encoding tree OUT_DIR/aarch64-encodings.json,
-# and the notices of the Arm files to OUT_DIR/notices/aarch64.
+# specification and the accesses to the System registers from it, and
+# type-checks and serializes them with aslref. It writes
+# OUT_DIR/aarch64.msgpack, the accesses OUT_DIR/aarch64-sysregs.asl, the
+# encoding tree OUT_DIR/aarch64-encodings.json, and the notices of the Arm
+# files to OUT_DIR/notices/aarch64.
 #
 #     generate.sh PSEUDOCODE_DIR OUT_DIR
 #
@@ -24,10 +26,6 @@ cd "$1"
 make -s USE_ARRAY_VARIABLES=--use-array-variables \
     shared_pseudocode.asl features.asl all_system_registers.asl \
     all_instructions.asl pmu_event_types.asl
-"$aslref" --no-exec --version-eac1 --serialize-bin "$out/aarch64.msgpack" \
-    features.asl all_system_registers.asl all_instructions.asl \
-    shared_pseudocode.asl type-checking-implementations.asl \
-    pmu_event_types.asl trbmpam_el1.asl
 
 # Prints the value of a variable of the download manifest.
 manifest() {
@@ -37,6 +35,13 @@ release=$(manifest ARCHITECTURE_RELEASE)
 isa=$(manifest ISA_A64_PREFIX)-$release
 sysregs=$(manifest SYSREGS_PREFIX)-$release
 features=$(manifest FEATURES_PREFIX)-$release
+
+python3 -I "$here/sysregs.py" "$sysregs" "$out/aarch64-sysregs.asl"
+"$aslref" --no-exec --version-eac1 --serialize-bin "$out/aarch64.msgpack" \
+    features.asl all_system_registers.asl all_instructions.asl \
+    shared_pseudocode.asl type-checking-implementations.asl \
+    pmu_event_types.asl trbmpam_el1.asl \
+    "$here/isakit.asl" "$out/aarch64-sysregs.asl"
 
 python3 -I "$here/encodings.py" "$isa" "$out/aarch64-encodings.json" \
     --asl all_instructions.asl

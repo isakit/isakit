@@ -1,0 +1,16 @@
+; The translation roots of the system configuration of the Arm specification
+; agree with a page walk written from the architecture reference manual.
+; REQUIRES: aslref, arm-asl, c-compiler
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: %python -I %isakit_src/spec/aarch64/sysregs.py \
+; RUN:   %arm_asl/SysReg_xml_A_profile_FAT-2026-06 %t/sysregs.asl
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 \
+; RUN:   --serialize-bin %t/spec.msgpack %arm_files \
+; RUN:   %isakit_src/spec/aarch64/isakit.asl %t/sysregs.asl
+; RUN: isakit --spec=%t/spec.msgpack \
+; RUN:   --config=%isakit_src/spec/aarch64/system-roots.yaml \
+; RUN:   -o %t/model.c
+; RUN: %cc -O1 -I %t %t/model.c %S/Inputs/arm-translate.c -o %t/translate
+; RUN: %t/translate | FileCheck %s
+
+; CHECK: 0 wrong, 16 fault codes, enough translated

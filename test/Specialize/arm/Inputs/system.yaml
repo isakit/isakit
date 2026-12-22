@@ -1,0 +1,27 @@
+include: @SPEC@/system-roots.yaml
+features:
+  FEAT_RNG: true
+  FEAT_FP: true
+impdef:
+  "Implemented bits of FPCR": '0000000000000000000000000000000000000111110000000000000000000000'
+encodings:
+  - encoding: '1101010100 1 11 000 0010 0000 000 xxxxx'
+    name: mrs_ttbr0_el1
+  - encoding: '1101010100 1 11 011 1110 0000 010 xxxxx'
+    name: mrs_cntvct_el0
+  - encoding: '1101010100 1 10 000 0000 xxxx 100 xxxxx'
+    name: mrs_dbgbvr_el1
+  - encoding: '1101010100 0 11 000 0010 0000 010 xxxxx'
+    name: msr_tcr_el1
+  - encoding: '1101010100 0 11 000 1100 1100 001 xxxxx'
+    name: msr_icc_eoir1_el1
+  - encoding: '1101010100 1 11 011 0010 0100 000 xxxxx'
+    name: mrs_rndr
+  - encoding: '1101010100 0 11 011 0100 0100 000 xxxxx'
+    name: msr_fpcr
+  - encoding: '1101010100 0 11 000 1100 1100 100 xxxxx'
+    name: msr_icc_ctlr_el1
+  - encoding: '1101010100 1 11 100 0001 0000 000 xxxxx'
+    name: mrs_sctlr_el2
+  - encoding: '1101010100 0 01 000 1000 0111 001 xxxxx'
+    name: tlbi_vae1

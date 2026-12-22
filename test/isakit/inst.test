@@ -12,6 +12,7 @@
 ; RUN:   %t/root/aarch64/aarch64-2026-06-encodings.json \
 ; RUN:   --asl %arm_asl/all_instructions.asl
 ; RUN: cp %isakit_src/spec/aarch64/el0.yaml \
+; RUN:   %isakit_src/spec/aarch64/linux-features.yaml \
 ; RUN:   %isakit_src/spec/aarch64/linux-user.yaml %t/root/aarch64/configs
 ; RUN: cd %t
 ;

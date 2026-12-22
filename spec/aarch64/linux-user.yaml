@@ -8,37 +8,10 @@
 # floating-point exceptions, which keeps the trap paths out of the models.
 # FPEN of CPACR_EL1 enables floating point at EL0. Hint_Branch is cut so that
 # the runtime knows which instructions branch, and the accesses to System
-# registers and the System instructions, which the specification leaves
-# unimplemented, are cut so that the runtime provides the registers that Linux
-# makes available at EL0, among them RNDR, along with the cache maintenance
-# instructions.
-include: el0.yaml
-features:
-  FEAT_FP: true
-  FEAT_AdvSIMD: true
-  FEAT_CRC32: true
-  FEAT_LSE: true
-  FEAT_AES: true
-  FEAT_PMULL: true
-  FEAT_SHA1: true
-  FEAT_SHA256: true
-  FEAT_SHA512: true
-  FEAT_SHA3: true
-  FEAT_SM3: true
-  FEAT_SM4: true
-  FEAT_RDM: true
-  FEAT_DotProd: true
-  FEAT_I8MM: true
-  FEAT_LRCPC: true
-  FEAT_LRCPC2: true
-  FEAT_FlagM: true
-  FEAT_FlagM2: true
-  FEAT_JSCVT: true
-  FEAT_FRINTTS: true
-  FEAT_SB: true
-  FEAT_DPB: true
-  FEAT_DPB2: true
-  FEAT_RNG: true
+# registers and the System instructions are cut so that the runtime provides the
+# registers that Linux makes available at EL0, among them RNDR, along with the
+# cache maintenance instructions.
+include: [el0.yaml, linux-features.yaml]
 pinned:
   _FPCR: '0000000000000000000000000000000000000xxxxx0000000000000000000000'
   _CPACR_EL1: '0000000000000000000000000000000000000000001100000000000000000000'

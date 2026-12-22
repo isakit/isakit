@@ -1,0 +1,220 @@
+// The parts of a system that the Arm specification leaves to the
+// implementation, and the operations that a simulator calls around the
+// instructions.
+
+// Reads physical memory. The first result is false when nothing at the
+// address responds.
+impdef func isakit_read_physical{size : integer{8, 16, 32, 64, 128, 256, 512}}(
+    address : bits(NUM_PABITS)) => (boolean, bits(size))
+begin
+    return (FALSE, Zeros{size});
+end;
+
+// Writes physical memory. The result is false when nothing at the address
+// responds.
+impdef func isakit_write_physical{size : integer{8, 16, 32, 64, 128, 256, 512}}(
+    address : bits(NUM_PABITS), value : bits(size)) => boolean
+begin
+    return FALSE;
+end;
+
+func isakit_memory_status(responds : boolean) => PhysMemRetStatus
+begin
+    var status : PhysMemRetStatus;
+    status.statuscode = if responds then Fault_None else Fault_SyncExternal;
+    status.extflag = '0';
+    status.merrorstate = ErrorState_UEU;
+    status.store64bstatus = Zeros{64};
+    return status;
+end;
+
+implementation func PhysMemRead{size : integer{8, 16, 32, 64, 128, 256, 512}}(
+    desc : AddressDescriptor, accdesc : AccessDescriptor) => (PhysMemRetStatus, bits(size))
+begin
+    let (responds, value) = isakit_read_physical{size}(desc.paddress.address);
+    return (isakit_memory_status(responds), value);
+end;
+
+implementation func PhysMemWrite{size : integer{8, 16, 32, 64, 128, 256, 512}}(
+    desc : AddressDescriptor, accdesc : AccessDescriptor, value : bits(size)) => PhysMemRetStatus
+begin
+    return isakit_memory_status(isakit_write_physical{size}(desc.paddress.address, value));
+end;
+
+// Returns the physical address of an access, or takes the exception of the
+// access when it faults.
+func isakit_translate(address : bits(64), size : integer, aligned : boolean,
+                      accdesc : AccessDescriptor) => bits(NUM_PABITS)
+begin
+    if !aligned && AArch64_UnalignedAccessFaults(accdesc, address, size) then
+        AArch64_Abort(AlignmentFault(accdesc, address));
+    end;
+    let desc : AddressDescriptor = AArch64_TranslateAddress(address, accdesc, aligned, size);
+    if IsFault(desc) then
+        AArch64_Abort(desc.fault);
+    end;
+    return desc.paddress.address;
+end;
+
+// Returns the physical address of an instruction, whose address is that of the
+// program counter.
+func isakit_translate_fetch(address : bits(64)) => bits(NUM_PABITS)
+begin
+    AArch64_CheckPCAlignment();
+    return isakit_translate(address, 4, TRUE, CreateAccDescIFetch());
+end;
+
+func isakit_translate_load(address : bits(64), size : integer, aligned : boolean,
+                           privileged : boolean) => bits(NUM_PABITS)
+begin
+    return isakit_translate(address, size, aligned,
+                            CreateAccDescGPR(MemOp_LOAD, FALSE, privileged, FALSE));
+end;
+
+func isakit_translate_store(address : bits(64), size : integer, aligned : boolean,
+                            privileged : boolean) => bits(NUM_PABITS)
+begin
+    return isakit_translate(address, size, aligned,
+                            CreateAccDescGPR(MemOp_STORE, FALSE, privileged, FALSE));
+end;
+
+func isakit_translate_load_acquire(address : bits(64), size : integer,
+                                   aligned : boolean) => bits(NUM_PABITS)
+begin
+    return isakit_translate(address, size, aligned, CreateAccDescAcqRel(MemOp_LOAD, FALSE, TRUE));
+end;
+
+func isakit_translate_store_release(address : bits(64), size : integer,
+                                    aligned : boolean) => bits(NUM_PABITS)
+begin
+    return isakit_translate(address, size, aligned, CreateAccDescAcqRel(MemOp_STORE, FALSE, FALSE));
+end;
+
+func isakit_translate_load_exclusive(address : bits(64), size : integer,
+                                     aligned : boolean) => bits(NUM_PABITS)
+begin
+    return isakit_translate(address, size, aligned,
+                            CreateAccDescExLDST(MemOp_LOAD, FALSE, FALSE, TRUE));
+end;
+
+func isakit_translate_store_exclusive(address : bits(64), size : integer,
+                                      aligned : boolean) => bits(NUM_PABITS)
+begin
+    return isakit_translate(address, size, aligned,
+                            CreateAccDescExLDST(MemOp_STORE, FALSE, FALSE, TRUE));
+end;
+
+func isakit_translate_atomic(address : bits(64), size : integer,
+                             aligned : boolean) => bits(NUM_PABITS)
+begin
+    let accdesc : AccessDescriptor = CreateAccDescAtomicOp(MemAtomicOp_SWP, FALSE, FALSE, FALSE,
+                                                           TRUE, -1, -1);
+    return isakit_translate(address, size, aligned, accdesc);
+end;
+
+// Returns the physical address of the block of memory that DC ZVA zeroes.
+// `register` is the operand of the instruction, which the fault address
+// register holds.
+func isakit_translate_zero(register : bits(64), address : bits(64),
+                           size : integer) => bits(NUM_PABITS)
+begin
+    let accdesc : AccessDescriptor = CreateAccDescDCZero(CacheType_Data);
+    var desc : AddressDescriptor = AArch64_TranslateAddress(address, accdesc, TRUE, size);
+    if IsFault(desc) then
+        desc.fault.vaddress = register;
+        AArch64_Abort(desc.fault);
+    end;
+    return desc.paddress.address;
+end;
+
+// Returns a random number, from a reseeded generator when `reseed` is true. The
+// first result is false when none is available.
+impdef func isakit_random(reseed : boolean) => (boolean, bits(64))
+begin
+    return (FALSE, Zeros{64});
+end;
+
+// Reads RNDR or RNDRRS, which report in the condition flags whether the number
+// is random.
+func isakit_read_random(t : integer, reseed : boolean)
+begin
+    let (available, value) = isakit_random(reseed);
+    X{64}(t) = if available then value else Zeros{64};
+    PSTATE.[N, Z, C, V] = if available then '0000' else '0100';
+end;
+
+// Writes FPCR, whose unimplemented bits are RES0.
+func isakit_write_fpcr(value : bits(64))
+begin
+    FPCR() = value AND ImpDefBits{64}("Implemented bits of FPCR");
+end;
+
+// The sizes of the register arrays, the state, and the registers that the
+// accesses to the System registers use and that no Arm pseudocode defines, with
+// types inferred from their uses.
+
+let NUM_BREAKPOINTS : integer = NumBreakpointsImplemented();
+let NUM_WATCHPOINTS : integer = NumWatchpointsImplemented();
+let NUM_AMU_CG1_MONITORS : integer = ImpDefInt("Number of auxiliary activity monitors");
+let NUM_BRBE_RECORDS : integer = ImpDefInt("Number of BRBE Branch records");
+let NUM_GIC_PRIORITY_BITS : integer = ImpDefInt("Number of GIC priority bits");
+let NUM_GIC_PREEMPTION_BITS : integer = ImpDefInt("Number of GIC preemption bits");
+let NUM_GIC_LIST_REGS : integer = ImpDefInt("Number of GIC list registers");
+let NUM_TRACE_ADDRESS_COMPARATOR_PAIRS : integer = ImpDefInt("Number of trace address comparator pairs");
+let NUM_TRACE_CONTEXT_IDENTIFIER_COMPARATORS : integer = ImpDefInt("Number of trace context identifier comparators");
+let NUM_TRACE_COUNTERS : integer = ImpDefInt("Number of trace counters");
+let NUM_TRACE_EXTERNAL_INPUT_SELECTOR_RESOURCES : integer = ImpDefInt("Number of trace external input selector resources");
+let NUM_TRACE_RESOURCE_SELECTOR_PAIRS : integer = ImpDefInt("Number of trace resource selector pairs");
+let NUM_TRACE_SINGLE_SHOT_COMPARATOR_CONTROLS : integer = ImpDefInt("Number of trace single-shot comparator controls");
+let NUM_TRACE_VIRTUAL_CONTEXT_IDENTIFIER_COMPARATORS : integer = ImpDefInt("Number of trace virtual context identifier comparators");
+let NUM_VTLBID_REGS : integer = ImpDefInt("Number of VTLBID registers");
+
+// The state of FEAT_S1POE2.
+
+type FGDTStateType of record {
+    E0 : bit,
+    MMASK : bit,
+    nGCS : bits(2),
+    nH : bit,
+    nKDA : bit,
+    nKDB : bit,
+    nKGA : bit,
+    nKIA : bit,
+    nKIB : bit,
+    nLSTG : bits(4),
+    nTPL : bit,
+    nTT : bit,
+    nVTT : bit,
+    nWTPIDR : bit,
+    nWTPIDR3 : bit
+};
+
+var FGDTState : FGDTStateType;
+
+// The Secure and Non-secure copies of ICC_AP1R<n>_EL1.
+
+var _ICC_AP1R_EL1_S : array [[4]] of ICC_AP1R_EL1_Type;
+
+accessor ICC_AP1R_EL1_S(i : integer) <=> v : ICC_AP1R_EL1_Type
+begin
+    readonly getter
+        return _ICC_AP1R_EL1_S[[i]];
+    end;
+
+    setter
+        _ICC_AP1R_EL1_S[[i]] = v;
+    end;
+end;
+
+var _ICC_AP1R_EL1_NS : array [[4]] of ICC_AP1R_EL1_Type;
+
+accessor ICC_AP1R_EL1_NS(i : integer) <=> v : ICC_AP1R_EL1_Type
+begin
+    readonly getter
+        return _ICC_AP1R_EL1_NS[[i]];
+    end;
+
+    setter
+        _ICC_AP1R_EL1_NS[[i]] = v;
+    end;
+end;

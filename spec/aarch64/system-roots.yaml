@@ -1,0 +1,57 @@
+# The roots that a simulator of a system calls around the instructions: taking
+# an exception and a physical interrupt, the exception of an instruction that
+# no root covers, the check for the Illegal Execution state that precedes every
+# instruction, the conditions of the timers, and the translation of the
+# address of each kind of access that an instruction makes, along with the
+# fetch. An access that faults ends with the exception that it takes.
+include: system.yaml
+functions:
+  - name: take_exception
+    function: AArch64_TakeException
+    arguments:
+      target_el: '01'
+      vect_offset_in: '0 .. 384'
+  - name: take_irq
+    function: AArch64_TakePhysicalIRQException
+  - name: take_fiq
+    function: AArch64_TakePhysicalFIQException
+  - name: undefined
+    function: AArch64_Undefined
+  - name: check_illegal_state
+    function: AArch64_CheckIllegalState
+  - name: check_timers
+    function: AArch64_CheckTimerConditions
+  - name: translate_fetch
+    function: isakit_translate_fetch
+  - name: translate_load
+    function: isakit_translate_load
+    arguments:
+      size: '1 .. 64'
+  - name: translate_store
+    function: isakit_translate_store
+    arguments:
+      size: '1 .. 64'
+  - name: translate_load_acquire
+    function: isakit_translate_load_acquire
+    arguments:
+      size: '1 .. 64'
+  - name: translate_store_release
+    function: isakit_translate_store_release
+    arguments:
+      size: '1 .. 64'
+  - name: translate_load_exclusive
+    function: isakit_translate_load_exclusive
+    arguments:
+      size: '1 .. 64'
+  - name: translate_store_exclusive
+    function: isakit_translate_store_exclusive
+    arguments:
+      size: '1 .. 64'
+  - name: translate_atomic
+    function: isakit_translate_atomic
+    arguments:
+      size: '1 .. 64'
+  - name: translate_zero
+    function: isakit_translate_zero
+    arguments:
+      size: '1 .. 64'

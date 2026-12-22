@@ -3,6 +3,7 @@
 # and exception entry are left abstract.
 features:
   default: false
+  FEAT_AA64: true
   FEAT_AA64EL0: true
   FEAT_AA64EL1: true
 impdef:
