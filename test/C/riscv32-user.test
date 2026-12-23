@@ -1,0 +1,25 @@
+; The RISC-V user-mode runtime runs RV32 programs on a C model of the sail-riscv
+; model with an XLEN of 32 bits.
+; REQUIRES: riscv-spec, c-compiler, riscv-cc
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv32_encodings \
+; RUN:   --config=%S/Inputs/riscv32-user.yaml --c-project=%t.dir/emu \
+; RUN:   --c-checks=100
+; RUN: make -s -j4 -C %t.dir/emu CC="%cc" all check \
+; RUN:   | FileCheck %s --check-prefix=CHECKS
+; RUN: %riscv32_cc -march=rv32i %S/Inputs/riscv/hello.S -o %t.dir/hello
+; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/hello; echo status $?' \
+; RUN:   | FileCheck %s --check-prefix=HELLO
+
+; The program agrees with qemu-riscv32 -cpu max when it is built with -DQEMU.
+; RUN: %riscv32_cc -O2 -march=rv32gc_zba_zbb_zbs_zicond_zcb_zfa_zfhmin \
+; RUN:   -ffreestanding -fno-builtin %S/Inputs/riscv32/start.S \
+; RUN:   %S/Inputs/riscv32/program.c -o %t.dir/program
+; RUN: sh -c '%t.dir/emu/isakit-user %t.dir/program argument; echo status $?' \
+; RUN:   > %t.dir/out.txt
+; RUN: diff %S/Inputs/riscv32/expected.txt %t.dir/out.txt
+
+; CHECKS: 100 of 100 checks passed
+
+; HELLO: Hello, RISC!
+; HELLO-NEXT: status 7

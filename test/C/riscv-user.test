@@ -34,7 +34,7 @@
 ; RUN: %t.dir/emu/isakit-user %t.dir/hwprobe | FileCheck %s --check-prefix=HWPROBE
 
 ; A Sail specification takes the common runtime and the RISC-V one.
-; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv64/cuts.c runtime/riscv64/float.c runtime/riscv64/hwprobe.c runtime/riscv64/main.c runtime/softfloat/extF80_roundToInt.c
+; MAKE: RUNTIME = runtime/common/memory.c runtime/common/syscall.c runtime/riscv/cuts.c runtime/riscv/float.c runtime/riscv/hwprobe.c runtime/riscv/main.c runtime/riscv/syscall32.c runtime/softfloat/extF80_roundToInt.c
 
 ; CHECKS: 100 of 100 checks passed
 

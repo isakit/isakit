@@ -1357,9 +1357,13 @@ void Emitter::emitState(llvm::raw_ostream &os) {
   if (members[""].empty() && impdefs.empty() && iface->payloads.empty())
     os << "  uint8_t empty;\n";
   os << "};\n\n";
-  // The runtime tests which parts of the state the model has.
-  for (const StateField &field : iface->fields)
-    os << "#define ISAKIT_STATE_" << identifier(field.name) << " 1\n";
+  // The runtime tests which parts of the state the model has, and the width of
+  // a bitvector.
+  for (const StateField &field : iface->fields) {
+    auto bits = dyn_cast<IntegerType>(field.type);
+    os << "#define ISAKIT_STATE_" << identifier(field.name) << " "
+       << (bits ? bits.getWidth() : 1) << "\n";
+  }
   for (auto &[name, type] : impdefs)
     os << "#define ISAKIT_IMPDEF_" << identifier(name) << " 1\n";
   os << "\n";

@@ -37,11 +37,13 @@ if(sail_switch)
   set(shared ${CMAKE_CURRENT_BINARY_DIR}/Shared)
   set(ISAKIT_RISCV64_TEST_AST ${shared}/riscv64.msgpack)
   set(ISAKIT_RISCV64_TEST_ENCODINGS ${shared}/riscv64-encodings.json)
+  set(ISAKIT_RISCV32_TEST_ENCODINGS ${shared}/riscv32-encodings.json)
   file(GLOB_RECURSE sail_model CONFIGURE_DEPENDS ${sail_riscv}/model/*)
   file(GLOB sail_spec CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/riscv/*.sail
        ${ISAKIT_SOURCE_DIR}/spec/riscv/*.sail_project)
   add_custom_command(
     OUTPUT ${ISAKIT_RISCV64_TEST_AST} ${ISAKIT_RISCV64_TEST_ENCODINGS}
+           ${ISAKIT_RISCV32_TEST_ENCODINGS}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${shared}
     COMMAND ${ISAKIT_OPAM} exec --switch=isakit-sail --
             sail -plugin ${sail_plugin}
@@ -49,7 +51,9 @@ if(sail_switch)
             --memo-z3-path ${ISAKIT_SOURCE_DIR}/external/sail-riscv-z3-cache
             --isakit -o ${ISAKIT_RISCV64_TEST_AST}
             --isakit-encodings ${ISAKIT_RISCV64_TEST_ENCODINGS}
-            --isakit-encodings-xlen 64 --all-modules riscv.sail_project
+            --isakit-encodings-xlen 64
+            --isakit-encodings ${ISAKIT_RISCV32_TEST_ENCODINGS}
+            --isakit-encodings-xlen 32 --all-modules riscv.sail_project
             ${ISAKIT_SOURCE_DIR}/spec/riscv/isakit.sail_project
     WORKING_DIRECTORY ${sail_riscv}/model
     DEPENDS ${sail_plugin} ${sail_model} ${sail_spec}

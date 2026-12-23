@@ -1,0 +1,14 @@
+; The target riscv32 takes its configuration from its own directory of the
+; sysroot, which includes those of RV64 from the directory above.
+; REQUIRES: riscv-spec
+; RUN: rm -rf %t.root && mkdir -p %t.root/riscv32/configs
+; RUN: cp %riscv_ast %t.root/riscv32/riscv32-1.msgpack
+; RUN: cp %riscv32_encodings %t.root/riscv32/riscv32-1-encodings.json
+; RUN: cp %isakit_src/spec/riscv/*.yaml %t.root/riscv32
+; RUN: cp %isakit_src/spec/riscv/rv32/*.yaml %t.root/riscv32/configs
+; RUN: isakit --sysroot=%t.root --target=riscv32 --inst=00558513 --inst=2021 \
+; RUN:   --emit=lean -o - 2>/dev/null | FileCheck %s
+
+; The compressed jump and link is an instruction of RV32 only.
+; CHECK: PC : BitVec 32
+; CHECK: def C_JAL

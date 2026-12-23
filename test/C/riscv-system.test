@@ -65,7 +65,7 @@
 
 ; The project has the system runtime of RISC-V, the part that every system
 ; runtime shares, and the floating-point cuts of the user-mode one.
-; MAKE: RUNTIME = runtime/riscv64-system/cuts.c runtime/riscv64-system/devices.c runtime/riscv64-system/hart.c runtime/riscv64-system/translate.c runtime/riscv64/float.c runtime/softfloat/extF80_roundToInt.c
+; MAKE: RUNTIME = runtime/riscv-system/cuts.c runtime/riscv-system/devices.c runtime/riscv-system/hart.c runtime/riscv-system/translate.c runtime/riscv/float.c runtime/softfloat/extF80_roundToInt.c
 ; MAKE: all: isakit-system
 
 ; CHECKS: 100 of 100 checks passed

@@ -2,10 +2,10 @@
 # Installs Sail into a dedicated opam switch, builds the isakit Sail plugin,
 # checks it on a small test specification, and serializes the RISC-V Sail model
 # together with the roots of spec/riscv without a configuration, so that every
-# configuration value stays symbolic. It also writes the encoding tree of the
-# model next to the serialized model, and the licence of the model to
-# external/notices/riscv64. With the argument tools, it stops after checking
-# the plugin.
+# configuration value stays symbolic. It also writes the encoding trees of the
+# model for RV64 and RV32 next to the serialized model, and the licence of the
+# model to external/notices/riscv64. With the argument tools, it stops after
+# checking the plugin.
 # Sail requires z3 on the PATH.
 
 set -e
@@ -62,6 +62,8 @@ opam exec --switch="$SWITCH" -- sail -plugin "$PLUGIN" \
     --isakit --isakit-check -o "$ROOT/external/sail-riscv.msgpack" \
     --isakit-encodings "$ROOT/external/sail-riscv-encodings.json" \
     --isakit-encodings-xlen 64 \
+    --isakit-encodings "$ROOT/external/sail-riscv32-encodings.json" \
+    --isakit-encodings-xlen 32 \
     --all-modules riscv.sail_project "$ROOT/spec/riscv/isakit.sail_project"
 
 mkdir -p "$ROOT/external/notices/riscv64"

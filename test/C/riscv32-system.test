@@ -1,0 +1,33 @@
+; The RISC-V system runtime runs a bare-metal program on an RV32 hart, which
+; reads and writes the CSRs that hold the high halves of others and translates
+; addresses with Sv32. The virt machine of QEMU without PMP gives the same
+; output for a program that is built with -DQEMU.
+; REQUIRES: riscv-spec, c-compiler, riscv-cc
+; RUN: rm -rf %t.dir && mkdir -p %t.dir
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv32_encodings \
+; RUN:   --config=%S/Inputs/riscv32-system.yaml --c-project=%t.dir/emu \
+; RUN:   --c-runtime=system --c-checks=100
+; RUN: make -s -j4 -C %t.dir/emu CC="%cc" all check \
+; RUN:   | FileCheck %s --check-prefix=CHECKS
+; RUN: %riscv32_cc -O2 -march=rv32imac_zicsr_zifencei -mcmodel=medany \
+; RUN:   -ffreestanding -fno-builtin -T %S/Inputs/riscv-system/link.ld \
+; RUN:   %S/Inputs/riscv32-system/start.S %S/Inputs/riscv32-system/program.c \
+; RUN:   -o %t.dir/program
+; RUN: %t.dir/emu/isakit-system -n 1000000 %t.dir/program > %t.dir/out.txt
+; RUN: diff %S/Inputs/riscv32-system/expected.txt %t.dir/out.txt
+; RUN: %t.dir/emu/isakit-system -t -n 1000000 %t.dir/program 2>&1 >/dev/null \
+; RUN:   | FileCheck %s --check-prefix=TRACE
+
+; An RV64 program is not one of this hart.
+; RUN: %riscv_cc -march=rv64i -T %S/Inputs/riscv-system/link.ld \
+; RUN:   %S/Inputs/riscv-system/spin.S -o %t.dir/spin
+; RUN: not %t.dir/emu/isakit-system %t.dir/spin 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=WIDTH
+
+; CHECKS: 100 of 100 checks passed
+
+; TRACE: isakit-system: interrupt 7,
+; TRACE: isakit-system: exception 15, value 0x40001000, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} in supervisor mode
+; TRACE: isakit-system: exception 5, value 0x40005000, from 0x{{[0-9a-f]+}} to 0x{{[0-9a-f]+}} in machine mode
+
+; WIDTH: isakit-system: {{.*}}spin is not an RV32 ELF executable

@@ -1,0 +1,40 @@
+# RV32 programs in user mode under Linux, with the instructions of
+# ../linux-user.yaml and the accesses to the high halves of the counters.
+include: [../linux-user.yaml, user.yaml]
+encodings:
+  - encoding: '110010000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_cycleh
+  - encoding: '110010000001 xxxxx 001 xxxxx 1110011'
+    name: csrrw_timeh
+  - encoding: '110010000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_instreth
+  - encoding: '110010000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_cycleh
+  - encoding: '110010000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_timeh
+  - encoding: '110010000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_instreth
+  - encoding: '110010000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_cycleh
+  - encoding: '110010000001 xxxxx 011 xxxxx 1110011'
+    name: csrrc_timeh
+  - encoding: '110010000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_instreth
+  - encoding: '110010000000 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_cycleh
+  - encoding: '110010000001 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_timeh
+  - encoding: '110010000010 xxxxx 101 xxxxx 1110011'
+    name: csrrwi_instreth
+  - encoding: '110010000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_cycleh
+  - encoding: '110010000001 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_timeh
+  - encoding: '110010000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_instreth
+  - encoding: '110010000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_cycleh
+  - encoding: '110010000001 xxxxx 111 xxxxx 1110011'
+    name: csrrci_timeh
+  - encoding: '110010000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_instreth

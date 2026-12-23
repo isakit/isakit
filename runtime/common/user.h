@@ -20,10 +20,19 @@
 #include <stdio.h>
 
 // The guest address space spans [0, GUEST_SIZE) and maps directly onto a
-// reserved range of the host.
+// reserved range of the host. A word is an address or a long of the guest.
+#if ISAKIT_STATE_PC == 32
+typedef uint32_t guest_word;
+#define GUEST_SIZE (UINT64_C(1) << 32)
+#define GUEST_STACK_TOP UINT64_C(0x9d000000)
+#define GUEST_BRK_GAP (UINT64_C(128) << 20)
+#else
+typedef uint64_t guest_word;
 #define GUEST_SIZE (UINT64_C(1) << 36)
-#define GUEST_PAGE UINT64_C(4096)
 #define GUEST_STACK_TOP UINT64_C(0xff0000000)
+#define GUEST_BRK_GAP (UINT64_C(1) << 30)
+#endif
+#define GUEST_PAGE UINT64_C(4096)
 #define GUEST_STACK_SIZE (UINT64_C(8) << 20)
 #define GUEST_MMAP_TOP (GUEST_STACK_TOP - GUEST_STACK_SIZE - GUEST_PAGE)
 

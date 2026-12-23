@@ -1,0 +1,26 @@
+# The instructions of riscv-tests.yaml on an RV32 hart, for riscv32-tests.test,
+# with the accesses to the counters that only its programs hold.
+include: [riscv-tests.yaml, ../../../spec/riscv/rv32/system-roots.yaml]
+encodings:
+  - encoding: '101100000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_minstret
+  - encoding: '101110000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_minstreth
+  - encoding: '101110000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_minstreth
+  - encoding: '110010000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_cycleh
+  - encoding: '110010000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_cycleh
+  - encoding: '110010000000 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_cycleh
+  - encoding: '110010000000 xxxxx 111 xxxxx 1110011'
+    name: csrrci_cycleh
+  - encoding: '110010000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_instreth
+  - encoding: '110010000010 xxxxx 011 xxxxx 1110011'
+    name: csrrc_instreth
+  - encoding: '110010000010 xxxxx 110 xxxxx 1110011'
+    name: csrrsi_instreth
+  - encoding: '110010000010 xxxxx 111 xxxxx 1110011'
+    name: csrrci_instreth

@@ -1,15 +1,15 @@
 //===- main.c - RISC-V user mode of the C runtime -------------------------===//
 //
-// Loads a statically linked RV64 Linux executable into the guest address
-// space, builds its initial stack as the Linux ABI specifies, and runs it on
-// the model one instruction at a time, 16-bit compressed instructions and
+// Loads a statically linked RV64 or RV32 Linux executable into the guest
+// address space, builds its initial stack as the Linux ABI specifies, and runs
+// it on the model one instruction at a time, 16-bit compressed instructions and
 // 32-bit ones. A retired instruction has written the PC, and an environment
 // call from user mode runs the system call on the host and resumes after the
 // instruction.
 //
 //===----------------------------------------------------------------------===//
 
-#include "riscv64.h"
+#include "riscv.h"
 
 #include <elf.h>
 #include <fcntl.h>
@@ -56,11 +56,26 @@
   (GUEST_HWCAP_BIT('a') | GUEST_HWCAP_BIT('c') | GUEST_HWCAP_BIT('i') |        \
    GUEST_HWCAP_BIT('m') | GUEST_HWCAP_F | GUEST_HWCAP_D)
 
+// The width of the registers, and the ELF structures of that width.
+#define XLEN ISAKIT_STATE_PC
+#if XLEN == 32
+#define ELF(type) Elf32_##type
+#define ELF_CLASS ELFCLASS32
+#else
+#define ELF(type) Elf64_##type
+#define ELF_CLASS ELFCLASS64
+#endif
+
 // The exception code of an environment call from user mode.
 #define CAUSE_USER_ECALL 8
 
 const struct guest_abi guest_abi = {
+#if XLEN == 32
+    .machine = "riscv32",
+    .translate_syscall = rv32_translate_syscall,
+#else
     .machine = "riscv64",
+#endif
     .number_register = 17,
     .argument_registers = {10, 11, 12, 13, 14, 15},
     .result_register = 10,
@@ -68,9 +83,10 @@ const struct guest_abi guest_abi = {
     .o_nofollow = 0400000,
     .o_direct = 040000,
     .o_largefile = 0100000,
-    .sigaction_size = 24,
+    // The handler and the flags, which are words, and the mask.
+    .sigaction_size = 2 * sizeof(guest_word) + 8,
     .flush_icache = 259,
-    .arch_syscall = riscv64_syscall,
+    .arch_syscall = riscv_syscall,
 };
 
 // A direct-mapped cache of the roots of instructions, so that an instruction
@@ -99,9 +115,11 @@ _Noreturn void fatal(const char *format, ...) {
 }
 
 // The registers x1 to x31 are separate fields of the state.
-static isakit_b64 *register_field(unsigned n) {
+typedef typeof(((struct isakit_state *)0)->x1) reg;
+
+static reg *register_field(unsigned n) {
   struct isakit_state *s = guest_state;
-  isakit_b64 *fields[32] = {
+  reg *fields[32] = {
       NULL,    &s->x1,  &s->x2,  &s->x3,  &s->x4,  &s->x5,  &s->x6,  &s->x7,
       &s->x8,  &s->x9,  &s->x10, &s->x11, &s->x12, &s->x13, &s->x14, &s->x15,
       &s->x16, &s->x17, &s->x18, &s->x19, &s->x20, &s->x21, &s->x22, &s->x23,
@@ -113,14 +131,14 @@ static isakit_b64 *register_field(unsigned n) {
 uint64_t guest_pc(void) { return guest_state->PC; }
 
 uint64_t guest_register(unsigned n) {
-  isakit_b64 *field = register_field(n);
+  reg *field = register_field(n);
   return field ? (uint64_t)*field : 0;
 }
 
 void guest_set_register(unsigned n, uint64_t value) {
-  isakit_b64 *field = register_field(n);
+  reg *field = register_field(n);
   if (field)
-    *field = value;
+    *field = (reg)value;
 }
 
 struct image {
@@ -143,19 +161,19 @@ static struct image load_elf(const char *path) {
     fatal("cannot read %s", path);
   close(fd);
 
-  Elf64_Ehdr *eh = (Elf64_Ehdr *)file;
+  ELF(Ehdr) *eh = (ELF(Ehdr) *)file;
   if (size < sizeof *eh || memcmp(eh->e_ident, ELFMAG, SELFMAG) ||
-      eh->e_ident[EI_CLASS] != ELFCLASS64 || eh->e_machine != EM_RISCV)
-    fatal("%s is not an RV64 ELF executable", path);
+      eh->e_ident[EI_CLASS] != ELF_CLASS || eh->e_machine != EM_RISCV)
+    fatal("%s is not an RV%d ELF executable", path, XLEN);
   if (eh->e_phoff > size ||
-      (uint64_t)eh->e_phnum * sizeof(Elf64_Phdr) > size - eh->e_phoff)
+      (uint64_t)eh->e_phnum * sizeof(ELF(Phdr)) > size - eh->e_phoff)
     fatal("%s has program headers outside the file", path);
   if (eh->e_type != ET_EXEC && eh->e_type != ET_DYN)
     fatal("%s is not an executable", path);
   uint64_t base = eh->e_type == ET_DYN ? GUEST_PIE_BASE : 0;
 
   struct image image = {base + eh->e_entry, 0, eh->e_phnum, 0};
-  Elf64_Phdr *ph = (Elf64_Phdr *)(file + eh->e_phoff);
+  ELF(Phdr) *ph = (ELF(Phdr) *)(file + eh->e_phoff);
   for (unsigned i = 0; i < eh->e_phnum; ++i) {
     if (ph[i].p_type == PT_INTERP)
       fatal("%s is dynamically linked, which user mode does not support", path);
@@ -212,9 +230,9 @@ static uint64_t build_stack(const struct image *image, int argc, char **argv,
   uint64_t random_address = push(&sp, random_bytes, 16);
   sp &= ~UINT64_C(15);
 
-  uint64_t auxv[][2] = {
+  guest_word auxv[][2] = {
       {AT_PHDR, image->phdr},
-      {AT_PHENT, sizeof(Elf64_Phdr)},
+      {AT_PHENT, sizeof(ELF(Phdr))},
       {AT_PHNUM, image->phnum},
       {AT_PAGESZ, GUEST_PAGE},
       {AT_BASE, 0},
@@ -232,17 +250,17 @@ static uint64_t build_stack(const struct image *image, int argc, char **argv,
       {AT_NULL, 0},
   };
   uint64_t words = 1 + (uint64_t)argc + 1 + (uint64_t)envc + 1 +
-                   sizeof auxv / sizeof(uint64_t);
-  sp -= words * 8;
+                   sizeof auxv / sizeof(guest_word);
+  sp -= words * sizeof(guest_word);
   sp &= ~UINT64_C(15);
-  uint64_t *stack = guest_pointer(sp, words * 8);
+  guest_word *stack = guest_pointer(sp, words * sizeof(guest_word));
   uint64_t k = 0;
-  stack[k++] = (uint64_t)argc;
+  stack[k++] = (guest_word)argc;
   for (int i = 0; i < argc; ++i)
-    stack[k++] = args[i];
+    stack[k++] = (guest_word)args[i];
   stack[k++] = 0;
   for (int i = 0; i < envc; ++i)
-    stack[k++] = envs[i];
+    stack[k++] = (guest_word)envs[i];
   stack[k++] = 0;
   memcpy(stack + k, auxv, sizeof auxv);
   free(args);

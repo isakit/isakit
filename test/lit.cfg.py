@@ -139,6 +139,7 @@ if config.riscv64_ast:
     config.available_features.add("riscv-spec")
     config.substitutions.append(("%riscv_ast", config.riscv64_ast))
     config.substitutions.append(("%riscv_encodings", config.riscv64_encodings))
+    config.substitutions.append(("%riscv32_encodings", config.riscv32_encodings))
 
 # Generated C models compile with a compiler that supports C23 bit-precise
 # integers. Clang limits them to 128 bits on AArch64 without the flag.
@@ -189,7 +190,7 @@ if platform.system() == "Linux" and platform.machine() == "x86_64":
         config.available_features.add("x86_64-avx512")
 
 # The RISC-V user-mode runtime runs programs that clang builds for RV64 and
-# lld links.
+# RV32 and lld links.
 if cc and shutil.which("ld.lld"):
     probe = subprocess.run(
         [cc, "--target=riscv64-linux-gnu", "-c", "-x", "assembler", "-", "-o",
@@ -200,13 +201,14 @@ if cc and shutil.which("ld.lld"):
     )
     if probe.returncode == 0:
         config.available_features.add("riscv-cc")
-        config.substitutions.append(
-            (
-                "%riscv_cc",
-                cc + " --target=riscv64-linux-gnu -mabi=lp64 -mno-relax"
-                " -nostdlib -static -fuse-ld=lld",
+        for name, xlen, abi in (("%riscv_cc", 64, "lp64"), ("%riscv32_cc", 32, "ilp32")):
+            config.substitutions.append(
+                (
+                    name,
+                    cc + f" --target=riscv{xlen}-linux-gnu -mabi={abi} -mno-relax"
+                    " -nostdlib -static -fuse-ld=lld",
+                )
             )
-        )
 
 # The programs of riscv-tests run on the system-mode runtime after
 # setup-riscv-tests.sh has checked them out.

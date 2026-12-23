@@ -504,10 +504,10 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
   const ObjectFile &file = *binary->getBinary();
   auto *elf = dyn_cast<ELFObjectFileBase>(&file);
   Triple::ArchType arch = file.getArch();
-  if (!elf || (arch != Triple::aarch64 && arch != Triple::riscv64 &&
-               arch != Triple::x86_64))
+  if (!elf || (arch != Triple::aarch64 && arch != Triple::riscv32 &&
+               arch != Triple::riscv64 && arch != Triple::x86_64))
     return error("not a little-endian AArch64, RISC-V, or x86-64 ELF file");
-  bool riscv = arch == Triple::riscv64;
+  bool riscv = arch == Triple::riscv32 || arch == Triple::riscv64;
   bool x86 = arch == Triple::x86_64;
   unsigned align = x86 ? 1 : riscv ? 2 : 4;
   for (const ELFSymbolRef &symbol : elf->symbols()) {
@@ -847,7 +847,7 @@ static Expected<std::vector<uint8_t>> parseInst(StringRef arch,
   uint64_t word;
   if (hex.getAsInteger(16, word) || word > 0xffffffff)
     return error("larger than 32 bits");
-  bool compressed = arch == "riscv64" && (word & 3) != 3;
+  bool compressed = arch.starts_with("riscv") && (word & 3) != 3;
   if (compressed && word > 0xffff)
     return error("a compressed instruction, whose two lowest bits are not "
                  "both set, has 16 bits");
@@ -874,7 +874,7 @@ makeInstruction(StringRef arch, ArrayRef<uint8_t> bytes) {
       return error("are not a complete instruction");
     if (*length != bytes.size())
       return error("hold an instruction of " + Twine(*length) + " bytes");
-  } else if (arch == "riscv64") {
+  } else if (arch.starts_with("riscv")) {
     bool compressed = (bytes[0] & 3) != 3;
     if ((bytes[0] & 0x1f) == 0x1f)
       return error("are an instruction longer than 32 bits");
@@ -1176,12 +1176,12 @@ static bool isIntelFile(StringRef path) {
          object.Raw == isakit::intel::serializationMagic;
 }
 
-/// Returns the guest architecture of the runtime of the specification:
-/// RISC-V for a Sail specification, x86-64 for an ISA AST of iii, and
-/// AArch64 otherwise.
+/// Returns the directory of the runtime for the architecture of the
+/// specification: RISC-V for a Sail specification, x86-64 for an ISA AST of
+/// iii, and AArch64 otherwise.
 static StringRef guestArch() {
   if (isSailFile(specFilename))
-    return "riscv64";
+    return "riscv";
   if (isIntelFile(specFilename))
     return "x86_64";
   return "aarch64";
@@ -1398,10 +1398,10 @@ static bool inRuntime(StringRef file) {
   StringRef arch = guestArch();
   StringRef part = *sys::path::begin(file);
   if (part == "softfloat")
-    return arch == "riscv64" || arch == "x86_64";
+    return arch == "riscv" || arch == "x86_64";
   if (cRuntime == Runtime::System) {
     static const StringSet<> shared = {
-        "aarch64/atomic.h", "riscv64/float.c", "x86_64/cpuid.c",
+        "aarch64/atomic.h", "riscv/float.c", "x86_64/cpuid.c",
         "x86_64/cpuid.h",   "x86_64/decode.c", "x86_64/decode.h",
         "x86_64/float.c",   "x86_64/x87.c"};
     return part == "system" || part == (arch + "-system").str() ||

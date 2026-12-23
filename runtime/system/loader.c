@@ -50,25 +50,34 @@ void *ram_pointer(uint64_t address, uint64_t size) {
   return NULL;
 }
 
+// The ELF structures of the width of the guest.
+#if ISAKIT_STATE_PC == 32
+#define ELF(type) Elf32_##type
+#define ELF_CLASS ELFCLASS32
+#else
+#define ELF(type) Elf64_##type
+#define ELF_CLASS ELFCLASS64
+#endif
+
 // Whether an offset in a file is that of an aligned structure.
-static int aligned(uint64_t offset) { return offset % 8 == 0; }
+static int aligned(uint64_t offset) { return offset % sizeof(ELF(Addr)) == 0; }
 
 // Returns the address of the symbol tohost, or 0 when the file has none.
 static uint64_t find_tohost(const uint8_t *file, uint64_t size) {
-  const Elf64_Ehdr *eh = (const Elf64_Ehdr *)file;
+  const ELF(Ehdr) *eh = (const ELF(Ehdr) *)file;
   if (eh->e_shoff > size || !aligned(eh->e_shoff) ||
-      (uint64_t)eh->e_shnum * sizeof(Elf64_Shdr) > size - eh->e_shoff)
+      (uint64_t)eh->e_shnum * sizeof(ELF(Shdr)) > size - eh->e_shoff)
     return 0;
-  const Elf64_Shdr *sh = (const Elf64_Shdr *)(file + eh->e_shoff);
+  const ELF(Shdr) *sh = (const ELF(Shdr) *)(file + eh->e_shoff);
   for (unsigned i = 0; i < eh->e_shnum; ++i) {
     if (sh[i].sh_type != SHT_SYMTAB || sh[i].sh_link >= eh->e_shnum)
       continue;
-    const Elf64_Shdr *str = &sh[sh[i].sh_link];
+    const ELF(Shdr) *str = &sh[sh[i].sh_link];
     if (sh[i].sh_offset > size || !aligned(sh[i].sh_offset) ||
         sh[i].sh_size > size - sh[i].sh_offset || str->sh_offset > size ||
         str->sh_size > size - str->sh_offset)
       continue;
-    const Elf64_Sym *symbols = (const Elf64_Sym *)(file + sh[i].sh_offset);
+    const ELF(Sym) *symbols = (const ELF(Sym) *)(file + sh[i].sh_offset);
     const char *names = (const char *)file + str->sh_offset;
     static const char name[] = "tohost";
     for (uint64_t k = 0; k < sh[i].sh_size / sizeof *symbols; ++k)
@@ -82,7 +91,7 @@ static uint64_t find_tohost(const uint8_t *file, uint64_t size) {
 
 // Returns the physical address of a virtual address in a segment of an
 // executable, or the address itself when no segment holds it.
-static uint64_t physical_address(const Elf64_Phdr *ph, unsigned count,
+static uint64_t physical_address(const ELF(Phdr) * ph, unsigned count,
                                  uint64_t address) {
   for (unsigned i = 0; i < count; ++i)
     if (ph[i].p_type == PT_LOAD && address - ph[i].p_vaddr < ph[i].p_memsz)
@@ -146,16 +155,16 @@ void load_image(const char *path, uint64_t address) {
 // Loads the segments of an executable at their physical addresses and
 // returns the physical address of its entry point.
 static struct program load_elf(const char *path, uint8_t *file, uint64_t size) {
-  Elf64_Ehdr *eh = (Elf64_Ehdr *)file;
+  ELF(Ehdr) *eh = (ELF(Ehdr) *)file;
   if (size < sizeof *eh || memcmp(eh->e_ident, ELFMAG, SELFMAG) ||
-      eh->e_ident[EI_CLASS] != ELFCLASS64 ||
+      eh->e_ident[EI_CLASS] != ELF_CLASS ||
       eh->e_machine != machine.elf_machine ||
       (eh->e_type != ET_EXEC && eh->e_type != ET_DYN))
     fatal("%s is not an %s ELF executable", path, machine.architecture);
   if (eh->e_phoff > size || !aligned(eh->e_phoff) ||
-      (uint64_t)eh->e_phnum * sizeof(Elf64_Phdr) > size - eh->e_phoff)
+      (uint64_t)eh->e_phnum * sizeof(ELF(Phdr)) > size - eh->e_phoff)
     fatal("%s has malformed program headers", path);
-  Elf64_Phdr *ph = (Elf64_Phdr *)(file + eh->e_phoff);
+  ELF(Phdr) *ph = (ELF(Phdr) *)(file + eh->e_phoff);
   uint64_t lowest = UINT64_MAX;
   for (unsigned i = 0; i < eh->e_phnum; ++i)
     if (ph[i].p_type == PT_LOAD && ph[i].p_paddr < lowest)
@@ -179,7 +188,7 @@ static struct program load_elf(const char *path, uint8_t *file, uint64_t size) {
   uint64_t tohost = machine.has_tohost ? find_tohost(file, size) : 0;
   if (tohost) {
     tohost = bias + physical_address(ph, eh->e_phnum, tohost);
-    if (!aligned(tohost) || !ram_pointer(tohost, 8))
+    if (tohost % 8 || !ram_pointer(tohost, 8))
       fatal("%s has the symbol tohost at 0x%llx, which is not a word of RAM",
             path, (unsigned long long)tohost);
   }

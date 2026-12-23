@@ -97,10 +97,17 @@ directly onto a reserved host range and implements Linux system calls on the
 host. Each architecture directory has `main.c` (loader, initial stack, step
 loop), `cuts.c` (memory, system registers, exception and system call cuts), and
 architecture-specific files such as the floating-point cuts (`float.c`),
-`riscv64/hwprobe.c`, and for x86-64 the x87 operations (`x87.c`), the values of
+`riscv/hwprobe.c`, and for x86-64 the x87 operations (`x87.c`), the values of
 CPUID (`cpuid.c`), and the decoder (`decode.c`), which removes the prefixes that
 have no effect. The simulator tests in `test/C` (`user-mode.test`,
-`riscv-user.test`, `x86-user.test`) run programs through generated models.
+`riscv-user.test`, `riscv32-user.test`, `x86-user.test`) run programs through
+generated models.
+
+The header of a model defines `ISAKIT_STATE_<name>` for each part of its state,
+as the width of a bitvector and 1 otherwise. The RISC-V runtimes serve RV64 and
+RV32, and take XLEN from `ISAKIT_STATE_PC`, as do the ELF loaders and the parts
+of `runtime/common` that depend on the size of a word of the guest.
+`riscv/syscall32.c` translates the system calls of RV32 that differ.
 
 `--c-runtime=system` selects the system-mode runtime, which consists of
 `runtime/system` and a directory for the architecture. `runtime/system` serves
@@ -109,10 +116,10 @@ loads ELF files and Linux images, `console.c` connects the serial port to a
 terminal, and `serial.c` is the 16550 serial port of RISC-V and x86-64. The
 directory of the architecture defines the `machine_*` functions of `system.h`.
 
-`runtime/riscv64-system` is the RISC-V part, which also takes `riscv64/float.c`
-from the user-mode runtime. It calls the roots of `spec/riscv/system-roots.yaml`
-for the architecture, so that traps, interrupts, and page walks are those of the
-model:
+`runtime/riscv-system` is the RISC-V part, which also takes `riscv/float.c` from
+the user-mode runtime. It calls the roots of `spec/riscv/system-roots.yaml`, or
+of the one in `rv32`, for the architecture, so that traps, interrupts, and page
+walks are those of the model:
 
 * `hart.c` runs the step loop. An exception, from a fetch, the `isakit_trap`
   cut, or an instruction that the model does not decode, goes to
@@ -191,12 +198,13 @@ model:
 * `cuts.c` defines the cuts.
 
 `test/C/riscv-system.test`, `test/C/arm-system.test`,
-`test/C/arm-hypervisor.test`, `test/C/arm-monitor.test`, and
-`test/C/x86-system.test` run programs of their own, and
-`test/C/riscv-tests.test` the programs of riscv-tests. The programs of the
-AArch64 tests also run on the `virt` machine of QEMU, whose memory map the
-runtime has, so that QEMU can serve as a reference (with `-M
-virt,virtualization=on,gic-version=3` for the hypervisor, and `secure=on` too
-for the monitor). The isakit-test-suite repository boots Linux on every
+`test/C/riscv32-system.test`, `test/C/arm-hypervisor.test`,
+`test/C/arm-monitor.test`, and `test/C/x86-system.test` run programs of their
+own, and `test/C/riscv-tests.test` and `test/C/riscv32-tests.test` the programs
+of riscv-tests. The programs of the AArch64 tests also run on the `virt` machine
+of QEMU, whose memory map the runtime has, so that QEMU can serve as a reference
+(with `-M virt,virtualization=on,gic-version=3` for the hypervisor, and
+`secure=on` too for the monitor). The RV32 one runs there with `-M virt -cpu
+rv32,pmp=off`. The isakit-test-suite repository boots Linux on every
 architecture (`make check-linux ARCH=aarch64`), and a virtual machine of KVM
 (`make check-kvm`) and Trusted Firmware-A (`make check-firmware`) on AArch64.

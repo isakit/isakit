@@ -74,10 +74,16 @@ private:
 static Expected<std::string> features(StringRef arch) {
   if (arch == "aarch64")
     return std::string("+all");
-  if (arch != "riscv64")
+  if (!arch.starts_with("riscv"))
     return std::string();
+  // RV32 has no profile, so it takes the scalar extensions of its hart.
+  StringRef extensions =
+      arch == "riscv64" ? "rva23u64"
+                        : "rv32gc_zba_zbb_zbs_zicond_zcb_zimop_zcmop_zfa_"
+                          "zfhmin_zicbom_zicbop_zicboz_zihintpause_"
+                          "zihintntl_zawrs";
   Expected<std::unique_ptr<RISCVISAInfo>> info =
-      RISCVISAInfo::parseArchString("rva23u64", false);
+      RISCVISAInfo::parseArchString(extensions, false);
   if (!info)
     return info.takeError();
   std::string text = "+exact-asm";
@@ -97,7 +103,8 @@ isakit::assemble(StringRef arch, StringRef source, StringRef name) {
     InitializeAllTargetMCs();
     InitializeAllAsmParsers();
   });
-  if (arch != "aarch64" && arch != "riscv64" && arch != "x86_64")
+  if (arch != "aarch64" && arch != "riscv32" && arch != "riscv64" &&
+      arch != "x86_64")
     return error("no assembler for the architecture " + arch);
   Triple triple(arch + "-unknown-linux-gnu");
   std::string message;

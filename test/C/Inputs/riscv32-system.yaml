@@ -1,0 +1,43 @@
+# The instructions of the program of riscv32-system.test: those of
+# riscv-system.yaml on an RV32 hart, with the accesses to the CSRs of the
+# counters and of the high halves of others that the program names.
+include: [riscv-system.yaml, ../../../spec/riscv/rv32/system-roots.yaml]
+encodings:
+  - encoding: '000100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_sstatus
+  - encoding: '000100000000 xxxxx 011 xxxxx 1110011'
+    name: csrrc_sstatus
+  - encoding: '001100000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_misa
+  - encoding: '001100100000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcountinhibit
+  - encoding: '001101000100 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mip
+  - encoding: '101100000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcycle
+  - encoding: '101100000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcycle
+  - encoding: '001100010000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mstatush
+  - encoding: '001100010000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mstatush
+  - encoding: '001100010010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_medelegh
+  - encoding: '001100010010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_medelegh
+  - encoding: '101110000000 xxxxx 001 xxxxx 1110011'
+    name: csrrw_mcycleh
+  - encoding: '101110000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mcycleh
+  - encoding: '101110000010 xxxxx 001 xxxxx 1110011'
+    name: csrrw_minstreth
+  - encoding: '101110000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_minstreth
+  - encoding: '101110000011 xxxxx 010 xxxxx 1110011'
+    name: csrrs_mhpmcounter3h
+  - encoding: '110010000000 xxxxx 010 xxxxx 1110011'
+    name: csrrs_cycleh
+  - encoding: '110010000001 xxxxx 010 xxxxx 1110011'
+    name: csrrs_timeh
+  - encoding: '110010000010 xxxxx 010 xxxxx 1110011'
+    name: csrrs_instreth

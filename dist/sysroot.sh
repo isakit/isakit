@@ -16,9 +16,10 @@
 #
 # Environment:
 #   ARCHS           architectures of the sysroot, a list of aarch64, riscv64,
-#                   and x86_64, all three by default
+#                   riscv32, and x86_64, all of them by default
 #   ISAKIT_AARCH64_AST, ISAKIT_AARCH64_ENCODINGS, ISAKIT_AARCH64_NOTICES,
 #   ISAKIT_RISCV64_AST, ISAKIT_RISCV64_ENCODINGS, ISAKIT_RISCV64_NOTICES,
+#   ISAKIT_RISCV32_ENCODINGS,
 #   ISAKIT_X86_64_AST, ISAKIT_X86_64_ENCODINGS, ISAKIT_X86_64_NOTICES
 #                   files and notice directories that the assemble step
 #                   copies, the outputs of the setup scripts in external by
@@ -35,12 +36,13 @@ ISAKIT_AARCH64_AST=${ISAKIT_AARCH64_AST:-$SOURCE_DIR/external/aarch64.msgpack}
 ISAKIT_AARCH64_ENCODINGS=${ISAKIT_AARCH64_ENCODINGS:-$SOURCE_DIR/external/aarch64-encodings.json}
 ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
 ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
+ISAKIT_RISCV32_ENCODINGS=${ISAKIT_RISCV32_ENCODINGS:-$SOURCE_DIR/external/sail-riscv32-encodings.json}
 ISAKIT_X86_64_AST=${ISAKIT_X86_64_AST:-$SOURCE_DIR/external/x86_64.msgpack}
 ISAKIT_X86_64_ENCODINGS=${ISAKIT_X86_64_ENCODINGS:-$SOURCE_DIR/external/x86_64-encodings.json}
 ISAKIT_AARCH64_NOTICES=${ISAKIT_AARCH64_NOTICES:-$SOURCE_DIR/external/notices/aarch64}
 ISAKIT_RISCV64_NOTICES=${ISAKIT_RISCV64_NOTICES:-$SOURCE_DIR/external/notices/riscv64}
 ISAKIT_X86_64_NOTICES=${ISAKIT_X86_64_NOTICES:-$SOURCE_DIR/external/notices/x86_64}
-ARCHS=${ARCHS:-aarch64 riscv64 x86_64}
+ARCHS=${ARCHS:-aarch64 riscv64 riscv32 x86_64}
 
 if [ $# -eq 0 ]; then
     echo "usage: $0 DIR [setup|assemble...]" >&2
@@ -59,11 +61,15 @@ release() {
 }
 
 setup() {
-    local arch
+    local arch sail=
     for arch in $ARCHS; do
         case $arch in
         aarch64) "$SOURCE_DIR/setup-aslref.sh" ;;
-        riscv64) "$SOURCE_DIR/setup-sail.sh" ;;
+        riscv64 | riscv32)
+            # One run serves both.
+            [ -n "$sail" ] || "$SOURCE_DIR/setup-sail.sh"
+            sail=1
+            ;;
         x86_64) "$SOURCE_DIR/setup-intel.sh" ;;
         *)
             echo "error: unknown architecture $arch" >&2
@@ -108,6 +114,14 @@ assemble() {
             install_arch riscv64 "$(release ISAKIT_RISCV64_RELEASE)" \
                 "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS" \
                 "$ISAKIT_RISCV64_NOTICES" riscv
+            ;;
+        riscv32)
+            # RV32 has the model of RV64, and its configurations include those of
+            # RV64 from the directory above theirs.
+            install_arch riscv32 "$(release ISAKIT_RISCV64_RELEASE)" \
+                "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV32_ENCODINGS" \
+                "$ISAKIT_RISCV64_NOTICES" riscv/rv32
+            install -m 644 "$SOURCE_DIR"/spec/riscv/*.yaml "$DIR/riscv32"
             ;;
         x86_64)
             install_arch x86_64 "$(release ISAKIT_X86_64_RELEASE)" \

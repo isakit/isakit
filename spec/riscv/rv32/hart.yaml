@@ -1,0 +1,31 @@
+# The hart of ../hart.yaml with an XLEN of 32 bits, an RV32GC hart. It has the
+# compressed single-precision loads and stores of Zcf, and Sv32 instead of Sv39
+# with physical addresses of 34 bits. The widths that depend on XLEN are those
+# of the default RV32 configuration of sail-riscv.
+include: ../hart.yaml
+pinned:
+  misa.bits: '01000000000101000001000100101111'
+  hstatus.bits: '0000000000000000000000000000000100000000000000000000000000000000'
+  config.base.mideleg.delegatable_bits: '00000000000000000010001000100010'
+  config.base.mideleg.read_only_one_bits: '00000000000000000000000000000000'
+  config.base.xlen: '32'
+  config.extensions.H.geilen: '31'
+  config.extensions.H.hgatp_modes.Sv32x4: 'true'
+  config.extensions.H.hgatp_modes.Sv39x4: 'false'
+  config.extensions.H.hgatp_modes.Sv48x4: 'false'
+  config.extensions.H.hgatp_modes.Sv57x4: 'false'
+  config.extensions.H.vsatp_modes.Sv32: 'true'
+  config.extensions.H.vsatp_modes.Sv39: 'false'
+  config.extensions.H.vsatp_modes.Sv48: 'false'
+  config.extensions.H.vsatp_modes.Sv57: 'false'
+  config.extensions.Sdtrig.hcontext.width: '7'
+  config.extensions.Sdtrig.scontext.width: '16'
+  config.extensions.Sdtrig.textra.mhvalue_len: '6'
+  config.extensions.Sdtrig.textra.svalue_len: '16'
+  config.extensions.Stateen.mstateen0.P1P13: 'CSRBit_Writable'
+  config.extensions.Sv32.supported: 'true'
+  config.extensions.Sv39.supported: 'false'
+  config.extensions.Zcf.supported: 'true'
+  config.memory.asidlen: '9'
+  config.memory.physaddr_bits: '34'
+  config.memory.vmidlen: '7'

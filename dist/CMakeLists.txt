@@ -32,13 +32,26 @@ function(isakit_copy_resource from to)
 endfunction()
 
 # Copies the notices that a setup script wrote to external/notices/ARCH into
-# the notices directory of the architecture in the sysroot.
+# the notices directory of the architecture in the sysroot, or of the one that
+# another argument names.
 function(isakit_copy_notices arch)
+  set(to ${arch} ${ARGN})
+  list(GET to -1 to)
   file(GLOB notices CONFIGURE_DEPENDS
        ${ISAKIT_SOURCE_DIR}/external/notices/${arch}/*)
   foreach(file ${notices})
     get_filename_component(name ${file} NAME)
-    isakit_copy_resource(${file} sysroot/${arch}/notices/${name})
+    isakit_copy_resource(${file} sysroot/${to}/notices/${name})
+  endforeach()
+  set(resources ${resources} PARENT_SCOPE)
+endfunction()
+
+# Copies the configurations in a directory of spec.
+function(isakit_copy_configs from to)
+  file(GLOB files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/${from}
+       CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/${from}/*.yaml)
+  foreach(file ${files})
+    isakit_copy_resource(${ISAKIT_SOURCE_DIR}/spec/${from}/${file} ${to}/${file})
   endforeach()
   set(resources ${resources} PARENT_SCOPE)
 endfunction()
@@ -95,28 +108,31 @@ set(ISAKIT_RISCV64_AST "${ISAKIT_SOURCE_DIR}/external/sail-riscv.msgpack"
     CACHE FILEPATH "Serialized AST of the RISC-V specification")
 set(ISAKIT_RISCV64_ENCODINGS
     "${ISAKIT_SOURCE_DIR}/external/sail-riscv-encodings.json" CACHE FILEPATH
-    "Encoding tree of the RISC-V specification")
+    "Encoding tree of the RISC-V specification for RV64")
+set(ISAKIT_RISCV32_ENCODINGS
+    "${ISAKIT_SOURCE_DIR}/external/sail-riscv32-encodings.json" CACHE FILEPATH
+    "Encoding tree of the RISC-V specification for RV32")
 
-set(riscv64_dir sysroot/riscv64)
-file(GLOB config_files RELATIVE ${ISAKIT_SOURCE_DIR}/spec/riscv
-     CONFIGURE_DEPENDS ${ISAKIT_SOURCE_DIR}/spec/riscv/*.yaml)
-foreach(file ${config_files})
-  isakit_copy_resource(${ISAKIT_SOURCE_DIR}/spec/riscv/${file}
-                       ${riscv64_dir}/configs/${file})
+# setup-sail.sh serializes the sail-riscv model, which RV64 and RV32 share, and
+# extracts an encoding tree for each. The configurations of RV32 include those of
+# RV64 from the directory above theirs, which is that of the architecture.
+isakit_copy_configs(riscv sysroot/riscv64/configs)
+isakit_copy_configs(riscv sysroot/riscv32)
+isakit_copy_configs(riscv/rv32 sysroot/riscv32/configs)
+foreach(xlen 64 32)
+  set(dir sysroot/riscv${xlen})
+  if(EXISTS ${ISAKIT_RISCV64_AST} AND EXISTS ${ISAKIT_RISCV${xlen}_ENCODINGS})
+    set(name riscv${xlen}-${ISAKIT_RISCV64_RELEASE})
+    isakit_copy_resource(${ISAKIT_RISCV64_AST} ${dir}/${name}.msgpack)
+    isakit_copy_resource(${ISAKIT_RISCV${xlen}_ENCODINGS}
+                         ${dir}/${name}-encodings.json)
+    isakit_copy_notices(riscv64 riscv${xlen})
+  else()
+    message(STATUS "The RV${xlen} specification is not in the default sysroot: "
+                   "set ISAKIT_RISCV64_AST and ISAKIT_RISCV${xlen}_ENCODINGS or "
+                   "run setup-sail.sh")
+  endif()
 endforeach()
-
-# setup-sail.sh serializes the sail-riscv model and extracts its encoding tree.
-if(EXISTS ${ISAKIT_RISCV64_AST} AND EXISTS ${ISAKIT_RISCV64_ENCODINGS})
-  isakit_copy_resource(${ISAKIT_RISCV64_AST}
-    ${riscv64_dir}/riscv64-${ISAKIT_RISCV64_RELEASE}.msgpack)
-  isakit_copy_resource(${ISAKIT_RISCV64_ENCODINGS}
-    ${riscv64_dir}/riscv64-${ISAKIT_RISCV64_RELEASE}-encodings.json)
-  isakit_copy_notices(riscv64)
-else()
-  message(STATUS "The RISC-V specification is not in the default sysroot: "
-                 "set ISAKIT_RISCV64_AST and ISAKIT_RISCV64_ENCODINGS or run "
-                 "setup-sail.sh")
-endif()
 
 set(ISAKIT_X86_64_RELEASE "1.92.4" CACHE STRING
     "Release of the x86-64 specification in the default sysroot, the ia-spec release of the SDM checkout")

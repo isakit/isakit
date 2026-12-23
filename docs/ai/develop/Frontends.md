@@ -12,7 +12,7 @@ the ASTs, which is how the readers are tested against the tools' own printers.
 | Language | Arm ASL | Intel ISL | Sail |
 | Tool | `aslref` from the fork `isakit/herdtools7` | `iii-serialize`, built against `IntelLabs/isa-tools` | `sail` 0.20.3 with `sail-plugin/` |
 | Setup | `setup-aslref.sh` | `setup-intel.sh` | `setup-sail.sh` |
-| Output in `external/` | `aarch64.msgpack`, `aarch64-encodings.json` | `x86_64.msgpack`, `x86_64-encodings.json` | `sail-riscv.msgpack`, `sail-riscv-encodings.json` |
+| Output in `external/` | `aarch64.msgpack`, `aarch64-encodings.json` | `x86_64.msgpack`, `x86_64-encodings.json` | `sail-riscv.msgpack`, `sail-riscv-encodings.json`, `sail-riscv32-encodings.json` |
 | Floating point | in the specification | cut, computed by SoftFloat | cut, computed by SoftFloat |
 
 Each setup script pins the commits it uses and writes the license notices of
@@ -134,7 +134,9 @@ a target that applies a chosen sequence of Sail rewrites (removing mappings,
 string patterns, `undefined`, and compound assignments) and serializes the
 rewritten typed AST (`dump.ml`, `encode.ml`). With `--isakit-encodings FILE`
 it also writes the encoding tree derived from the decoder (`encodings.ml`,
-`decode.ml`). The plugin must be built against the same `libsail` as the
+`decode.ml`), without the encodings that the XLEN of a following
+`--isakit-encodings-xlen` does not have. Several of them write several trees,
+and `setup-sail.sh` writes one for RV64 and one for RV32. The plugin must be built against the same `libsail` as the
 `sail` binary, which the opam switch `isakit-sail` provides. Serialization uses
 sail-riscv's strict flags and needs `z3` on the PATH.
 
@@ -159,6 +161,11 @@ translation, and the implemented fields of the status registers as inputs.
 `linux-user.yaml` and `linux-system.yaml` select the instructions that Linux
 runs in each, and for a system the Zicsr instructions on every CSR that the
 hart implements.
+
+`spec/riscv/rv32` has the configurations of an RV32GC hart with the same names.
+Each includes the one above it and `rv32/hart.yaml`, which replaces the values
+that depend on XLEN, as a value has the width of its register. They add the CSRs
+that hold the high halves of others, and need the encoding tree for RV32.
 
 The serializer records, for every call, the instantiation of the callee's type
 variables that the type checker inferred, and the importer specializes a

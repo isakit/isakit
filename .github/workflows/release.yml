@@ -120,6 +120,7 @@ jobs:
             FRONTEND_DIR="$RUNNER_TEMP/frontend" \
             ISAKIT_RISCV64_AST="$PWD/sail-riscv.msgpack" \
             ISAKIT_RISCV64_ENCODINGS="$PWD/sail-riscv-encodings.json" \
+            ISAKIT_RISCV32_ENCODINGS="$PWD/sail-riscv32-encodings.json" \
             ISAKIT_RISCV64_NOTICES="$PWD/notices/riscv64" \
             dist/release.sh isakit package
 

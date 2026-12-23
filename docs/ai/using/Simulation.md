@@ -58,7 +58,7 @@ include `system-roots.yaml`, as `linux-system.yaml` does.
 
 The isakit-test-suite repository builds a kernel and a root file system for each
 machine, with the device tree of the AArch64 and RISC-V ones, and boots Linux to
-a shell with `make linux ARCH=aarch64`, or `riscv64` or `x86_64`.
+a shell with `make linux ARCH=aarch64`, or `riscv64`, `riscv32`, or `x86_64`.
 
 The AArch64 configuration `linux-system-el2.yaml` gives the processor EL2,
 without the virtualization host extensions. The simulator then starts at EL2,
@@ -99,6 +99,10 @@ raw image:
 ```
 ./rv64-sys/isakit-system -d machine.dtb -l 0x80200000:Image fw_jump.elf
 ```
+
+With `--target=riscv32` and `riscv32/configs/linux-system.yaml`, the machine is
+the same with an RV32 hart, whose supervisor mode has Sv32. OpenSBI starts the
+kernel at `0x80400000` on it.
 
 A program powers the machine off by writing `0x5555` to the test finisher at
 `0x100000`.

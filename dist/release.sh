@@ -25,8 +25,9 @@
 #                   WORK_DIR/frontend by default
 #   ISAKIT_RISCV64_AST  serialized RISC-V specification to bundle,
 #                   external/sail-riscv.msgpack by default
-#   ISAKIT_RISCV64_ENCODINGS  encoding tree of the RISC-V specification to
-#                   bundle, external/sail-riscv-encodings.json by default
+#   ISAKIT_RISCV64_ENCODINGS, ISAKIT_RISCV32_ENCODINGS  encoding trees of the
+#                   RISC-V specification to bundle, sail-riscv-encodings.json
+#                   and sail-riscv32-encodings.json in external by default
 #   ISAKIT_RISCV64_NOTICES  directory of the notices of the RISC-V
 #                   specification to bundle, external/notices/riscv64 by
 #                   default
@@ -64,6 +65,7 @@ else
 fi
 ISAKIT_RISCV64_AST=${ISAKIT_RISCV64_AST:-$SOURCE_DIR/external/sail-riscv.msgpack}
 ISAKIT_RISCV64_ENCODINGS=${ISAKIT_RISCV64_ENCODINGS:-$SOURCE_DIR/external/sail-riscv-encodings.json}
+ISAKIT_RISCV32_ENCODINGS=${ISAKIT_RISCV32_ENCODINGS:-$SOURCE_DIR/external/sail-riscv32-encodings.json}
 
 VERSION=$(sed -n 's/^project(isakit VERSION \([0-9.]*\).*/\1/p' \
     "$SOURCE_DIR/CMakeLists.txt")
@@ -78,10 +80,12 @@ build_toolchain() {
 }
 
 build_isakit() {
-    for file in "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS"; do
+    for file in "$ISAKIT_RISCV64_AST" "$ISAKIT_RISCV64_ENCODINGS" \
+        "$ISAKIT_RISCV32_ENCODINGS"; do
         if [ ! -f "$file" ]; then
             echo "error: $file does not exist, run setup-sail.sh or set" \
-                "ISAKIT_RISCV64_AST and ISAKIT_RISCV64_ENCODINGS" >&2
+                "ISAKIT_RISCV64_AST, ISAKIT_RISCV64_ENCODINGS, and" \
+                "ISAKIT_RISCV32_ENCODINGS" >&2
             exit 1
         fi
     done
@@ -94,7 +98,8 @@ build_isakit() {
         -DMLIR_DIR="$TOOLCHAIN_DIR/lib/cmake/mlir" \
         -DCIRCT_DIR="$TOOLCHAIN_DIR/lib/cmake/circt" \
         -DISAKIT_RISCV64_AST="$ISAKIT_RISCV64_AST" \
-        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS"
+        -DISAKIT_RISCV64_ENCODINGS="$ISAKIT_RISCV64_ENCODINGS" \
+        -DISAKIT_RISCV32_ENCODINGS="$ISAKIT_RISCV32_ENCODINGS"
     cmake --build "$WORK_DIR/isakit" --target install-distribution-stripped \
         -j "$JOBS"
 }
@@ -117,9 +122,10 @@ package() {
     tar -C "$WORK_DIR/stage" -cJf "$WORK_DIR/dist/$NAME.tar.xz" \
         --exclude="$NAME/share/isakit/sysroot" "$NAME"
     rm -rf "$WORK_DIR/sysroot"
-    ARCHS=riscv64 \
+    ARCHS="riscv64 riscv32" \
         ISAKIT_RISCV64_AST=$ISAKIT_RISCV64_AST \
         ISAKIT_RISCV64_ENCODINGS=$ISAKIT_RISCV64_ENCODINGS \
+        ISAKIT_RISCV32_ENCODINGS=$ISAKIT_RISCV32_ENCODINGS \
         ISAKIT_RISCV64_NOTICES=${ISAKIT_RISCV64_NOTICES:-} \
         "$SOURCE_DIR/dist/sysroot.sh" "$WORK_DIR/sysroot/$SYSROOT_NAME" \
         assemble > /dev/null

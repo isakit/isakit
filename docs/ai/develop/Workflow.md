@@ -71,7 +71,8 @@ CMake copies the serialized specifications into the build tree's sysroot.
 `dist/sysroot.sh DIR [setup|assemble]` builds a standalone sysroot without
 building ISAKit. `setup` runs the setup scripts, `assemble` copies the results
 from `external/` and the configurations from `spec/`, and both run when no step
-is given. `ARCHS` limits both to some of `aarch64`, `riscv64`, and `x86_64`.
+is given. `ARCHS` limits both to some of `aarch64`, `riscv64`, `riscv32`, and
+`x86_64`.
 
 ## Releases
 

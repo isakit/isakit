@@ -1,0 +1,7 @@
+# The hart of hart.yaml running a whole system, as ../system.yaml does, with the
+# translation modes Bare and Sv32. The high half of mstatus, which is mstatush,
+# has no field that this hart implements.
+include: [../system.yaml, hart.yaml]
+pinned:
+  mstatus.bits: '00000000000000000000000000000000x00000000xxxxxx00xxxx00xx0x0x0x0'
+  satp: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'

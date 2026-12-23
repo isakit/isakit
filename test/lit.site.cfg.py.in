@@ -10,6 +10,7 @@ config.x86_64_ast = "@ISAKIT_X86_64_TEST_AST@"
 config.x86_64_encodings = "@ISAKIT_X86_64_TEST_ENCODINGS@"
 config.riscv64_ast = "@ISAKIT_RISCV64_TEST_AST@"
 config.riscv64_encodings = "@ISAKIT_RISCV64_TEST_ENCODINGS@"
+config.riscv32_encodings = "@ISAKIT_RISCV32_TEST_ENCODINGS@"
 
 import lit.llvm
 lit.llvm.initialize(lit_config, config)

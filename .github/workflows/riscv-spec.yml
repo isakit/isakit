@@ -1,5 +1,5 @@
-# Serializes the RISC-V Sail model and extracts its encoding tree with
-# setup-sail.sh. Both are cached by the inputs of setup-sail.sh and uploaded as
+# Serializes the RISC-V Sail model and extracts its encoding trees with
+# setup-sail.sh. They are cached by the inputs of setup-sail.sh and uploaded as
 # the artifact riscv64-spec.
 name: RISC-V specification
 
@@ -18,6 +18,7 @@ jobs:
           path: |
             external/sail-riscv.msgpack
             external/sail-riscv-encodings.json
+            external/sail-riscv32-encodings.json
             external/notices/riscv64
           key: riscv64-spec-${{ hashFiles('setup-sail.sh', 'sail-plugin/**', 'spec/riscv/*.sail', 'spec/riscv/*.sail_project') }}
 
@@ -32,7 +33,7 @@ jobs:
         with:
           ocaml-compiler: '5.3'
 
-      - name: Serialize the model and extract the encoding tree
+      - name: Serialize the model and extract the encoding trees
         if: steps.cache.outputs.cache-hit != 'true'
         run: ./setup-sail.sh
 
@@ -43,4 +44,5 @@ jobs:
           path: |
             external/sail-riscv.msgpack
             external/sail-riscv-encodings.json
+            external/sail-riscv32-encodings.json
             external/notices/riscv64

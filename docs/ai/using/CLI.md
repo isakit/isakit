@@ -8,8 +8,8 @@ model in one process. `isakit --help` lists every option.
 The specification comes from one of three places.
 
 * `--target=ARCH[-RELEASE]` finds the serialized specification and its encoding
-  tree in the sysroot. The architectures are `aarch64`, `x86_64`, and
-  `riscv64`. Without a release, the newest release in the sysroot is used.
+  tree in the sysroot. The architectures are `aarch64`, `x86_64`,
+  `riscv64`, and `riscv32`. Without a release, the newest release in the sysroot is used.
 * `--spec=FILE` takes a serialized AST (`.msgpack`) or a module of dynamic IR
   (`.mlir`, `.mlirbc`). Selections by encoding then also need
   `--encodings=FILE`.
@@ -28,6 +28,8 @@ sysroot/
     configs/                          the configurations of spec/aarch64
     notices/                          licenses of the specification sources
   riscv64/ ...
+  riscv32/ ...                        the specification of riscv64, with the
+                                      encoding tree and configurations of RV32
   x86_64/ ...
 ```
 
@@ -109,7 +111,8 @@ isakit --target=x86_64 --inst='48 01 d8' --list
 * `--asm=TEXT` is assembled by the LLVM assembler of the architecture, and
   each instruction it produces is selected. Statements are separated by `;`
   or newlines. AArch64 accepts every extension LLVM knows, RISC-V accepts the
-  extensions of RVA23U64 and keeps each instruction in the form written, and
+  extensions of RVA23U64, or for `riscv32` those of the hart of
+  `spec/riscv/rv32`, and keeps each instruction in the form written, and
   x86-64 takes Intel syntax unless the text contains `%`, which marks AT&T
   syntax. An instruction that refers to a symbol is an error, so a branch
   takes its offset as a number.

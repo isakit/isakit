@@ -1,0 +1,60 @@
+high halves
+mstatush 00000000
+medelegh 00000000
+mcycle fffffff0
+mcycleh 12345678
+cycleh 12345678
+instreth 00000007
+carry 1234567a
+minstret 89abcdef
+minstreth 0000cafe
+mhpmcounter3h 00000000
+misa 00000001
+dirty 80006000
+timer
+mtime 00000005
+timeh 00000005
+mtimecmp 00001006
+pending 00000000
+interrupt 80000007
+passed 00000006
+pending 00000000
+software 00000008
+translation
+satp 00000000
+identifiers 7fc00000
+as supervisor 00000011
+supervisor
+load 00000011
+stored 00000055
+accessed 000000c7
+superpage 00000011
+supervisor cause 0000000f
+  value 40001000
+supervisor cause 0000000d
+  value 40002000
+missing 00000000
+supervisor cause 0000000d
+  value 40003000
+user 00000000
+user 00000033
+supervisor cause 0000000d
+  value 40004000
+executable 00000000
+executable 00008067
+supervisor cause 0000000c
+  value 40000000
+machine cause 00000005
+  value 40005000
+beyond 00000000
+supervisor cause 0000000d
+  value 40800000
+misaligned 00000000
+supervisor cause 0000000d
+  value 40006000
+reserved 00000000
+supervisor cause 0000000d
+  value 40002000
+crossing 00000000
+top 00000044
+done

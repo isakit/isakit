@@ -1,0 +1,8 @@
+# The instructions of riscv-user.yaml on an RV32 hart, with the accesses to the
+# high halves of the counters.
+include: [riscv-user.yaml, ../../../spec/riscv/rv32/user.yaml]
+encodings:
+  - encoding: '110010000000 00000 010 xxxxx 1110011'
+    name: rdcycleh
+  - encoding: '110010000001 00000 010 xxxxx 1110011'
+    name: rdtimeh

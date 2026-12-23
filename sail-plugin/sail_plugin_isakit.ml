@@ -5,19 +5,19 @@
    symbolic. It applies the rewrites below and writes the result with
    [Encode]. With --isakit-dump it also writes the AST in the dump format of
    isakit-sail-ast, and with --isakit-check it compares the decoded output with
-   the original AST using [Check]. With --isakit-encodings it writes the
+   the original AST using [Check]. With each --isakit-encodings it writes an
    encoding tree of the model, which [Encodings] extracts from the AST before
-   the rewrites. *)
+   the rewrites, for the value of xlen that follows it. *)
 
 open Libsail
 open Interactive.State
 
 let opt_check = ref false
 let opt_dump = ref None
-let opt_encodings = ref None
+(* The files of the encoding trees with their values of xlen, the last first. *)
+let opt_encodings = ref []
 let opt_encodings_function = ref "isakit_instruction"
 let opt_encodings_compressed_function = ref "isakit_compressed"
-let opt_encodings_xlen = ref None
 
 let options =
   [
@@ -30,7 +30,7 @@ let options =
       "write the serialized AST in the dump format of isakit-sail-ast"
     );
     ( Flag.create ~prefix:["isakit"] ~arg:"file" "encodings",
-      Arg.String (fun f -> opt_encodings := Some f),
+      Arg.String (fun f -> opt_encodings := (f, None) :: !opt_encodings),
       "write the encoding tree of the clauses of encdec and encdec_compressed"
     );
     ( Flag.create ~prefix:["isakit"] ~arg:"name" "encodings-function",
@@ -42,15 +42,20 @@ let options =
       "the function that executes the 16-bit encodings of the tree"
     );
     ( Flag.create ~prefix:["isakit"] ~arg:"n" "encodings-xlen",
-      Arg.Int (fun n -> opt_encodings_xlen := Some n),
-      "leave out of the tree the clauses whose guards this value of xlen makes false"
+      Arg.Int
+        (fun n ->
+          match !opt_encodings with
+          | (f, _) :: rest -> opt_encodings := (f, Some n) :: rest
+          | [] -> raise (Arg.Bad "--isakit-encodings-xlen follows --isakit-encodings")
+        ),
+      "leave out of the last tree the clauses whose guards this value of xlen makes false"
     );
   ]
 
 let write_encodings ast _ _ =
-  Option.iter
-    (fun f ->
-      Encodings.run ?xlen:!opt_encodings_xlen ~function_name:!opt_encodings_function
+  List.iter
+    (fun (f, xlen) ->
+      Encodings.run ?xlen ~function_name:!opt_encodings_function
         ~compressed_function:!opt_encodings_compressed_function f ast
     )
     !opt_encodings

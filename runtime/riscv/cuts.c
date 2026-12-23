@@ -10,7 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "riscv64.h"
+#include "riscv.h"
 
 #include <stdlib.h>
 #include <string.h>

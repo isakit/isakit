@@ -212,13 +212,29 @@ static int64_t put_stat(int64_t status, const struct stat *st,
   return 0;
 }
 
-// Builds host I/O vectors from guest ones, which have the same layout.
+// Reads a time of the guest, whose nanoseconds have padding in the high half
+// when a word has 32 bits. Returns null for a null address.
+static const struct timespec *get_time(uint64_t address, struct timespec *out) {
+  if (!address)
+    return NULL;
+  const int64_t *time = guest_pointer(address, 16);
+  out->tv_sec = time[0];
+  out->tv_nsec = sizeof(guest_word) == 4 ? (int32_t)time[1] : time[1];
+  return out;
+}
+
+// Builds host I/O vectors from guest ones, or returns null when a length is
+// negative as a word.
 static struct iovec *vectors(uint64_t address, uint64_t count) {
   if (count > 1024)
     return NULL;
-  uint64_t *guest = guest_pointer(address, count * 16);
+  guest_word *guest = guest_pointer(address, count * 2 * sizeof *guest);
   struct iovec *host = calloc(count ? count : 1, sizeof *host);
   for (uint64_t i = 0; i < count; ++i) {
+    if (guest[2 * i + 1] >> (8 * sizeof *guest - 1)) {
+      free(host);
+      return NULL;
+    }
     host[i].iov_len = guest[2 * i + 1];
     host[i].iov_base = pointer(guest[2 * i], host[i].iov_len);
   }
@@ -391,9 +407,16 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     return result(fsync((int)a[0]));
   case SYS_fdatasync:
     return result(fdatasync((int)a[0]));
-  case SYS_utimensat:
-    return result(
-        utimensat((int)a[0], string(a[1]), pointer(a[2], 32), (int)a[3]));
+  case SYS_utimensat: {
+    struct timespec times[2];
+    const struct timespec *first = get_time(a[2], &times[0]);
+    if (first)
+      get_time(a[2] + 16, &times[1]);
+    // Without a path, the file is that of the descriptor.
+    if (!a[1])
+      return result(futimens((int)a[0], first));
+    return result(utimensat((int)a[0], string(a[1]), first, (int)a[3]));
+  }
   case SYS_exit:
   case SYS_exit_group:
     exit_guest((int)a[0]);
@@ -419,10 +442,11 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     return 0;
   case SYS_sigaltstack:
     if (a[1]) {
-      uint8_t *old = pointer(a[1], 24);
+      size_t word = sizeof(guest_word);
+      uint8_t *old = pointer(a[1], 3 * word);
       int disabled = SS_DISABLE;
-      memset(old, 0, 24);
-      memcpy(old + 8, &disabled, sizeof disabled);
+      memset(old, 0, 3 * word);
+      memcpy(old + word, &disabled, sizeof disabled);
     }
     return 0;
   case SYS_madvise:
@@ -430,15 +454,19 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
     if (a[2] == MADV_DONTNEED && guest_valid(a[0], a[1]))
       guest_zero(a[0], a[1]);
     return 0;
-  case SYS_nanosleep:
-    return result(nanosleep(pointer(a[0], 16), pointer(a[1], 16)));
+  case SYS_nanosleep: {
+    struct timespec time;
+    return result(nanosleep(get_time(a[0], &time), pointer(a[1], 16)));
+  }
   case SYS_clock_gettime:
     return result(clock_gettime((clockid_t)a[0], pointer(a[1], 16)));
   case SYS_clock_getres:
     return result(clock_getres((clockid_t)a[0], pointer(a[1], 16)));
-  case SYS_clock_nanosleep:
-    return -clock_nanosleep((clockid_t)a[0], (int)a[1], pointer(a[2], 16),
+  case SYS_clock_nanosleep: {
+    struct timespec time;
+    return -clock_nanosleep((clockid_t)a[0], (int)a[1], get_time(a[2], &time),
                             pointer(a[3], 16));
+  }
   case SYS_sched_getaffinity: {
     uint8_t *mask = pointer(a[2], a[1]);
     memset(mask, 0, a[1]);
@@ -503,7 +531,7 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
   case SYS_brk:
     return (int64_t)guest_brk(a[0]);
   case SYS_munmap:
-    if ((a[0] & (GUEST_PAGE - 1)) || a[1] == 0)
+    if ((a[0] & (GUEST_PAGE - 1)) || a[1] == 0 || !guest_valid(a[0], a[1]))
       return -EINVAL;
     guest_unmap(a[0], a[1]);
     return 0;
@@ -514,9 +542,12 @@ static int64_t dispatch(uint64_t number, const uint64_t *a) {
   case SYS_mremap:
   case SYS_clone:
   case SYS_clone3:
-  case SYS_statx:
   case SYS_rseq:
     return -ENOSYS;
+  case SYS_statx:
+    // The structure has the same layout on every architecture.
+    return result(statx((int)a[0], string(a[1]), (int)a[2], (unsigned)a[3],
+                        pointer(a[4], sizeof(struct statx))));
   case SYS_getdents64:
     // The directory entries have the same layout on every architecture.
     return result(getdents64((int)a[0], pointer(a[1], a[2]), a[2]));

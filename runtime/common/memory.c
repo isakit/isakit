@@ -209,8 +209,8 @@ uint64_t guest_mmap_anywhere(uint64_t size) {
     guest_map(at, size);
     return at;
   }
-  // The mmap area grows down towards the break, keeping 1 GiB between them.
-  uint64_t floor = brk_current + (UINT64_C(1) << 30);
+  // The mmap area grows down towards the break, keeping a gap between them.
+  uint64_t floor = brk_current + GUEST_BRK_GAP;
   if (mmap_next < floor || mmap_next - floor < size)
     return 0;
   mmap_next -= size;

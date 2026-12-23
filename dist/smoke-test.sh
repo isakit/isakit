@@ -70,7 +70,7 @@ done
 generated=$dir/generated
 "$root/bin/isakit-sysroot" --sysroot="$generated"
 for notices in "$generated/aarch64/notices" "$sysroot/riscv64/notices" \
-    "$generated/x86_64/notices"; do
+    "$sysroot/riscv32/notices" "$generated/x86_64/notices"; do
     if [ -z "$(ls -A "$notices" 2>/dev/null)" ]; then
         echo "error: $notices is empty" >&2
         exit 1
@@ -78,6 +78,7 @@ for notices in "$generated/aarch64/notices" "$sysroot/riscv64/notices" \
 done
 "$isakit" --sysroot="$generated" --target=aarch64 --asm='add x3, x2, #5' > /dev/null
 "$isakit" --sysroot="$sysroot" --target=riscv64 --asm='addi a0, a1, 5' > /dev/null
+"$isakit" --sysroot="$sysroot" --target=riscv32 --asm='c.jal .+8' > /dev/null
 "$isakit" --sysroot="$generated" --target=x86_64 --asm='add rax, rbx' > /dev/null
 "$isakit" --sysroot="$generated" --target=aarch64 \
     --config="$generated/aarch64/configs/integer.yaml" \

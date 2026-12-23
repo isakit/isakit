@@ -8,7 +8,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "riscv64.h"
+#include "riscv.h"
 
 #include <errno.h>
 #include <string.h>
@@ -53,6 +53,7 @@ enum {
 #define EXT_ZCA BIT(43)
 #define EXT_ZCB BIT(44)
 #define EXT_ZCD BIT(45)
+#define EXT_ZCF BIT(46)
 #define EXT_ZCMOP BIT(47)
 #define EXT_ZAWRS BIT(48)
 #define EXT_ZICNTR BIT(50)
@@ -63,7 +64,8 @@ enum {
 #define EXT_ZICBOP BIT(60)
 
 #if defined(ISAKIT_CUT_riscv_f32Add) && defined(ISAKIT_CUT_riscv_f64Add)
-#define EXT_FLOAT (EXT_FD | EXT_ZCD)
+// Only RV32 has the compressed loads and stores of Zcf.
+#define EXT_FLOAT (EXT_FD | EXT_ZCD | (ISAKIT_STATE_PC == 32 ? EXT_ZCF : 0))
 #else
 #define EXT_FLOAT 0
 #endif
@@ -79,11 +81,10 @@ enum {
 #endif
 
 static const uint64_t ima_ext_0 =
-    EXT_C | EXT_ZBA | EXT_ZBB | EXT_ZBS | EXT_ZICBOZ | EXT_ZKT |
-    EXT_ZIHINTNTL | EXT_ZICOND | EXT_ZIHINTPAUSE | EXT_ZIMOP | EXT_ZCA |
-    EXT_ZCB | EXT_ZCMOP | EXT_ZAWRS | EXT_ZICNTR | EXT_ZIHPM | EXT_ZICBOM |
-    EXT_ZAAMO | EXT_ZALRSC | EXT_ZICBOP | EXT_FLOAT | EXT_HALF |
-    EXT_ZFA_IF_PRESENT;
+    EXT_C | EXT_ZBA | EXT_ZBB | EXT_ZBS | EXT_ZICBOZ | EXT_ZKT | EXT_ZIHINTNTL |
+    EXT_ZICOND | EXT_ZIHINTPAUSE | EXT_ZIMOP | EXT_ZCA | EXT_ZCB | EXT_ZCMOP |
+    EXT_ZAWRS | EXT_ZICNTR | EXT_ZIHPM | EXT_ZICBOM | EXT_ZAAMO | EXT_ZALRSC |
+    EXT_ZICBOP | EXT_FLOAT | EXT_HALF | EXT_ZFA_IF_PRESENT;
 
 // The cache blocks are 64 bytes, and the model performs misaligned scalar
 // accesses directly.
@@ -170,7 +171,7 @@ static int64_t hwprobe(const uint64_t *args) {
   return 0;
 }
 
-int64_t riscv64_syscall(uint64_t number, const uint64_t *args) {
+int64_t riscv_syscall(uint64_t number, const uint64_t *args) {
   if (number == SYS_riscv_hwprobe)
     return hwprobe(args);
   return -ENOSYS;

@@ -1,9 +1,9 @@
 //===- hart.c - RISC-V hart of the system-mode runtime --------------------===//
 //
-// Runs the instructions of an RV64 hart, which starts in machine mode with its
-// ID in a0 and the address of the device tree in a1. The model executes each
-// instruction, takes the traps of exceptions and interrupts, and translates
-// addresses.
+// Runs the instructions of an RV64 or RV32 hart, which starts in machine mode
+// with its ID in a0 and the address of the device tree in a1. The model
+// executes each instruction, takes the traps of exceptions and interrupts, and
+// translates addresses.
 //
 //===----------------------------------------------------------------------===//
 
@@ -17,7 +17,7 @@
 #endif
 
 const struct machine machine = {
-    .architecture = "RV64",
+    .architecture = ISAKIT_STATE_PC == 32 ? "RV32" : "RV64",
     .elf_machine = EM_RISCV,
     .ram_base = RAM_BASE,
     .timebase = TIMEBASE,
@@ -76,13 +76,13 @@ static void csrs_changed(struct isakit_state *s) {
 // Reports a trap from the address `from`, which the hart has taken.
 static void trace(struct isakit_state *s, const char *kind, uint64_t from) {
   int machine = s->cur_privilege == ISAKIT_Privilege_Machine;
+  uint64_t cause = (uint64_t)(machine ? s->mcause.bits : s->scause.bits);
+  // The highest bit tells an interrupt from an exception.
+  cause &= ~(UINT64_C(1) << (ISAKIT_STATE_PC - 1));
   fprintf(stderr,
           "isakit-system: %s %llu, value 0x%llx, from 0x%llx to 0x%llx in %s "
           "mode at step %llu\n",
-          kind,
-          (unsigned long long)((uint64_t)(machine ? s->mcause.bits
-                                                  : s->scause.bits) &
-                               INT64_MAX),
+          kind, (unsigned long long)cause,
           (unsigned long long)(machine ? s->mtval : s->stval),
           (unsigned long long)from, (unsigned long long)s->PC,
           machine ? "machine" : "supervisor", (unsigned long long)steps);
