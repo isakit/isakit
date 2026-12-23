@@ -23,4 +23,16 @@
 ; RUN:   -o %t/el2/translate
 ; RUN: %t/el2/translate | FileCheck %s
 
+; The same with EL3, which adds its own translation, the Secure state, and every
+; size of the addresses.
+; RUN: mkdir %t/el3
+; RUN: isakit --spec=%t/spec.msgpack \
+; RUN:   --config=%isakit_src/spec/aarch64/system-el3-roots.yaml \
+; RUN:   -o %t/el3/model.c
+; RUN: %cc -O1 -I %t/el3 %t/el3/model.c %S/Inputs/arm-translate.c \
+; RUN:   -o %t/el3/translate
+; RUN: %t/el3/translate | FileCheck %s --check-prefix=EL3
+
+; EL3: 0 wrong, 19 fault codes, enough translated
+
 ; CHECK: 0 wrong, 16 fault codes, enough translated

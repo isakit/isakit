@@ -2,8 +2,9 @@
 //
 // Declarations shared by the AArch64 parts of the system-mode runtime, which
 // run a model of spec/aarch64/system-roots.yaml with a GICv3, the generic
-// timer, and a PL011 serial port. The memory map is that of the virt machine
-// of QEMU.
+// timer, and a PL011 serial port. With EL3, the machine also has memory, a
+// serial port, and a GPIO controller of the Secure state. The memory map is
+// that of the virt machine of QEMU.
 //
 //===----------------------------------------------------------------------===//
 
@@ -12,12 +13,21 @@
 
 #include "../system/system.h"
 
+#include <stdbool.h>
+
 #define GICD_BASE UINT64_C(0x08000000)
 #define GICD_SIZE UINT64_C(0x10000)
 #define GICR_BASE UINT64_C(0x080a0000)
 #define GICR_SIZE UINT64_C(0x20000)
 #define UART_BASE UINT64_C(0x09000000)
 #define UART_SIZE UINT64_C(0x1000)
+#define SECURE_UART_BASE UINT64_C(0x09040000)
+#define SECURE_GPIO_BASE UINT64_C(0x090b0000)
+#define SECURE_GPIO_SIZE UINT64_C(0x1000)
+#define SECURE_FLASH_BASE UINT64_C(0)
+#define SECURE_FLASH_SIZE UINT64_C(0x04000000)
+#define SECURE_RAM_BASE UINT64_C(0x0e000000)
+#define SECURE_RAM_SIZE UINT64_C(0x01000000)
 #define RAM_BASE UINT64_C(0x40000000)
 
 // The frequency of the timer, in ticks per second.
@@ -37,6 +47,16 @@
 #define HCR_TGE (UINT64_C(1) << 27)
 #endif
 
+// Whether the model has EL3 and the Secure state, as
+// spec/aarch64/system-el3.yaml does.
+#ifdef ISAKIT_STATE_SCR_EL3
+#define HAVE_EL3 1
+
+#define SCR_NS (UINT64_C(1) << 0)
+#define SCR_IRQ (UINT64_C(1) << 1)
+#define SCR_FIQ (UINT64_C(1) << 2)
+#endif
+
 // Whether the model has the ICH registers of the virtual CPU interface of the
 // GIC.
 #if defined(ISAKIT_STATE_ICH_HCR_EL2) && defined(ISAKIT_STATE_ICH_VMCR_EL2) && \
@@ -49,10 +69,34 @@
 #define INTID_MAINTENANCE 25
 #define INTID_HYPERVISOR_TIMER 26
 #define INTID_VIRTUAL_TIMER 27
+#define INTID_SECURE_TIMER 29
 #define INTID_PHYSICAL_TIMER 30
 #define INTID_UART 33
+#define INTID_SECURE_UART 40
 
 extern struct isakit_state *cpu;
+
+// The Security state of the Exception levels below EL3, and of the processor.
+static inline bool lower_is_secure(void) {
+#ifdef HAVE_EL3
+  return !(cpu->SCR_EL3 & SCR_NS);
+#else
+  return false;
+#endif
+}
+
+static inline bool is_secure(void) {
+  return cpu->PSTATE.EL == 3 || lower_is_secure();
+}
+
+// Whether the processor has EL2 in the Security state below EL3.
+static inline bool el2_enabled(void) {
+#ifdef HAVE_EL2
+  return !lower_is_secure();
+#else
+  return false;
+#endif
+}
 
 // The instruction that the processor is running.
 extern uint32_t current_instruction;
@@ -105,6 +149,9 @@ void *atomic_pointer(struct isakit_state *s, uint64_t address,
                      struct access access);
 void *zero_pointer(struct isakit_state *s, uint64_t operand, uint64_t address,
                    struct access access);
+// Returns the host address of a range of physical memory, or null when an
+// access of a Security state does not reach memory there.
+void *memory_pointer(uint64_t address, uint64_t size, bool secure);
 // Raises the exception of a store when it has one.
 void check_store(struct isakit_state *s, uint64_t address, unsigned size,
                  struct access access);
@@ -126,17 +173,17 @@ void tlb_check(struct isakit_state *s);
 // Devices
 //===----------------------------------------------------------------------===//
 
-// Reads or writes a device register of 1, 2, 4, or 8 bytes. Each returns
-// whether a device has the register.
-int device_read(uint64_t address, unsigned size, uint64_t *value);
-int device_write(uint64_t address, unsigned size, uint64_t value);
+// Reads or writes a device register of 1, 2, 4, or 8 bytes with an access of a
+// Security state. Each returns whether a device has the register.
+int device_read(uint64_t address, unsigned size, bool secure, uint64_t *value);
+int device_write(uint64_t address, unsigned size, bool secure, uint64_t value);
 
 // Takes the input of the console into the serial port.
 void uart_poll(void);
 
 void gic_init(void);
-int gic_read(uint64_t address, unsigned size, uint64_t *value);
-int gic_write(uint64_t address, unsigned size, uint64_t value);
+int gic_read(uint64_t address, unsigned size, bool secure, uint64_t *value);
+int gic_write(uint64_t address, unsigned size, bool secure, uint64_t value);
 // Sets the level of the line of an interrupt.
 void gic_set_line(unsigned intid, int level);
 

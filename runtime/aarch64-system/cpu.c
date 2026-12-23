@@ -1,11 +1,11 @@
 //===- cpu.c - AArch64 processor of the system-mode runtime ---------------===//
 //
 // Runs the instructions of an A64 processor, which starts at its highest
-// Exception level, EL1 or EL2, with the address of the device tree in x0, as
-// the boot protocol of Linux asks. The model executes each instruction, takes
-// exceptions and interrupts, and translates addresses. The runtime initializes
-// the registers, advances the timer, and serves the PSCI calls that HVC and SMC
-// make.
+// Exception level, from EL1 to EL3, with the address of the device tree in x0,
+// as the boot protocol of Linux asks. The model executes each instruction,
+// takes exceptions and interrupts, and translates addresses. The runtime
+// initializes the registers, advances the timer, and without EL3 serves the
+// PSCI calls that HVC and SMC make.
 //
 //===----------------------------------------------------------------------===//
 
@@ -23,6 +23,11 @@ const struct machine machine = {
     .timebase = TIMEBASE,
     .image_magic = UINT32_C(0x644d5241),
     .device_tree_register = "x0",
+#ifdef HAVE_EL3
+    .memories = (const struct memory[]){{SECURE_FLASH_BASE, SECURE_FLASH_SIZE},
+                                        {SECURE_RAM_BASE, SECURE_RAM_SIZE},
+                                        {0}},
+#endif
 };
 
 // The number of instructions in each tick of the timer.
@@ -73,8 +78,9 @@ _Noreturn void raise_exception(void) { longjmp(raise_target, 1); }
 // configuration of the model implements.
 static void identify(struct isakit_state *s) {
 #ifdef ISAKIT_STATE_MIDR_EL1
-  // The implementer 0 is reserved for software.
-  s->MIDR_EL1 = 0x000f0000;
+  // The implementer 0 is reserved for software. The part is that of the generic
+  // processor of QEMU, which firmware for the virt machine supports.
+  s->MIDR_EL1 = 0x000f0510;
 #endif
 #ifdef ISAKIT_STATE_MPIDR_EL1
   s->MPIDR_EL1 = 0x80000000;
@@ -93,6 +99,9 @@ static void identify(struct isakit_state *s) {
   s->ID_AA64PFR0_EL1 = 0x1100000001000011;
 #ifdef HAVE_EL2
   s->ID_AA64PFR0_EL1 |= 0x100;
+#endif
+#ifdef HAVE_EL3
+  s->ID_AA64PFR0_EL1 |= 0x1000;
 #endif
 #endif
 #ifdef ISAKIT_STATE_ID_AA64DFR0_EL1
@@ -147,6 +156,16 @@ void machine_reset(const struct program *program) {
 #else
   s->PSTATE.EL = 1;
 #endif
+#ifdef HAVE_EL3
+  s->PSTATE.EL = 3;
+  s->SCTLR_EL3 = 0x30c50830;
+  s->TCR_EL3 = 0x80800000;
+  // AArch64 below EL3, in the Secure state.
+  s->SCR_EL3 = 0x430;
+#ifdef ISAKIT_STATE_ICC_SRE_EL3
+  s->ICC_SRE_EL3 = 0xf;
+#endif
+#endif
 #ifdef ISAKIT_STATE_PSTATE_SP
   s->PSTATE.SP = 1;
 #endif
@@ -159,9 +178,18 @@ void machine_reset(const struct program *program) {
 #ifdef ISAKIT_STATE_ICC_SRE_EL1
   s->ICC_SRE_EL1 = 7;
 #endif
-#ifdef ISAKIT_STATE_ICC_CTLR_EL1
+#ifdef ISAKIT_STATE_ICC_SRE_EL1_S
+  s->ICC_SRE_EL1_S = s->ICC_SRE_EL1_NS = 7;
+#endif
   // Five bits of priority and INTIDs of 16 bits.
+#ifdef ISAKIT_STATE_ICC_CTLR_EL1
   s->ICC_CTLR_EL1 = 0x400;
+#endif
+#ifdef ISAKIT_STATE_ICC_CTLR_EL1_S
+  s->ICC_CTLR_EL1_S = s->ICC_CTLR_EL1_NS = 0x400;
+#endif
+#ifdef ISAKIT_STATE_ICC_CTLR_EL3
+  s->ICC_CTLR_EL3 = 0x400;
 #endif
   gic_init();
   interrupts_changed = 1;
@@ -177,6 +205,12 @@ static void trace(struct isakit_state *s, uint64_t from) {
     address = (uint64_t)s->FAR_EL2;
   }
 #endif
+#ifdef HAVE_EL3
+  if (exception_level == 3) {
+    syndrome = (uint64_t)s->ESR_EL3;
+    address = (uint64_t)s->FAR_EL3;
+  }
+#endif
   fprintf(stderr,
           "isakit-system: %s to EL%u, ESR 0x%llx, FAR 0x%llx, from 0x%llx to "
           "0x%llx at step %llu\n",
@@ -188,20 +222,28 @@ static void trace(struct isakit_state *s, uint64_t from) {
 
 // Runs the root that takes `exception` to its level.
 static isakit_outcome run_take_exception(struct isakit_state *s) {
-#ifdef HAVE_EL2
-  if (exception_level == 2) {
 #define FIELD(name) .name = exception.name
-    struct isakit_root_take_exception_el2_args a = {
-        FIELD(preferred_exception_return), FIELD(vect_offset_in),
-        FIELD(exception_in_exceptype),     FIELD(exception_in_syndrome_iss),
-        FIELD(exception_in_syndrome_iss2), FIELD(exception_in_vaddress),
-        FIELD(exception_in_ipavalid),      FIELD(exception_in_ipaddress),
-    };
-#undef FIELD
-    struct isakit_root_take_exception_el2_result r = {};
-    return isakit_root_take_exception_el2(s, &a, &r);
-  }
+#define TAKE_TO(level)                                                         \
+  ({                                                                           \
+    struct isakit_root_take_exception_el##level##_args a = {                   \
+        FIELD(preferred_exception_return), FIELD(vect_offset_in),              \
+        FIELD(exception_in_exceptype),     FIELD(exception_in_syndrome_iss),   \
+        FIELD(exception_in_syndrome_iss2), FIELD(exception_in_vaddress),       \
+        FIELD(exception_in_ipavalid),      FIELD(exception_in_ipaddress),      \
+    };                                                                         \
+    struct isakit_root_take_exception_el##level##_result r = {};               \
+    isakit_root_take_exception_el##level(s, &a, &r);                           \
+  })
+#ifdef HAVE_EL3
+  if (exception_level == 3)
+    return TAKE_TO(3);
 #endif
+#ifdef HAVE_EL2
+  if (exception_level == 2)
+    return TAKE_TO(2);
+#endif
+#undef TAKE_TO
+#undef FIELD
   struct isakit_root_take_exception_result r = {};
   return isakit_root_take_exception(s, &exception, &r);
 }
@@ -250,6 +292,9 @@ static void update_timers(struct isakit_state *s) {
 #ifdef HAVE_EL2
   gic_set_line(INTID_HYPERVISOR_TIMER, timer_fires((uint64_t)s->CNTHP_CTL_EL2));
 #endif
+#ifdef HAVE_EL3
+  gic_set_line(INTID_SECURE_TIMER, timer_fires((uint64_t)s->CNTPS_CTL_EL1));
+#endif
 }
 
 #ifdef HAVE_EL2
@@ -280,7 +325,7 @@ static int raises_virtual_serror(const struct isakit_state *s) {
 // Returns the root of the next virtual interrupt that EL0 or EL1 takes, or
 // null.
 static isakit_root_fn next_virtual(const struct isakit_state *s) {
-  if (s->PSTATE.EL == 2 || s->HCR_EL2 & HCR_TGE)
+  if (s->PSTATE.EL >= 2 || !el2_enabled() || s->HCR_EL2 & HCR_TGE)
     return NULL;
   if (raises_virtual_serror(s) && !s->PSTATE.A)
     return isakit_root_take_virtual_serror;
@@ -294,22 +339,30 @@ static isakit_root_fn next_virtual(const struct isakit_state *s) {
 
 int interrupt_pending(void) {
 #ifdef HAVE_EL2
-  if (cpu->PSTATE.EL < 2 && !(cpu->HCR_EL2 & HCR_TGE) &&
+  if (cpu->PSTATE.EL < 2 && el2_enabled() && !(cpu->HCR_EL2 & HCR_TGE) &&
       (virtual_irq(cpu) || virtual_fiq(cpu) || raises_virtual_serror(cpu)))
     return 1;
 #endif
   return gic_signal() != SIGNAL_NONE;
 }
 
-// Whether the processor takes a physical interrupt of a type that `route` of
-// HCR_EL2 routes to EL2. PSTATE does not mask an interrupt that goes to EL2
-// from a lower level, and EL2 does not take one that goes to EL1.
-static int takes(const struct isakit_state *s, uint64_t route, int masked) {
+// Whether the processor takes a physical interrupt of a type that the bit
+// `monitor` of SCR_EL3 routes to EL3, or `route` of HCR_EL2 to EL2. PSTATE does
+// not mask an interrupt that goes to EL2 or EL3 from a lower level, and a level
+// does not take one that goes to a lower one.
+static int takes(const struct isakit_state *s, uint64_t monitor, uint64_t route,
+                 int masked) {
+#ifdef HAVE_EL3
+  if (s->SCR_EL3 & monitor)
+    return s->PSTATE.EL < 3 || !masked;
+  if (s->PSTATE.EL == 3)
+    return 0;
+#endif
 #ifdef HAVE_EL2
-  if (s->HCR_EL2 & (route | HCR_TGE))
+  if (el2_enabled() && s->HCR_EL2 & (route | HCR_TGE))
     return s->PSTATE.EL < 2 || !masked;
 #endif
-  (void)route;
+  (void)monitor, (void)route;
   return s->PSTATE.EL < 2 && !masked;
 }
 
@@ -320,9 +373,12 @@ static isakit_root_fn next_physical(const struct isakit_state *s,
 #ifndef HAVE_EL2
   enum { HCR_IMO, HCR_FMO };
 #endif
-  if (signal == SIGNAL_IRQ && takes(s, HCR_IMO, (int)s->PSTATE.I))
+#ifndef HAVE_EL3
+  enum { SCR_IRQ, SCR_FIQ };
+#endif
+  if (signal == SIGNAL_IRQ && takes(s, SCR_IRQ, HCR_IMO, (int)s->PSTATE.I))
     return isakit_root_take_irq;
-  if (signal == SIGNAL_FIQ && takes(s, HCR_FMO, (int)s->PSTATE.F))
+  if (signal == SIGNAL_FIQ && takes(s, SCR_FIQ, HCR_FMO, (int)s->PSTATE.F))
     return isakit_root_take_fiq;
   return NULL;
 }
@@ -333,14 +389,15 @@ static isakit_root_fn next_physical(const struct isakit_state *s,
 static void show_pending(struct isakit_state *s, enum signal physical) {
   int irq = physical == SIGNAL_IRQ, fiq = physical == SIGNAL_FIQ;
 #ifdef HAVE_EL2
-  if (s->PSTATE.EL < 2 && s->HCR_EL2 & HCR_IMO)
+  int is_virtual = s->PSTATE.EL < 2 && el2_enabled();
+  if (is_virtual && s->HCR_EL2 & HCR_IMO)
     irq = virtual_irq(s);
-  if (s->PSTATE.EL < 2 && s->HCR_EL2 & HCR_FMO)
+  if (is_virtual && s->HCR_EL2 & HCR_FMO)
     fiq = virtual_fiq(s);
 #endif
   s->ISR_EL1 = irq << 7 | fiq << 6;
 #ifdef HAVE_EL2
-  if (s->PSTATE.EL < 2 && raises_virtual_serror(s))
+  if (is_virtual && raises_virtual_serror(s))
     s->ISR_EL1 |= 1 << 8;
 #endif
 }
@@ -400,6 +457,12 @@ static void wait_for_interrupt(struct isakit_state *s) {
   if (other < ticks)
     ticks = other;
 #endif
+#ifdef HAVE_EL3
+  other =
+      ticks_until((uint64_t)s->CNTPS_CTL_EL1, (uint64_t)s->CNTPS_CVAL_EL1, now);
+  if (other < ticks)
+    ticks = other;
+#endif
   advance_timer(s, console_wait(ticks, now + ticks, 1));
   uart_poll();
 }
@@ -448,10 +511,14 @@ static void call_firmware(struct isakit_state *s) {
   }
 }
 
-// Whether the exception of the current instruction is a call to firmware. The
-// model has no Exception level that serves one, so the instruction is UNDEFINED
-// in it. EL2 serves an HVC when there is one, and an SMC that it traps.
+// Whether the exception of the current instruction is a call to firmware.
+// Without EL3, the model has no Exception level that serves one, so the
+// instruction is UNDEFINED in it. EL2 serves an HVC when there is one, and an
+// SMC that it traps.
 static int calls_firmware(const struct isakit_state *s) {
+#ifdef HAVE_EL3
+  return (void)s, 0;
+#endif
 #ifndef HAVE_EL2
   if (current_instruction == INSTR_HVC_0)
     return s->PSTATE.EL != 0;

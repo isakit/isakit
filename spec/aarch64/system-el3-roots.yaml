@@ -1,0 +1,9 @@
+# The roots of system-el2-roots.yaml on the processor of system-el3.yaml, with
+# the one that takes an exception to EL3.
+include: [system-el2-roots.yaml, system-el3.yaml]
+functions:
+  - name: take_exception_el3
+    function: AArch64_TakeException
+    arguments:
+      target_el: '11'
+      vect_offset_in: '0 .. 384'

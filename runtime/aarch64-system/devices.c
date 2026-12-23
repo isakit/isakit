@@ -2,11 +2,15 @@
 //
 // The PL011 serial port on the console, and the map of the devices. The port
 // sends characters at once and receives them without a limit of its FIFO, so
-// its transmit interrupt is pending whenever a program has written to it.
+// its transmit interrupt is pending whenever a program has written to it. The
+// Secure state has another port, which only sends, and a PL061 GPIO controller,
+// whose first two lines power the machine off and reset it.
 //
 //===----------------------------------------------------------------------===//
 
 #include "cpu.h"
+
+#include <stdlib.h>
 
 // The registers of the serial port.
 enum {
@@ -30,47 +34,54 @@ enum {
 #define INT_TRANSMIT 0x20
 #define INT_TIMEOUT 0x40
 
-static struct {
+static struct uart {
   uint32_t ibrd, fbrd, lcr_h, cr, ifls, imsc, ris;
-} uart = {.cr = 0x300, .ifls = 0x12};
+  unsigned intid;
+  bool receives;
+} uarts[] = {{.cr = 0x300, .ifls = 0x12, .intid = INTID_UART, .receives = true},
+             {.cr = 0x300, .ifls = 0x12, .intid = INTID_SECURE_UART}};
+
+static bool has_input(const struct uart *uart) {
+  return uart->receives && console_available();
+}
 
 // Updates the receive interrupts, which are pending while there is input.
-static void update(void) {
+static void update(struct uart *uart) {
   uint32_t receive = INT_RECEIVE | INT_TIMEOUT;
-  uart.ris = (uart.ris & ~receive) | (console_available() ? receive : 0);
-  gic_set_line(INTID_UART, (uart.ris & uart.imsc) != 0);
+  uart->ris = (uart->ris & ~receive) | (has_input(uart) ? receive : 0);
+  gic_set_line(uart->intid, (uart->ris & uart->imsc) != 0);
 }
 
 void uart_poll(void) {
   console_poll();
-  update();
+  update(&uarts[0]);
 }
 
-static uint32_t uart_read(unsigned offset) {
+static uint32_t uart_read(struct uart *uart, unsigned offset) {
   switch (offset) {
   case UART_DR: {
-    uint32_t c = console_available() ? console_read() : 0;
-    update();
+    uint32_t c = has_input(uart) ? console_read() : 0;
+    update(uart);
     return c;
   }
   case UART_FR:
-    return FR_TX_EMPTY | (console_available() ? 0 : FR_RX_EMPTY);
+    return FR_TX_EMPTY | (has_input(uart) ? 0 : FR_RX_EMPTY);
   case UART_IBRD:
-    return uart.ibrd;
+    return uart->ibrd;
   case UART_FBRD:
-    return uart.fbrd;
+    return uart->fbrd;
   case UART_LCR_H:
-    return uart.lcr_h;
+    return uart->lcr_h;
   case UART_CR:
-    return uart.cr;
+    return uart->cr;
   case UART_IFLS:
-    return uart.ifls;
+    return uart->ifls;
   case UART_IMSC:
-    return uart.imsc;
+    return uart->imsc;
   case UART_RIS:
-    return uart.ris;
+    return uart->ris;
   case UART_MIS:
-    return uart.ris & uart.imsc;
+    return uart->ris & uart->imsc;
   }
   // The identification of a PL011, and of a PrimeCell.
   static const uint8_t id[] = {0x11, 0x10, 0x14, 0x00, 0x0d, 0xf0, 0x05, 0xb1};
@@ -79,56 +90,104 @@ static uint32_t uart_read(unsigned offset) {
   return 0;
 }
 
-static void uart_write(unsigned offset, uint32_t value) {
+static void uart_write(struct uart *uart, unsigned offset, uint32_t value) {
   switch (offset) {
   case UART_DR:
     console_write((uint8_t)value);
-    uart.ris |= INT_TRANSMIT;
+    uart->ris |= INT_TRANSMIT;
     break;
   case UART_IBRD:
-    uart.ibrd = value & 0xffff;
+    uart->ibrd = value & 0xffff;
     break;
   case UART_FBRD:
-    uart.fbrd = value & 0x3f;
+    uart->fbrd = value & 0x3f;
     break;
   case UART_LCR_H:
-    uart.lcr_h = value & 0xff;
+    uart->lcr_h = value & 0xff;
     break;
   case UART_CR:
-    uart.cr = value & 0xffff;
+    uart->cr = value & 0xffff;
     break;
   case UART_IFLS:
-    uart.ifls = value & 0x3f;
+    uart->ifls = value & 0x3f;
     break;
   case UART_IMSC:
-    uart.imsc = value & 0x7ff;
+    uart->imsc = value & 0x7ff;
     break;
   case UART_ICR:
-    uart.ris &= ~value;
+    uart->ris &= ~value;
     break;
   }
-  update();
+  update(uart);
 }
 
-int device_read(uint64_t address, unsigned size, uint64_t *value) {
+// Returns the serial port that an access reaches, or null.
+static struct uart *uart_at(uint64_t address, unsigned size, bool secure) {
+  // The registers are words, whose lower part an access may read.
+  if (address % 4 || size > 4)
+    return NULL;
+  if (address - UART_BASE < UART_SIZE)
+    return &uarts[0];
+  return secure && address - SECURE_UART_BASE < UART_SIZE ? &uarts[1] : NULL;
+}
+
+// The data registers of the GPIO controller, whose address selects the lines
+// that an access reaches, and the direction of the lines.
+#define GPIO_DATA_SIZE 0x400
+#define GPIO_DIRECTION 0x400
+#define GPIO_POWER_OFF 1
+#define GPIO_RESET 2
+
+static uint32_t gpio_data, gpio_direction;
+
+static bool is_gpio(uint64_t address, bool secure) {
+  return secure && address - SECURE_GPIO_BASE < SECURE_GPIO_SIZE;
+}
+
+static uint32_t gpio_read(unsigned offset) {
+  if (offset < GPIO_DATA_SIZE)
+    return gpio_data & offset >> 2;
+  return offset == GPIO_DIRECTION ? gpio_direction : 0;
+}
+
+static void gpio_write(unsigned offset, uint32_t value) {
+  // A write only reaches the lines that are outputs.
+  uint32_t lines = offset >> 2 & gpio_direction;
+  if (offset < GPIO_DATA_SIZE)
+    gpio_data = (gpio_data & ~lines) | (value & lines);
+  else if (offset == GPIO_DIRECTION)
+    gpio_direction = value & 0xff;
+  if (gpio_data & GPIO_POWER_OFF)
+    exit(0);
+  if (gpio_data & GPIO_RESET)
+    fatal("the program reset the machine");
+}
+
+int device_read(uint64_t address, unsigned size, bool secure, uint64_t *value) {
   if (address - GICD_BASE < GICD_SIZE || address - GICR_BASE < GICR_SIZE)
-    return gic_read(address, size, value);
-  // The registers of the port are words, whose lower part an access may read.
-  if (address - UART_BASE < UART_SIZE && address % 4 == 0 && size <= 4) {
-    uint32_t word = uart_read((unsigned)(address - UART_BASE));
-    *value = size == 4 ? word : word & ((UINT32_C(1) << size * 8) - 1);
-    return 1;
-  }
-  return 0;
+    return gic_read(address, size, secure, value);
+  struct uart *uart = uart_at(address, size, secure);
+  uint32_t word;
+  if (uart)
+    word = uart_read(uart, (unsigned)(address % UART_SIZE));
+  else if (is_gpio(address, secure))
+    word = gpio_read((unsigned)(address - SECURE_GPIO_BASE));
+  else
+    return 0;
+  *value = size >= 4 ? word : word & ((UINT32_C(1) << size * 8) - 1);
+  return 1;
 }
 
-int device_write(uint64_t address, unsigned size, uint64_t value) {
+int device_write(uint64_t address, unsigned size, bool secure, uint64_t value) {
   interrupts_changed = 1;
   if (address - GICD_BASE < GICD_SIZE || address - GICR_BASE < GICR_SIZE)
-    return gic_write(address, size, value);
-  if (address - UART_BASE < UART_SIZE && address % 4 == 0 && size <= 4) {
-    uart_write((unsigned)(address - UART_BASE), (uint32_t)value);
-    return 1;
-  }
-  return 0;
+    return gic_write(address, size, secure, value);
+  struct uart *uart = uart_at(address, size, secure);
+  if (uart)
+    uart_write(uart, (unsigned)(address % UART_SIZE), (uint32_t)value);
+  else if (is_gpio(address, secure))
+    gpio_write((unsigned)(address - SECURE_GPIO_BASE), (uint32_t)value);
+  else
+    return 0;
+  return 1;
 }

@@ -142,20 +142,30 @@ model:
   makes `HVC` an instruction of the model and leaves PSCI calls to `SMC`.
   `cpu.c` routes the physical interrupts by `HCR_EL2`, and takes the virtual
   ones at EL1 and EL0.
+* With `spec/aarch64/system-el3-roots.yaml`, the processor starts at EL3, and
+  PSCI calls belong to the program. `SCR_EL3` routes the physical interrupts
+  first. The Secure state has no EL2, so neither the routing of `HCR_EL2` nor
+  virtual interrupts apply in it.
 * `memory.c` caches the translation roots, with an entry for each page, kind of
   access, and Exception level. A TLBI instruction for an address discards its
   page, or every entry when some entry is a part of a larger block, and a change
   of a register that translation depends on discards every entry. An entry holds
   the result of both stages, so entering or leaving a virtual machine discards
-  them all.
+  them all. Bit 63 of the address that a translation root returns selects the
+  Secure address space, which `memory_pointer` and the devices check.
 * `gic.c` holds the GICv3, whose CPU interface is split between the registers of
   the model and the cuts for the registers that acknowledge, end, and generate
-  interrupts.
+  interrupts. With EL3 it has two Security states, which have their own views of
+  the registers and priorities, and three groups of interrupts, which
+  it signals as IRQ or FIQ by the state that the processor is in. The active
+  priority registers of the physical interface, `ICC_AP0R<n>_EL1` and
+  `ICC_AP1R<n>_EL1`, only hold what a program writes.
 * `vgic.c` holds the virtual CPU interface of the GICv3. The model has its
   state, in the ICH registers, and the runtime defines the ICV registers, which
   the model accesses instead of the ICC ones while `HCR_EL2` routes interrupts
   to EL2.
-* `devices.c` holds the PL011 serial port.
+* `devices.c` holds the PL011 serial port, and with EL3 that of the Secure state
+  and the PL061 GPIO controller that powers the machine off.
 * `cuts.c` defines the other cuts, with the atomic operations of
   `runtime/aarch64/atomic.h`, which the user-mode runtime shares.
 
@@ -181,10 +191,12 @@ model:
 * `cuts.c` defines the cuts.
 
 `test/C/riscv-system.test`, `test/C/arm-system.test`,
-`test/C/arm-hypervisor.test`, and `test/C/x86-system.test` run programs of their
-own, and `test/C/riscv-tests.test` the programs of riscv-tests. The programs of
-the AArch64 tests also run on the `virt` machine of QEMU, whose memory map the
+`test/C/arm-hypervisor.test`, `test/C/arm-monitor.test`, and
+`test/C/x86-system.test` run programs of their own, and
+`test/C/riscv-tests.test` the programs of riscv-tests. The programs of the
+AArch64 tests also run on the `virt` machine of QEMU, whose memory map the
 runtime has, so that QEMU can serve as a reference (with `-M
-virt,virtualization=on,gic-version=3` for the hypervisor). The isakit-test-suite
-repository boots Linux on both architectures (`make check-linux ARCH=aarch64`),
-and a virtual machine of KVM on AArch64 (`make check-kvm`).
+virt,virtualization=on,gic-version=3` for the hypervisor, and `secure=on` too
+for the monitor). The isakit-test-suite repository boots Linux on every
+architecture (`make check-linux ARCH=aarch64`), and a virtual machine of KVM
+(`make check-kvm`) and Trusted Firmware-A (`make check-firmware`) on AArch64.

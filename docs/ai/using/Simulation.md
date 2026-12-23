@@ -66,6 +66,23 @@ where it can run a hypervisor and its virtual machines, and serves PSCI calls
 through `SMC` instead of `HVC`, which its device tree has to say. Its translation
 roots are larger, so `linux-system.yaml` suits software that needs only EL1.
 
+`linux-system-el3.yaml` adds EL3 and the Secure state to that processor. The
+simulator starts at EL3 and serves no PSCI calls, so the program is firmware that
+does, such as Trusted Firmware-A for the `qemu` platform. `-l` loads its other
+images into the flash memory at address 0 and into the RAM:
+
+```
+./arm-sys/isakit-system -l 0x40000:fip.bin -l 0x40000000:machine.dtb \
+    -l 0x40200000:Image bl1.elf
+```
+
+Only the Secure state reaches the flash memory, 16 MiB of RAM at `0xe000000`, a
+second serial port at `0x9040000`, and a GPIO controller at `0x90b0000`, whose
+line 0 powers the machine off. The processor has no performance monitor, and the
+machine has no `fw_cfg` device, both of which Trusted Firmware-A expects unless
+its sources are changed. `make check-firmware` of the isakit-test-suite
+repository builds the firmware and boots Linux with it.
+
 ### RISC-V
 
 The hart starts in machine mode, with supervisor and user mode, Sv39, and timer

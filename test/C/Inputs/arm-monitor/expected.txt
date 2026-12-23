@@ -1,0 +1,427 @@
+exceptions
+Non-secure 0
+level c
+EL3 1
+monitor vector 200
+  syndrome 5e000003
+monitor vector 200
+  syndrome 56000004
+monitor vector 200
+  syndrome 2000000
+monitor vector 200
+  syndrome 5a000006
+monitor vector 200
+  syndrome 2000000
+secure RAM 5ec
+secure port 90
+Non-secure EL2
+level 8
+monitor vector 400
+  syndrome 5e000002
+EL2 vector 200
+  syndrome 2000000
+scr 0
+EL2 vector 200
+  syndrome 96000010
+  address 0
+secure RAM 0
+EL2 vector 200
+  syndrome 96000010
+  address 18
+secure port 0
+EL2 vector 200
+  syndrome 96000010
+  address 400
+secure lines 0
+EL2 vector 200
+  syndrome 2000000
+secure timer 0
+Non-secure EL1
+level 4
+monitor vector 400
+  syndrome 5e000002
+EL1 vector 200
+  syndrome 2000000
+scr 0
+EL1 vector 200
+  syndrome 96000010
+  address 0
+secure RAM 0
+EL1 vector 200
+  syndrome 96000010
+  address 18
+secure port 0
+EL1 vector 200
+  syndrome 96000010
+  address 400
+secure lines 0
+EL1 vector 200
+  syndrome 2000000
+secure timer 0
+Secure EL1
+level 4
+monitor vector 400
+  syndrome 5e000002
+EL1 vector 200
+  syndrome 2000000
+scr 0
+secure RAM 5ec
+secure port 90
+secure lines 0
+monitor vector 400
+  syndrome 6233f805
+secure timer 0
+monitor vector 400
+  syndrome 6233f805
+secure timer 0
+secure timer 0
+calls of EL2
+EL2 vector 400
+  syndrome 5a000001
+EL1 vector 200
+  syndrome 2000000
+EL1 vector 200
+  syndrome 2000000
+routed aborts
+level 4
+monitor vector 400
+  syndrome 5e000002
+EL1 vector 200
+  syndrome 2000000
+scr 0
+monitor vector 400
+  syndrome 92000010
+  address 0
+secure RAM 0
+monitor vector 400
+  syndrome 92000010
+  address 18
+secure port 0
+monitor vector 400
+  syndrome 92000010
+  address 400
+secure lines 0
+EL1 vector 200
+  syndrome 2000000
+secure timer 0
+traps
+monitor vector 400
+  syndrome 7e00000
+monitor vector 400
+  syndrome 62340400
+monitor vector 400
+  syndrome 5e000008
+trapped SMC
+monitor vector 400
+  syndrome 5e000009
+return to Secure EL2
+monitor vector 200
+  syndrome 3a000000
+translation
+load 123
+secure page 5ec2
+monitor vector 200
+  syndrome 96000010
+  address 0
+nonsecure alias 0
+monitor vector 200
+  syndrome 9600004f
+  address 0
+monitor vector 200
+  syndrome 8600000f
+  address 0
+monitor vector 200
+  syndrome 96000007
+  address 0
+missing 0
+monitor vector 200
+  syndrome 96000004
+  address 0
+outside 0
+  translation 0
+  translation 0
+  translation 200
+  translation 0
+  translation 0
+  translation 0
+  translation f
+no Non-secure fetches
+monitor vector 200
+  syndrome 8600000f
+  address 0
+address sizes
+  translation 7
+  translation 0
+  translation 0
+  translation b
+  translation 9
+  translation 0
+  translation 9
+  translation 9
+Secure EL1
+load 11
+secure page 5ec2
+EL1 vector 200
+  syndrome 96000010
+  address 0
+nonsecure alias 0
+EL1 vector 200
+  syndrome 9600004f
+  address 0
+EL1 vector 200
+  syndrome 96000007
+  address 0
+missing 0
+EL1 vector 200
+  syndrome 96000004
+  address 0
+outside 0
+Non-secure EL1
+load 11
+EL1 vector 200
+  syndrome 96000010
+  address 0
+secure page 0
+EL1 vector 200
+  syndrome 96000010
+  address 0
+nonsecure alias 0
+EL1 vector 200
+  syndrome 9600004f
+  address 0
+EL1 vector 200
+  syndrome 96000007
+  address 0
+missing 0
+EL1 vector 200
+  syndrome 96000004
+  address 0
+outside 0
+interrupts
+control 37
+groups 8
+group modifiers 20000004
+enable 1
+enables 1
+control 0
+control 2
+group 0 not routed
+group 0 routed to EL2
+group 0
+monitor FIQ from d
+  monitor pending 1
+  monitor interrupt 1
+  running priority 20
+secure group 1 as IRQ
+secure group 1
+monitor FIQ from d
+  monitor pending 3fc
+  monitor interrupt 3fc
+  monitor group 1 2
+nonsecure group 1
+monitor FIQ from d
+  monitor pending 3fd
+  monitor interrupt 3fd
+  monitor group 1 3
+secure group 1 disabled
+secure group 1 enabled
+monitor FIQ from d
+  monitor pending 3fc
+  monitor interrupt 3fc
+  monitor group 1 2
+nonsecure group 1 disabled
+nonsecure group 1 enabled
+monitor FIQ from d
+  monitor pending 3fd
+  monitor interrupt 3fd
+  monitor group 1 3
+ends
+acknowledged 1
+running priority 20
+running priority ff
+active 2
+active 0
+states
+SGI of group 0 2
+SGIs c
+pending 2
+acknowledged 2
+running priority ff
+pending 3
+acknowledged 3
+running priority ff
+SGIs c
+pending 2
+acknowledged 2
+running priority ff
+pending 3
+acknowledged 3
+running priority ff
+acknowledged 1
+control 2
+active 6
+running priority 20
+control 10
+priorities 605040a0
+active 0
+active 2
+active c
+active 6
+active 6
+active e
+no priority 0
+binary points
+binary point 0 2
+binary point 2
+binary point 2
+binary point 7
+binary point 3
+binary point 7
+binary point 4
+binary point 4
+binary point 2
+binary point 7
+binary point 0 7
+acknowledged 2
+running priority 30
+preempting 1
+acknowledged 2
+running priority 30
+preempting 3ff
+acknowledged 2
+running priority 0
+preempting 3ff
+acknowledged 3
+running priority a0
+acknowledged 3
+running priority 80
+acknowledged 2
+running priority 0
+acknowledged 3
+running priority 80
+Secure EL1 SGI 1
+status 40
+EL1 fast interrupt 1
+  running priority 20
+taken 1
+pending 3ff
+pending group 0 3ff
+Secure EL1 SGI 2
+status 80
+EL1 interrupt 2
+  running priority 30
+taken 1
+pending 3ff
+pending group 0 3ff
+Secure EL1 with routed FIQ SGI 1
+monitor FIQ from 5
+  monitor pending 1
+  monitor interrupt 1
+  running priority 20
+status 0
+taken 0
+pending 3ff
+monitor vector 400
+  syndrome 62343011
+pending group 0 0
+Secure EL1 with routed FIQ SGI 2
+status 80
+EL1 interrupt 2
+  running priority 30
+taken 1
+pending 3ff
+monitor vector 400
+  syndrome 62343011
+pending group 0 0
+Secure EL1 with routed FIQ SGI 3
+monitor FIQ from 5
+  monitor pending 3fd
+  monitor interrupt 3fd
+  monitor group 1 3
+status 0
+taken 0
+pending 3ff
+monitor vector 400
+  syndrome 62343011
+pending group 0 0
+Non-secure EL1 SGI 3
+status 80
+EL1 interrupt 3
+  running priority a0
+taken 1
+pending 3ff
+pending group 0 3ff
+Non-secure EL1 with routed FIQ SGI 1
+monitor FIQ from 5
+  monitor pending 1
+  monitor interrupt 1
+  running priority 20
+status 0
+taken 0
+pending 3ff
+monitor vector 400
+  syndrome 62343011
+pending group 0 0
+Non-secure EL1 with routed FIQ SGI 2
+monitor FIQ from 5
+  monitor pending 3fc
+  monitor interrupt 3fc
+  monitor group 1 2
+status 0
+taken 0
+pending 3ff
+monitor vector 400
+  syndrome 62343011
+pending group 0 0
+Non-secure EL1 with routed FIQ SGI 3
+status 80
+EL1 interrupt 3
+  running priority 40
+taken 1
+pending 3ff
+monitor vector 400
+  syndrome 62343011
+pending group 0 0
+Non-secure EL1 with SGI 1
+pending 3ff
+pending group 0 3ff
+acknowledged 3ff
+Secure EL1 with interrupts for EL2
+status 0
+taken 0
+pending 3ff
+pending group 0 3ff
+status 80
+EL1 interrupt 2
+  running priority 30
+taken 1
+pending 3ff
+pending group 0 3ff
+secure timer
+status 80
+EL1 interrupt 1d
+  running priority 30
+taken 1
+pending 3ff
+pending group 0 3ff
+Non-secure view
+mask f0
+mask 80
+enable 1
+control 12
+control 10
+sleep 0
+two states 1
+groups 0
+group modifiers 0
+enabled 8
+pending 0
+priorities 40000000
+priorities 40000000
+enabled 0
+mask f8
+control 35
+sleep 0
+priorities a0302000
+pending 8
+done

@@ -14,6 +14,9 @@
 #define TLB_ENTRIES 1024
 #define TLB_VALID 0x100
 
+// The bit of a translated address that tells the Secure address space.
+#define SECURE_BIT 63
+
 // The kinds of accesses whose permissions or faults differ. A misaligned
 // access faults on Device memory, where an aligned one does not.
 enum kind {
@@ -32,7 +35,9 @@ enum kind {
 struct entry {
   uint64_t tag;
   uint64_t page;
-  // The host address of the page, or null when it is not RAM.
+  // Whether the page is in the Secure address space.
+  bool secure;
+  // The host address of the page, or null when it is not memory.
   uint8_t *host;
 };
 
@@ -71,6 +76,9 @@ void tlb_check(struct isakit_state *s) {
       s->TTBR0_EL2, s->TCR_EL2,   s->SCTLR_EL2, s->MAIR_EL2,  s->HCR_EL2,
       s->VTTBR_EL2, s->VTCR_EL2,
 #endif
+#ifdef HAVE_EL3
+      s->SCR_EL3,   s->TTBR0_EL3, s->TCR_EL3,   s->SCTLR_EL3, s->MAIR_EL3,
+#endif
   };
   static isakit_b128 last[sizeof now / sizeof *now];
   if (!memcmp(now, last, sizeof now))
@@ -98,6 +106,15 @@ static void check(isakit_outcome outcome) {
     (uint64_t) r.value;                                                        \
   })
 
+void *memory_pointer(uint64_t address, uint64_t size, bool secure) {
+#ifdef HAVE_EL3
+  if (address < RAM_BASE && !secure)
+    return NULL;
+#endif
+  (void)secure;
+  return ram_pointer(address, size);
+}
+
 static struct entry *entry_of(enum kind kind, uint64_t address) {
   return &tlb[kind][address / PAGE_SIZE % TLB_ENTRIES];
 }
@@ -108,8 +125,9 @@ static uint64_t tag_of(uint64_t address, unsigned el) {
 
 static struct entry *fill(struct entry *e, uint64_t tag, uint64_t physical) {
   e->tag = tag;
-  e->page = physical & ~(PAGE_SIZE - 1);
-  e->host = ram_pointer(e->page, PAGE_SIZE);
+  e->secure = physical >> SECURE_BIT;
+  e->page = physical & ~(UINT64_C(1) << SECURE_BIT) & ~(PAGE_SIZE - 1);
+  e->host = memory_pointer(e->page, PAGE_SIZE, e->secure);
   if (walk_found_block)
     has_blocks[tag >> 55 & 1] = 1;
   walk_found_block = 0;
@@ -183,24 +201,28 @@ uint32_t fetch(struct isakit_state *s, uint64_t address) {
 }
 
 // Reads or writes a device, a pair of registers as two accesses.
-static void load_device(struct isakit_state *s, uint8_t *to, uint64_t physical,
-                        uint64_t address, unsigned size) {
+static void load_device(struct isakit_state *s, uint8_t *to,
+                        const struct entry *e, uint64_t address,
+                        unsigned size) {
+  uint64_t physical = e->page + address % PAGE_SIZE;
   for (unsigned i = 0, part; i < size; i += part) {
     part = size - i < 8 ? size - i : 8;
     uint64_t value;
-    if (!device_read(physical + i, part, &value))
+    if (!device_read(physical + i, part, e->secure, &value))
       abort_load(s, address + i);
     memcpy(to + i, &value, part);
   }
 }
 
 static void store_device(struct isakit_state *s, const uint8_t *from,
-                         uint64_t physical, uint64_t address, unsigned size) {
+                         const struct entry *e, uint64_t address,
+                         unsigned size) {
+  uint64_t physical = e->page + address % PAGE_SIZE;
   for (unsigned i = 0, part; i < size; i += part) {
     part = size - i < 8 ? size - i : 8;
     uint64_t value = 0;
     memcpy(&value, from + i, part);
-    if (!device_write(physical + i, part, value))
+    if (!device_write(physical + i, part, e->secure, value))
       abort_store(s, address + i);
   }
 }
@@ -225,13 +247,13 @@ void load(struct isakit_state *s, void *to, uint64_t address, unsigned size,
   if (e->host)
     memcpy(to, e->host + offset, first);
   else
-    load_device(s, to, e->page + offset, address, first);
+    load_device(s, to, e, address, first);
   if (!second)
     return;
   if (second->host)
     memcpy((uint8_t *)to + first, second->host, size - first);
   else
-    load_device(s, (uint8_t *)to + first, second->page, address + first,
+    load_device(s, (uint8_t *)to + first, second, address + first,
                 size - first);
 }
 
@@ -249,14 +271,14 @@ void store(struct isakit_state *s, const void *from, uint64_t address,
   if (e->host)
     memcpy(e->host + offset, from, first);
   else
-    store_device(s, from, e->page + offset, address, first);
+    store_device(s, from, e, address, first);
   if (!second)
     return;
   if (second->host)
     memcpy(second->host, (const uint8_t *)from + first, size - first);
   else
-    store_device(s, (const uint8_t *)from + first, second->page,
-                 address + first, size - first);
+    store_device(s, (const uint8_t *)from + first, second, address + first,
+                 size - first);
 }
 
 void check_store(struct isakit_state *s, uint64_t address, unsigned size,

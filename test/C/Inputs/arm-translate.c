@@ -1,7 +1,8 @@
 // Compares the translation roots of a system with a page walk written from the
 // rules of the Arm Architecture Reference Manual, on random registers and
 // random translation tables. With EL2, a second stage translates the accesses
-// of EL0 and EL1 and the walks of their first stage.
+// of EL0 and EL1 and the walks of their first stage. With EL3, the lower levels
+// have two Security states, and the registers select any size of addresses.
 #include "model.h"
 #include <stdio.h>
 #include <string.h>
@@ -39,12 +40,19 @@ struct access {
   int target;
   // Whether the access is that of a walk of the first stage.
   int walk;
+  // Whether external aborts go to EL3.
+  int routed;
 };
+
+// The bit of a physical address that is in the Secure address space.
+#define SECURE (1ull << 63)
 
 static u64 state = 88172645463325252ull, seed;
 static struct fault got, want;
 static u64 reads[2][32];
 static int numReads[2], failingRead;
+// The mask of most addresses in the descriptors.
+static u64 reach;
 
 static u64 random64(void) {
   state ^= state << 13;
@@ -69,7 +77,9 @@ static u64 hash(u64 x) {
 // Returns the descriptor in memory at an address, which is mostly valid.
 static u64 descriptorAt(u64 address) {
   u64 h = hash(address), g = hash(~address);
-  u64 d = (h & 0x0000fffffffff000ull) | (g & 0xfff00000000003dcull);
+  u64 d = (h & 0x0000fffffffff000ull) | (g & 0xfff00000000003fcull);
+  if (bits(g, 31, 27))
+    d &= reach | ~0x0000ffffffffffffull;
   d |= (u64)(bits(g, 15, 12) != 0) << 10;
   d |= (u64)(bits(g, 19, 16) != 0) << 0;
   d |= (u64)(bits(g, 22, 20) != 0) << 1;
@@ -95,9 +105,9 @@ ISAKIT_CUT_GenPARTID { return (typeof(isakit_cut_GenPARTID(s, a0, a1))){0}; }
 ISAKIT_CUT_isakit_read_physical_64 {
   int n = numReads[0]++;
   if (n < 32)
-    reads[0][n] = a0;
-  return (typeof(isakit_cut_isakit_read_physical_64(s, a0))){
-      .f0 = n != failingRead, .f1 = descriptorAt(a0)};
+    reads[0][n] = a0 | (a1 ? SECURE : 0);
+  return (typeof(isakit_cut_isakit_read_physical_64(s, a0, a1))){
+      .f0 = n != failingRead, .f1 = descriptorAt(a0 | (a1 ? SECURE : 0))};
 }
 
 // The description of the instruction of a second stage fault.
@@ -114,12 +124,12 @@ static int isWrite(enum kind kind) {
 
 // Records a fault of the first stage, or of any alignment.
 static int fault(const struct access *a, int code) {
-  want = (struct fault){.target = a->target,
-                        .exception = a->kind == FETCH
-                                         ? ISAKIT_Exception_InstructionAbort
-                                         : ISAKIT_Exception_DataAbort,
-                        .iss = code | isWrite(a->kind) << 6,
-                        .address = a->address};
+  want = (struct fault){
+      .target = a->routed && (code & 0x3c) == 0x14 ? 3 : a->target,
+      .exception = a->kind == FETCH ? ISAKIT_Exception_InstructionAbort
+                                    : ISAKIT_Exception_DataAbort,
+      .iss = code | isWrite(a->kind) << 6,
+      .address = a->address};
   return 0;
 }
 
@@ -135,21 +145,36 @@ static int readDescriptor(u64 address, u64 *d) {
 static int secondStage(const struct isakit_state *s, const struct access *a,
                        u64 ipa, u64 *pa);
 
+static int isSecure(const struct isakit_state *s) {
+#ifdef ISAKIT_STATE_SCR_EL3
+  return s->PSTATE.EL == 3 || !bits(s->SCR_EL3, 0, 0);
+#else
+  return (void)s, 0;
+#endif
+}
+
+// Returns whether an address exceeds the size that a register selects, which is
+// at most the 48 bits of the processor.
+static int exceeds(u64 address, unsigned size) {
+  static const int sizes[] = {32, 36, 40, 42, 44, 48, 48, 48};
+  return bits(address, 47, 0) >> sizes[size] != 0;
+}
+
 // Translates an address, or returns zero and records the fault.
 static int translate(const struct isakit_state *s, enum kind kind, u64 va,
                      int privileged, int aligned, u64 *pa) {
   int el = privileged ? s->PSTATE.EL : 0;
-  int host = el == 2;
+  int host = el >= 2, secure = isSecure(s);
   u64 tcr = s->TCR_EL1, sctlr = s->SCTLR_EL1, mair = s->MAIR_EL1;
   u64 ttbr0 = s->TTBR0_EL1;
-  struct access a = {kind, va, aligned, 1, 0};
+  struct access a = {kind, va, aligned, 1, 0, 0};
   int flat = !bits(sctlr, 0, 0), normal = 0;
 #ifdef ISAKIT_STATE_HCR_EL2
-  if (host) {
+  if (el == 2) {
     tcr = s->TCR_EL2, sctlr = s->SCTLR_EL2, mair = s->MAIR_EL2;
     ttbr0 = s->TTBR0_EL2;
     flat = !bits(sctlr, 0, 0);
-  } else {
+  } else if (!host && !secure) {
     // TGE and DC turn the first stage off, and DC gives data the attributes of
     // Normal memory.
     int dc = bits(s->HCR_EL2, 12, 12), tge = bits(s->HCR_EL2, 27, 27);
@@ -159,7 +184,15 @@ static int translate(const struct isakit_state *s, enum kind kind, u64 va,
       a.target = 2;
   }
   if (host)
-    a.target = 2;
+    a.target = el;
+#endif
+#ifdef ISAKIT_STATE_SCR_EL3
+  if (el == 3) {
+    tcr = s->TCR_EL3, sctlr = s->SCTLR_EL3, mair = s->MAIR_EL3;
+    ttbr0 = s->TTBR0_EL3;
+    flat = !bits(sctlr, 0, 0);
+  }
+  a.routed = bits(s->SCR_EL3, 3, 3);
 #endif
   if (kind == FETCH && bits(va, 1, 0)) {
     want = (struct fault){.target = a.target,
@@ -173,7 +206,7 @@ static int translate(const struct isakit_state *s, enum kind kind, u64 va,
                    (ordered && !bits(sctlr, 6, 6) && bits(va, 3, 0) > 8)))
     return fault(&a, 0x21);
 
-  // EL2 has one range of addresses.
+  // EL2 and EL3 have one range of addresses.
   int upper = !host && bits(va, 55, 55);
   int ignore = host ? 20 : 37 + upper;
   int top = bits(tcr, ignore, ignore) ? 55 : 63;
@@ -183,22 +216,27 @@ static int translate(const struct isakit_state *s, enum kind kind, u64 va,
     // The map is flat, and data is Device memory.
     if (!normal && (!aligned || kind == ZERO))
       return fault(&a, 0x21);
-    return secondStage(s, &a, bits(va, 47, 0), pa);
+    return secondStage(s, &a, bits(va, 47, 0) | (secure ? SECURE : 0), pa);
   }
 
   int size = 64 - (upper ? bits(tcr, 21, 16) : bits(tcr, 5, 0));
-  if ((!host && bits(tcr, upper ? 23 : 7, upper ? 23 : 7)) ||
+  if (size > 48 || size < 25 ||
+      (!host && bits(tcr, upper ? 23 : 7, upper ? 23 : 7)) ||
       bits(va, top, size) != (upper ? bits(~0ull, top, size) : 0))
     return fault(&a, 0x04);
+  unsigned outputSize = host ? bits(tcr, 18, 16) : bits(tcr, 34, 32);
   int level = 4 - (size - 12 + 8) / 9;
   int high = size - 1;
   int low = 12 + 9 * (3 - level);
   u64 ttbr = upper ? s->TTBR1_EL1 : ttbr0;
   int alignment = high - low + 4;
   u64 table = bits(ttbr, 47, alignment) << alignment, d;
-  int readOnly = 0, noEL0 = 0, uxn = 0, pxn = 0;
+  int readOnly = 0, noEL0 = 0, uxn = 0, pxn = 0, secureTable = secure;
+  if (exceeds(table, outputSize))
+    return fault(&a, 0x00);
   for (;; ++level, high = low - 1, low -= 9) {
     u64 address = table | bits(va, high, low) << 3;
+    address |= secureTable ? SECURE : 0;
     struct access walk = a;
     walk.walk = 1;
     if (!secondStage(s, &walk, address, &address))
@@ -214,8 +252,16 @@ static int translate(const struct isakit_state *s, enum kind kind, u64 va,
     noEL0 |= bits(d, 61, 61);
     uxn |= bits(d, 60, 60);
     pxn |= bits(d, 59, 59);
+    secureTable &= !bits(d, 63, 63);
     table = bits(d, 47, 12) << 12;
+    if (exceeds(table, outputSize))
+      return fault(&a, 0x00 + level);
   }
+  u64 output = bits(d, 47, low) << low;
+  if (exceeds(output, outputSize))
+    return fault(&a, 0x00 + level);
+  // The tables in Non-secure memory describe Non-secure memory.
+  int secureOutput = secureTable && !bits(d, 5, 5);
 
   readOnly |= bits(d, 7, 7);
   noEL0 |= !bits(d, 6, 6);
@@ -223,10 +269,14 @@ static int translate(const struct isakit_state *s, enum kind kind, u64 va,
   pxn |= bits(d, 53, 53);
   int canRead = el || !noEL0;
   int canWrite = canRead && !readOnly;
-  // EL2 has one bit that forbids execution.
+  // EL2 and EL3 have one bit that forbids execution.
   int canExecute = host ? !uxn : el ? !pxn && (noEL0 || readOnly) : !uxn;
   if (bits(sctlr, 19, 19) && canWrite)
     canExecute = 0;
+#ifdef ISAKIT_STATE_SCR_EL3
+  if (secure && !secureOutput && bits(s->SCR_EL3, 9, 9))
+    canExecute = 0;
+#endif
   int device = !bits(mair, 8 * bits(d, 4, 2) + 7, 8 * bits(d, 4, 2) + 4);
   if (!bits(d, 10, 10))
     return fault(&a, 0x08 + level);
@@ -243,7 +293,8 @@ static int translate(const struct isakit_state *s, enum kind kind, u64 va,
       want.iss |= 1 << 6;
     return 0;
   }
-  return secondStage(s, &a, bits(d, 47, low) << low | bits(va, low - 1, 0), pa);
+  output |= bits(va, low - 1, 0) | (secureOutput ? SECURE : 0);
+  return secondStage(s, &a, output, pa);
 }
 
 #ifdef ISAKIT_STATE_HCR_EL2
@@ -270,16 +321,21 @@ static int secondStage(const struct isakit_state *s, const struct access *a,
   *pa = ipa;
 #ifdef ISAKIT_STATE_HCR_EL2
   u64 hcr = s->HCR_EL2, vtcr = s->VTCR_EL2, vttbr = s->VTTBR_EL2, d;
-  if (s->PSTATE.EL == 2 || !(bits(hcr, 0, 0) || bits(hcr, 12, 12)))
+  if (s->PSTATE.EL >= 2 || isSecure(s) ||
+      !(bits(hcr, 0, 0) || bits(hcr, 12, 12)))
     return 1;
   // The first level resolves up to four bits more than the others do, which
   // select one of up to sixteen tables that are next to each other.
   int size = 64 - bits(vtcr, 5, 0), start = bits(vtcr, 7, 6);
   int level = 2 - start, low = 12 + 9 * (3 - level);
-  if (start == 3 || size <= low || size > low + 9 + 4 || bits(ipa, 47, size))
+  if (start == 3 || size > 48 || size < 25 || size <= low ||
+      size > low + 9 + 4 || bits(ipa, 47, size))
     return secondFault(a, 0x04, ipa);
   int high = size - 1, alignment = high - low + 4;
   u64 table = bits(vttbr, 47, alignment) << alignment;
+  unsigned outputSize = bits(vtcr, 18, 16);
+  if (exceeds(table, outputSize))
+    return secondFault(a, 0x00, ipa);
   for (;; ++level, high = low - 1, low -= 9) {
     if (!readDescriptor(table | bits(ipa, high, low) << 3, &d))
       return secondFault(a, 0x14 + level, ipa);
@@ -289,7 +345,12 @@ static int secondStage(const struct isakit_state *s, const struct access *a,
     if (!page || level == 3)
       break;
     table = bits(d, 47, 12) << 12;
+    if (exceeds(table, outputSize))
+      return secondFault(a, 0x00 + level, ipa);
   }
+  u64 output = bits(d, 47, low) << low;
+  if (exceeds(output, outputSize))
+    return secondFault(a, 0x00 + level, ipa);
   int canRead = bits(d, 6, 6), canWrite = bits(d, 7, 7);
   int canExecute = !bits(d, 54, 54), device = !bits(d, 5, 4);
   if (!bits(d, 10, 10))
@@ -307,7 +368,7 @@ static int secondStage(const struct isakit_state *s, const struct access *a,
       want.iss |= 1 << 6;
     return 0;
   }
-  *pa = bits(d, 47, low) << low | bits(ipa, low - 1, 0);
+  *pa = output | bits(ipa, low - 1, 0);
 #endif
   return 1;
 }
@@ -351,6 +412,38 @@ static struct isakit_state randomState(void) {
   if (bits(s.TCR_EL1, 23, 23) && percent(50))
     s.TCR_EL1 ^= (random64() & 0xff3f) << 16;
 #endif
+  reach = 0x0000ffffffffffffull;
+#ifdef ISAKIT_STATE_SCR_EL3
+  static const int reaches[] = {32, 36, 40, 42, 44, 48};
+  s.PSTATE.EL = random64() % 4;
+  s.SCR_EL3 = 0x430 | (random64() & 1) | percent(20) << 3 | percent(20) << 9;
+  if (s.PSTATE.EL == 2)
+    s.SCR_EL3 |= 1;
+  s.TCR_EL3 = 0x80853500 | sizes[random64() % 4] | (random64() & 1) << 20;
+  s.SCTLR_EL3 = bits(s.SCTLR_EL1, 31, 0);
+  s.MAIR_EL3 = s.MAIR_EL1;
+  s.TTBR0_EL3 = random64();
+  // Any size of the addresses, and any attributes of the walks.
+  if (percent(70)) {
+    u64 low = 14 + random64() % 28, high = 14 + random64() % 28;
+    u64 output = random64() % 8, attributes = random64() & 0x3f00;
+    s.TCR_EL1 = (s.TCR_EL1 & ~0x73f3f3f3full) | output << 32 | high << 16 |
+                (random64() & 0x3f000000) | attributes | low;
+    s.TCR_EL2 = (s.TCR_EL2 & ~0x73f3full) | output << 16 | attributes | low;
+    s.TCR_EL3 = (s.TCR_EL3 & ~0x73f3full) | output << 16 | attributes | low;
+    int size = 14 + random64() % 28, level = 4 - (64 - size - 4) / 9;
+    // The tables of the next level are next to each other.
+    if (level < 2 && 64 - size <= 12 + 9 * (3 - level) + 4 && percent(50))
+      ++level;
+    s.VTCR_EL2 = 0x80000000 | (random64() % 8) << 16 | attributes |
+                 (2 - level) << 6 | size;
+    reach >>= 48 - reaches[random64() % 6];
+  }
+  u64 mask = reach | ~0x0000ffffffffffffull;
+  if (percent(90))
+    s.TTBR0_EL1 &= mask, s.TTBR1_EL1 &= mask, s.TTBR0_EL2 &= mask,
+        s.TTBR0_EL3 &= mask, s.VTTBR_EL2 &= mask;
+#endif
   return s;
 }
 
@@ -360,6 +453,10 @@ static u64 randomAddress(const struct isakit_state *s) {
 #ifdef ISAKIT_STATE_HCR_EL2
   if (s->PSTATE.EL == 2)
     tcr = s->TCR_EL2;
+#endif
+#ifdef ISAKIT_STATE_SCR_EL3
+  if (s->PSTATE.EL == 3)
+    tcr = s->TCR_EL3;
 #endif
   int size = 64 - (upper ? bits(tcr, 21, 16) : bits(tcr, 5, 0));
   if (size < 1 || size > 48)
@@ -391,7 +488,7 @@ int main(void) {
     struct isakit_state s = randomState();
     u64 va = randomAddress(&s), pa[2] = {0};
     enum kind kind = random64() % 9;
-    int privileged = kind > STORE || s.PSTATE.EL == 2 || random64() & 1;
+    int privileged = kind > STORE || s.PSTATE.EL >= 2 || random64() & 1;
     int aligned = kind == FETCH || kind == ZERO || percent(75);
     if (kind == FETCH && percent(97))
       va &= ~3ull;

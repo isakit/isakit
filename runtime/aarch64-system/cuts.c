@@ -88,11 +88,11 @@ ISAKIT_CUT_AArch64_DataMemZero {
 }
 #endif
 
-// The reads of translation tables, which only reach the RAM.
+// The reads of translation tables, which only reach memory.
 ISAKIT_CUT_isakit_read_physical_64 {
   (void)s;
-  typeof(isakit_cut_isakit_read_physical_64(s, a0)) r = {};
-  const void *ram = ram_pointer((uint64_t)a0, 8);
+  typeof(isakit_cut_isakit_read_physical_64(s, a0, a1)) r = {};
+  const void *ram = memory_pointer((uint64_t)a0, 8, a1);
   if (ram) {
     r.f0 = 1;
     memcpy(&r.f1, ram, 8);

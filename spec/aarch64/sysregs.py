@@ -78,16 +78,30 @@ UNIMPLEMENTED = re.compile(
     r"(?!.*\bthen$).*;$", re.M)
 
 # The statements whose effects the XML describes only in text: the flags that a
-# random number sets, the RES0 bits of FPCR and ICC_PMR_EL1, and the read-only
-# fields of ICC_CTLR_EL1.
+# random number sets, the RES0 bits of FPCR and ICC_PMR_EL1, the read-only
+# fields of ICC_CTLR_EL1, the view that the Non-secure state has of ICC_PMR_EL1,
+# the minimum and the sharing of the binary points, and the fields of registers
+# of EL3 that are those of registers of EL1.
 STATED_EFFECTS = {
     re.compile(r"\bX\{64\}\(t\) = RNDR\(\);"): "isakit_read_random(t, FALSE);",
     re.compile(r"\bX\{64\}\(t\) = RNDRRS\(\);"): "isakit_read_random(t, TRUE);",
     re.compile(r"\bFPCR\(\) = X\{64\}\(t\);"): "isakit_write_fpcr(X{64}(t));",
     re.compile(r"\bICC_PMR_EL1\(\) = X\{64\}\(t\);"):
         "isakit_write_priority_mask(X{64}(t));",
-    re.compile(r"\b(ICC_CTLR_EL1(?:_N?S)?)\(\) = X\{64\}\(t\);"):
-        r"\1().[PMHE, EOImode, CBPR] = X{64}(t)[6] :: X{64}(t)[1:0];",
+    re.compile(r"\bX\{64\}\(t\) = ICC_PMR_EL1\(\);"):
+        "X{64}(t) = isakit_read_priority_mask();",
+    re.compile(r"\bX\{64\}\(t\) = (ICC_(?:CTLR|IGRPEN1)_EL3)\(\);"):
+        r"X{64}(t) = isakit_read_\1();",
+    re.compile(r"\b(ICC_(?:CTLR|IGRPEN1)_EL3)\(\) = X\{64\}\(t\);"):
+        r"isakit_write_\1(X{64}(t));",
+    re.compile(r"\bICC_CTLR_EL1\(\) = X\{64\}\(t\);"):
+        "ICC_CTLR_EL1().[PMHE, EOImode, CBPR] = X{64}(t)[6] :: X{64}(t)[1:0];",
+    re.compile(r"\b(ICC_CTLR_EL1_N?S)\(\) = X\{64\}\(t\);"):
+        r"\1().EOImode = X{64}(t)[1];",
+    re.compile(r"\bX\{64\}\(t\) = (ICC_BPR1_EL1(?:_N?S)?)\(\);"):
+        r"X{64}(t) = isakit_read_\1();",
+    re.compile(r"\b(ICC_BPR(?:0_EL1|1_EL1(?:_N?S)?))\(\) = X\{64\}\(t\);"):
+        r"isakit_write_\1(X{64}(t));",
 }
 
 

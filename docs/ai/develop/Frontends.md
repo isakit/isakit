@@ -54,8 +54,8 @@ configuration cuts, gives the sizes of the register arrays, and defines
 `isakit_translate_<access>`, which return the physical address of an access or
 take the exception of one that faults. It also adds effects that the XML states
 only in text: `RNDR` and `RNDRRS` set the condition flags, the unimplemented
-bits of `FPCR` and `ICC_PMR_EL1` are RES0, and most fields of
-`ICC_CTLR_EL1` are read-only. Some other effects of that kind are not modeled. A
+bits of `FPCR` and `ICC_PMR_EL1` are RES0, most fields of `ICC_CTLR_EL1` are
+read-only, and the binary point registers have a minimum. Some other effects of that kind are not modeled. A
 write to `OSLAR_EL1` does not change `OSLSR_EL1`, `CCSIDR_EL1` does not depend
 on `CSSELR_EL1`, `DBGCLAIMSET_EL1` and `DBGCLAIMCLR_EL1` hold what was written,
 `DZP` of `DCZID_EL0` does not depend on `SCTLR_EL1`, and a runtime has to keep
@@ -79,6 +79,15 @@ this configuration does not pin them. Instead, `isakit_s1_walk_params` and
 `isakit_s2_walk_params` replace the functions that read the parameters of a
 walk, assert that those of an enabled stage are within the limits of the pins,
 and give them the pinned bits.
+
+`system-el3.yaml` adds EL3 and the Secure state to the processor with EL2, and
+`system-el3-roots.yaml` and `linux-system-el3.yaml` add their roots and accesses.
+Firmware selects smaller addresses than Linux does, so its translation roots
+accept every size of input and output addresses, with a granule of 4 KiB. The
+functions of the specification that locate a table compute with bit widths that
+depend on that size, which cannot be specialized, so the configuration replaces
+them with functions of `isakit.asl` that use shifts. `isakit_translate_<access>`
+returns an address of 64 bits, whose bit 63 is set in the Secure address space.
 
 ## Intel ISL
 

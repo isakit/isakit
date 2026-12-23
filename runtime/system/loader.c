@@ -17,20 +17,37 @@
 static uint8_t *ram;
 static uint64_t ram_size;
 
-void ram_init(uint64_t size) {
+// The host addresses of the other memories.
+#define MAX_MEMORIES 4
+static uint8_t *memories[MAX_MEMORIES];
+
+static uint8_t *allocate(uint64_t size) {
   void *base = mmap(NULL, size, PROT_READ | PROT_WRITE,
                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (base == MAP_FAILED)
     fatal("cannot allocate %llu bytes of RAM", (unsigned long long)size);
-  ram = base;
+  return base;
+}
+
+void ram_init(uint64_t size) {
+  ram = allocate(size);
   ram_size = size;
+  const struct memory *m = machine.memories;
+  for (unsigned i = 0; m && m[i].size; ++i)
+    memories[i] = allocate(m[i].size);
 }
 
 void *ram_pointer(uint64_t address, uint64_t size) {
   uint64_t offset = address - machine.ram_base;
-  if (offset >= ram_size || size > ram_size - offset)
-    return NULL;
-  return ram + offset;
+  if (__builtin_expect(offset < ram_size, 1))
+    return size <= ram_size - offset ? ram + offset : NULL;
+  const struct memory *m = machine.memories;
+  for (unsigned i = 0; m && m[i].size; ++i) {
+    offset = address - m[i].base;
+    if (offset < m[i].size)
+      return size <= m[i].size - offset ? memories[i] + offset : NULL;
+  }
+  return NULL;
 }
 
 // Whether an offset in a file is that of an aligned structure.
@@ -127,9 +144,7 @@ void load_image(const char *path, uint64_t address) {
 }
 
 // Loads the segments of an executable at their physical addresses and
-// returns the physical address of its entry point. A position-independent
-// executable linked below the RAM is loaded relative to the start of the RAM,
-// and relocates itself.
+// returns the physical address of its entry point.
 static struct program load_elf(const char *path, uint8_t *file, uint64_t size) {
   Elf64_Ehdr *eh = (Elf64_Ehdr *)file;
   if (size < sizeof *eh || memcmp(eh->e_ident, ELFMAG, SELFMAG) ||
@@ -145,8 +160,12 @@ static struct program load_elf(const char *path, uint8_t *file, uint64_t size) {
   for (unsigned i = 0; i < eh->e_phnum; ++i)
     if (ph[i].p_type == PT_LOAD && ph[i].p_paddr < lowest)
       lowest = ph[i].p_paddr;
-  uint64_t bias =
-      eh->e_type == ET_DYN && lowest < machine.ram_base ? machine.ram_base : 0;
+  // A position-independent executable that is linked at 0, or below the RAM
+  // outside of every memory, is loaded relative to the start of the RAM and
+  // relocates itself.
+  int moves = eh->e_type == ET_DYN && lowest < machine.ram_base &&
+              (!lowest || !ram_pointer(lowest, 1));
+  uint64_t bias = moves ? machine.ram_base : 0;
   for (unsigned i = 0; i < eh->e_phnum; ++i) {
     if (ph[i].p_type != PT_LOAD || !ph[i].p_memsz)
       continue;

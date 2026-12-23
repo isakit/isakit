@@ -21,6 +21,11 @@
 
 #define PAGE_SIZE UINT64_C(4096)
 
+// A range of memory apart from the RAM.
+struct memory {
+  uint64_t base, size;
+};
+
 // The machine of the guest architecture, which the part of the runtime for the
 // architecture defines.
 struct machine {
@@ -29,6 +34,8 @@ struct machine {
   unsigned elf_machine;
   // The physical address of the RAM.
   uint64_t ram_base;
+  // The other memories, up to one with the size 0, or null when there are none.
+  const struct memory *memories;
   // The frequency of the timer, in ticks per second.
   uint64_t timebase;
   // The magic number at offset 56 of a Linux image that boots without
@@ -68,8 +75,8 @@ _Noreturn void fatal(const char *format, ...);
 
 // Reserves the RAM of the machine, which reads as zero.
 void ram_init(uint64_t size);
-// Returns the host address of a range of RAM, or null when some byte of the
-// range is outside the RAM.
+// Returns the host address of a range of the RAM or of another memory, or null
+// when some byte of the range is outside it.
 void *ram_pointer(uint64_t address, uint64_t size);
 
 // Returns the host address of a range of the RAM for a part of a file or for

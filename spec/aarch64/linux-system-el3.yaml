@@ -1,0 +1,123 @@
+# The instructions of linux-system-el2.yaml on the processor of system-el3.yaml,
+# with the accesses to the System registers and the System instructions that EL3
+# adds, for firmware that starts at EL3 and runs a Linux system at EL2 or EL1.
+include: [linux-system-el2.yaml, system-el3-roots.yaml]
+encodings:
+  - encoding: '1101010100 1 11 110 0001 0000 001 xxxxx'
+    name: mrs_actlr_el3
+  - encoding: '1101010100 1 11 110 0101 0001 000 xxxxx'
+    name: mrs_afsr0_el3
+  - encoding: '1101010100 1 11 110 0101 0001 001 xxxxx'
+    name: mrs_afsr1_el3
+  - encoding: '1101010100 1 11 110 1010 0011 000 xxxxx'
+    name: mrs_amair_el3
+  - encoding: '1101010100 1 11 111 1110 0010 001 xxxxx'
+    name: mrs_cntps_ctl_el1
+  - encoding: '1101010100 1 11 111 1110 0010 010 xxxxx'
+    name: mrs_cntps_cval_el1
+  - encoding: '1101010100 1 11 111 1110 0010 000 xxxxx'
+    name: mrs_cntps_tval_el1
+  - encoding: '1101010100 1 11 110 0001 0001 010 xxxxx'
+    name: mrs_cptr_el3
+  - encoding: '1101010100 1 11 110 0100 0000 001 xxxxx'
+    name: mrs_elr_el3
+  - encoding: '1101010100 1 11 110 0101 0010 000 xxxxx'
+    name: mrs_esr_el3
+  - encoding: '1101010100 1 11 110 0110 0000 000 xxxxx'
+    name: mrs_far_el3
+  - encoding: '1101010100 1 11 110 1100 1100 100 xxxxx'
+    name: mrs_icc_ctlr_el3
+  - encoding: '1101010100 1 11 110 1100 1100 111 xxxxx'
+    name: mrs_icc_igrpen1_el3
+  - encoding: '1101010100 1 11 110 1100 1100 101 xxxxx'
+    name: mrs_icc_sre_el3
+  - encoding: '1101010100 1 11 110 1010 0010 000 xxxxx'
+    name: mrs_mair_el3
+  - encoding: '1101010100 1 11 110 0001 0011 001 xxxxx'
+    name: mrs_mdcr_el3
+  - encoding: '1101010100 1 11 110 1100 0000 010 xxxxx'
+    name: mrs_rmr_el3
+  - encoding: '1101010100 1 11 110 1100 0000 001 xxxxx'
+    name: mrs_rvbar_el3
+  - encoding: '1101010100 1 11 110 0001 0001 000 xxxxx'
+    name: mrs_scr_el3
+  - encoding: '1101010100 1 11 110 0001 0000 000 xxxxx'
+    name: mrs_sctlr_el3
+  - encoding: '1101010100 1 11 110 0100 0001 000 xxxxx'
+    name: mrs_sp_el2
+  - encoding: '1101010100 1 11 110 0100 0000 000 xxxxx'
+    name: mrs_spsr_el3
+  - encoding: '1101010100 1 11 110 0010 0000 010 xxxxx'
+    name: mrs_tcr_el3
+  - encoding: '1101010100 1 11 110 1101 0000 010 xxxxx'
+    name: mrs_tpidr_el3
+  - encoding: '1101010100 1 11 110 0010 0000 000 xxxxx'
+    name: mrs_ttbr0_el3
+  - encoding: '1101010100 1 11 110 1100 0000 000 xxxxx'
+    name: mrs_vbar_el3
+  - encoding: '1101010100 0 11 110 0001 0000 001 xxxxx'
+    name: msr_actlr_el3
+  - encoding: '1101010100 0 11 110 0101 0001 000 xxxxx'
+    name: msr_afsr0_el3
+  - encoding: '1101010100 0 11 110 0101 0001 001 xxxxx'
+    name: msr_afsr1_el3
+  - encoding: '1101010100 0 11 110 1010 0011 000 xxxxx'
+    name: msr_amair_el3
+  - encoding: '1101010100 0 11 111 1110 0010 001 xxxxx'
+    name: msr_cntps_ctl_el1
+  - encoding: '1101010100 0 11 111 1110 0010 010 xxxxx'
+    name: msr_cntps_cval_el1
+  - encoding: '1101010100 0 11 111 1110 0010 000 xxxxx'
+    name: msr_cntps_tval_el1
+  - encoding: '1101010100 0 11 110 0001 0001 010 xxxxx'
+    name: msr_cptr_el3
+  - encoding: '1101010100 0 11 110 0100 0000 001 xxxxx'
+    name: msr_elr_el3
+  - encoding: '1101010100 0 11 110 0101 0010 000 xxxxx'
+    name: msr_esr_el3
+  - encoding: '1101010100 0 11 110 0110 0000 000 xxxxx'
+    name: msr_far_el3
+  - encoding: '1101010100 0 11 110 1100 1100 100 xxxxx'
+    name: msr_icc_ctlr_el3
+  - encoding: '1101010100 0 11 110 1100 1100 111 xxxxx'
+    name: msr_icc_igrpen1_el3
+  - encoding: '1101010100 0 11 110 1100 1100 101 xxxxx'
+    name: msr_icc_sre_el3
+  - encoding: '1101010100 0 11 110 1010 0010 000 xxxxx'
+    name: msr_mair_el3
+  - encoding: '1101010100 0 11 110 0001 0011 001 xxxxx'
+    name: msr_mdcr_el3
+  - encoding: '1101010100 0 11 110 1100 0000 010 xxxxx'
+    name: msr_rmr_el3
+  - encoding: '1101010100 0 11 110 0001 0001 000 xxxxx'
+    name: msr_scr_el3
+  - encoding: '1101010100 0 11 110 0001 0000 000 xxxxx'
+    name: msr_sctlr_el3
+  - encoding: '1101010100 0 11 110 0100 0001 000 xxxxx'
+    name: msr_sp_el2
+  - encoding: '1101010100 0 11 110 0100 0000 000 xxxxx'
+    name: msr_spsr_el3
+  - encoding: '1101010100 0 11 110 0010 0000 010 xxxxx'
+    name: msr_tcr_el3
+  - encoding: '1101010100 0 11 110 1101 0000 010 xxxxx'
+    name: msr_tpidr_el3
+  - encoding: '1101010100 0 11 110 0010 0000 000 xxxxx'
+    name: msr_ttbr0_el3
+  - encoding: '1101010100 0 11 110 1100 0000 000 xxxxx'
+    name: msr_vbar_el3
+  - encoding: '1101010100 0 01 110 0111 1000 000 xxxxx'
+    name: at_s1e3r
+  - encoding: '1101010100 0 01 110 0111 1000 001 xxxxx'
+    name: at_s1e3w
+  - encoding: '1101010100 0 01 110 1000 0111 000 xxxxx'
+    name: tlbi_alle3
+  - encoding: '1101010100 0 01 110 1000 0011 000 xxxxx'
+    name: tlbi_alle3is
+  - encoding: '1101010100 0 01 110 1000 0111 001 xxxxx'
+    name: tlbi_vae3
+  - encoding: '1101010100 0 01 110 1000 0011 001 xxxxx'
+    name: tlbi_vae3is
+  - encoding: '1101010100 0 01 110 1000 0111 101 xxxxx'
+    name: tlbi_vale3
+  - encoding: '1101010100 0 01 110 1000 0011 101 xxxxx'
+    name: tlbi_vale3is

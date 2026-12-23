@@ -1,0 +1,27 @@
+# The processor of system-el2.yaml with EL3 and the Secure state, for firmware.
+# EL2 has only the Non-secure state. EL3 is in the Secure state, and SCR_EL3.NS
+# selects that of the lower levels.
+#
+# The processor only implements the 4 KB granule, and the input and the output
+# addresses may have any size up to 48 bits. The attributes that the translation
+# controls give to the walks themselves have no effect. Accesses of EL3 are
+# little-endian.
+include: system-el2.yaml
+features:
+  FEAT_AA64EL3: true
+impdef:
+  "Fault on TxSZ value below minimum": true
+  "Fault on TxSZ value above maximum": true
+pinned:
+  _SCTLR_EL3: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0xxxxxxxxxxxxxxxxxxxxxxxxx'
+replace:
+  AArch64_GetS1TTWParams: isakit_any_s1_walk_params
+  AArch64_GetS2TTWParams: isakit_any_s2_walk_params
+  AArch64_S1StartLevel: isakit_s1_start_level
+  AArch64_S1TTBaseAddress: isakit_s1_table_base
+  AArch64_S2TTBaseAddress: isakit_s2_table_base
+  AArch64_S1SLTTEntryAddress: isakit_s1_first_entry
+  AArch64_S2SLTTEntryAddress: isakit_s2_first_entry
+  AArch64_VAIsOutOfRange: isakit_va_out_of_range
+  AArch64_IPAIsOutOfRange: isakit_ipa_out_of_range
+  AArch64_OAOutOfRange: isakit_oa_out_of_range
