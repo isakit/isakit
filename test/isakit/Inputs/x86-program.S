@@ -23,6 +23,14 @@ nonzero:
   ret
   .size nonzero, .-nonzero
 
+  .globl undefined
+  .type undefined, @function
+undefined:
+  imul rax, rbx
+  sete cl
+  ret
+  .size undefined, .-undefined
+
   .globl save
   .type save, @function
 save:

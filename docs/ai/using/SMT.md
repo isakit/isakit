@@ -64,7 +64,7 @@ program, so the state holds only what those roots read and write.
 
 `--flat-memory` makes the environment `e<K>` an array
 `(Array (_ BitVec 64) (_ BitVec 8))` of bytes. The memory accesses that the
-Lean model answers from `Isakit.Memory` read and write it with the byte at the
+Lean model answers from `Isakit.MemEnv` read and write it with the byte at the
 address least significant: `Mem` of the Arm pseudocode (ignoring the access
 descriptor), `X86::Read_Memory` and `X86::Write_Memory`, and the RISC-V
 physical accesses `mem_read`, `mem_write_ea`, and `mem_write_value` (answered

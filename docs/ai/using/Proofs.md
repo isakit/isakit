@@ -47,9 +47,9 @@ def V (s : State) (i : BitVec 5) : BitVec 128 := (s.Z i).extractLsb' 0 128
 def setV (s : State) (i : BitVec 5) (v : BitVec 128) : State :=
   { s with Z := Isakit.update s.Z i (0#1920 ++ v) }
 
-theorem ext_v20_v20 (s : State) (m : Memory) :
-    w6e144294 s m 0x6e144294#32 =
-      ⟨.Retired, setV s 20#5 (swap (V s 20#5)), m⟩ := by
+theorem ext_v20_v20 (s : State) (e : MemEnv) :
+    w6e144294 s e 0x6e144294#32 =
+      ⟨.Retired, setV s 20#5 (swap (V s 20#5)), e⟩ := by
   inst_tac w6e144294
 ```
 
@@ -87,12 +87,14 @@ one `let` per instruction, which keeps the execution proof separate from the
 algebra.
 
 ```lean
-theorem run_eq (base : BitVec 64) (s : State) (m : Memory) (h_pc : s.PC = base)
-    (h_lr : (s.R 30#5).extractLsb' 55 9 = 0#9) :
-    let r := run base program.length s m
+theorem run_eq (base : BitVec 64) (s : State) (e : MemEnv) (h_pc : s.PC = base)
+    (h_lr : (s.R 30#5).extractLsb' 55 9 = 0#9) (h_safe : e.safe)
+    (h_read : Covers e.readable (s.R 0#5) 16)
+    (h_write : Covers e.writable (s.R 0#5) 16) :
+    let r := run base program.length s e
     r.outcome = .Retired ∧ r.state.PC = s.R 30#5 ∧ r.state.R = s.R ∧
-    r.env.read (s.R 0#5) 128 = impl (m.read (s.R 0#5) 128) ... ∧
-    (∀ a, 16#64 ≤ a - s.R 0#5 → r.env a = m a) ∧
+    r.env.mem.read (s.R 0#5) 128 = impl (e.mem.read (s.R 0#5) 128) ... ∧
+    (∀ a, 16#64 ≤ a - s.R 0#5 → r.env.mem a = e.mem a) ∧ r.env.safe ∧
     ∀ i, i ∉ [0#5, 1#5, 2#5, 3#5, 17#5] → r.state.Z i = s.Z i := by
   subst h_pc
   exec_simp
@@ -100,10 +102,10 @@ theorem run_eq (base : BitVec 64) (s : State) (m : Memory) (h_pc : s.PC = base)
 ```
 
 A complete theorem states the outcome, the return PC, the results, a memory
-frame (every address outside the written range is unchanged), and a register
-frame (registers outside a list are unchanged). Run for `program.length` steps:
-`run_mono` and `run_exit` make the result the same for any larger count once
-the function has returned.
+frame (every address outside the written range is unchanged), that the accesses
+are safe, and a register frame (registers outside a list are unchanged). Run
+for `program.length` steps: `run_mono` and `run_exit` make the result the same
+for any larger count once the function has returned.
 
 Hypotheses that the specification needs show up as goals the simp call cannot
 close. A return through `RET` needs the return address to pass the checks the
@@ -125,21 +127,30 @@ Use the `Isakit.Memory` lemmas rather than unfolding `read` and `write`.
 
 The side conditions are address arithmetic, which `bv_omega` closes.
 
+The `safe` field of the final environment is a conjunction with
+`Covers e.readable a n` for each read and `Covers e.writable a n` for each write.
+A theorem assumes `Covers` of the whole range that the program may access, and
+`Covers.part` gives the conjunct of each access. Alternatively,
+`MemEnv.loaded_of_covers` rewrites the environment after an allowed read to the
+environment before it, which keeps the environment of a segment that only reads
+unchanged, and `MemEnv.stored_of_covers` rewrites an allowed write to a change of
+`mem`.
+
 ## Branches and loops
 
 For code with branches, prove a lemma per straight-line segment in the form
 
 ```lean
-∃ s' m', run base n s m = ⟨.Retired, s', m'⟩ ∧ s'.PC = ... ∧ ...
+∃ s' e', run base n s e = ⟨.Retired, s', e'⟩ ∧ s'.PC = ... ∧ ...
 ```
 
 where the PC after the segment is an `if` on the branch condition. Compose
 segments with a corollary of `run_add`.
 
 ```lean
-theorem run_seq {base : BitVec 64} {n k : Nat} {s s' : State} {m m' : Memory}
-    (h : run base n s m = ⟨.Retired, s', m'⟩) :
-    run base (n + k) s m = run base k s' m' := by
+theorem run_seq {base : BitVec 64} {n k : Nat} {s s' : State} {e e' : MemEnv}
+    (h : run base n s e = ⟨.Retired, s', e'⟩) :
+    run base (n + k) s e = run base k s' e' := by
   rw [run_add, h]
 ```
 

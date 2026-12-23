@@ -73,6 +73,14 @@
 ; RUN: cd %isakit_lean && %lean %t/padded.full.lean
 ; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
+; RUN:   --symbol=undefined --namespace=Undefined -o %t/undefined.lean \
+; RUN:   2> /dev/null
+; RUN: FileCheck %s --check-prefix=UNDEFINED < %t/undefined.lean
+; RUN: cat %t/undefined.lean %S/Inputs/x86_undefined.lean \
+; RUN:   > %t/undefined.full.lean
+; RUN: cd %isakit_lean && %lean %t/undefined.full.lean
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=save --namespace=Save -o %t/save.lean 2> /dev/null
 ; RUN: cd %isakit_lean && %lean %t/save.lean
 ; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
@@ -138,9 +146,9 @@
 ; Without a configuration, the instructions take the window of the tree.
 ; NOCONFIG: x488b07 x{{x+}}000001111000101101001000
 
-; PROG-LABEL: instance memoryEnv : Env Isakit.Memory where
-; PROG-NEXT: X86__Read_Memory_64 m a0 a1 := (m, m.read a0 64)
-; PROG-NEXT: X86__Write_Memory_64 m a0 a1 a2 := m.write a0 64 a2
+; PROG-LABEL: instance memoryEnv : Env Isakit.MemEnv where
+; PROG-NEXT: X86__Read_Memory_64 m a0 a1 := (m.loaded a0 64, m.mem.read a0 64)
+; PROG-NEXT: X86__Write_Memory_64 m a0 a1 a2 := m.stored a0 64 a2
 ; PROG-LABEL: def program : List (BitVec 64 × BitVec 120) := [
 ; PROG-NEXT: (0x0#64, 0x78b48#120),    -- 48 8b 07  MOV_GPRv_MEMv_1__REX
 ; PROG-NEXT: (0x3#64, 0x8470348#120),  -- 48 03 47 08  ADD_GPRv_MEMv__REX
@@ -152,6 +160,9 @@
 ; PROG: @[isakit_exec] theorem step_8470348 {E : Type} [Env E] (s : State) (e : E) :
 ; PROG-NEXT: step s e 0x8470348#120 = Prog.x48034708 s e 0x8470348#120 := by
 ; PROG-NEXT: simp [step]
+
+; A flag that the SDM leaves undefined takes the next choice of the environment.
+; UNDEFINED: arbitrary_Bool m := (m.chosen, m.choice != 0)
 
 ; An instruction that no form of the tree holds, such as a NOP with an
 ; operand-size prefix or an opcode that is invalid in 64-bit mode, has a root

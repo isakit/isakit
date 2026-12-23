@@ -5,13 +5,13 @@ open Isakit
 /-- `nonzero` branches on `rdi` and reaches the return of its branch with 0 in
 `rax` when `rdi` is zero and 1 otherwise, when the program is loaded at a
 user address and the trap flag is clear. -/
-theorem nonzero_spec (base : BitVec 64) (s : State) (m : Memory)
+theorem nonzero_spec (base : BitVec 64) (s : State) (e : MemEnv)
     (h_pc : s.RIP = base) (h_tf : s.RFLAGS.getLsbD 8 = false)
     (h_rep : s.Repeat_String_Operation = false)
     (h_msr : s.MSRLIST__In_Process = false)
     (h_base : base.extractLsb' 47 17 = 0#17)
     (h_base' : (base + 15#64).extractLsb' 47 17 = 0#17) :
-    let r := run base 3 s m
+    let r := run base 3 s e
     r.outcome = .Retired ∧
     r.state.RIP = (if s.GPR 7#5 = 0#64 then base + 7#64 else base + 13#64) ∧
     r.state.GPR 0#5 = (if s.GPR 7#5 = 0#64 then 0#64 else 1#64) := by

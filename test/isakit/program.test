@@ -91,9 +91,9 @@
 
 ; CHECK-LABEL: def step
 ; CHECK: if instr == 0xF9400002#32 then Prog.wf9400002 s e instr else
-; CHECK-LABEL: instance memoryEnv : Env Isakit.Memory where
-; CHECK-NEXT: Mem_64 m a d := (m, m.read a 64)
-; CHECK-NEXT: Mem_set_64 m v a d := m.write a 64 v
+; CHECK-LABEL: instance memoryEnv : Env Isakit.MemEnv where
+; CHECK-NEXT: Mem_64 m a d := (m.loaded a 64, m.mem.read a 64)
+; CHECK-NEXT: Mem_set_64 m v a d := m.stored a 64 v
 ; CHECK: @[isakit_exec] theorem memoryEnv_Mem_64
 ; CHECK-LABEL: def program : List (BitVec 64 × BitVec 32) := [
 ; CHECK-NEXT: (0x0#64, 0xf9400002#32),   -- LDR_64_ldst_pos

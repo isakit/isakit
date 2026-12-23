@@ -77,10 +77,24 @@ end A64
 When a model's only cuts are memory reads and writes (`Mem` on AArch64, the
 physical accesses and trap cuts of `spec/riscv/user.yaml`, or
 `X86::Read_Memory` and `X86::Write_Memory`), it also defines
-`memoryEnv : Env Isakit.Memory`, which answers accesses from a byte-addressed
-little-endian memory and ignores access descriptors. A theorem about this
-instance assumes no access faults. Models with other cuts need an `Env`
-instance written by the proof.
+`memoryEnv : Env Isakit.MemEnv`. Models with other cuts need an `Env` instance
+written by the proof. An `Isakit.MemEnv` has these fields.
+
+| Field | Contents |
+|---|---|
+| `mem` | an `Isakit.Memory`, the byte-addressed little-endian memory that answers accesses, without their access descriptors |
+| `readable`, `writable` | the addresses that the program may read and write |
+| `safe` | whether every access so far was to addresses that the program may access |
+| `choices` | the numbers that decide the `ARBITRARY` values and undefined flags to come |
+
+An access outside the readable or writable addresses does not stop the run,
+and makes `safe` false. A theorem that proves `safe` of the final environment
+shows that the program accesses only what its hypotheses allow, and one that
+leaves `safe` out says nothing about it. The instance models no access faults.
+Every value of a choice comes from some `choices`, so a theorem about every
+`MemEnv` holds for every value the specification allows, except for an
+`ARBITRARY` integer without a range, which the specializer takes as zero.
+`MemEnv.ofMemory m` is an environment for running a model on concrete inputs.
 
 ## Programs
 
@@ -103,27 +117,30 @@ section, and an object file must have no relocations inside the function.
 
 The simp set `isakit_exec` holds the per-program lemmas (`program_length`,
 `fetch_<offset>`, `step_<word>`), the `memoryEnv` lemmas, and the generic
-lemmas of `Isakit.Exec`. A proof unfolds `run`, `stepi`, and `stepAdvance` with
-it, then the roots it reaches.
+lemmas of `Isakit.Exec` and `Isakit.MemEnv`. A proof unfolds `run`, `stepi`,
+and `stepAdvance` with it, then the roots it reaches.
 
 The generated file does not open `Isakit`, so a proof file that uses
-`Memory` unqualified opens it.
+`MemEnv` unqualified opens it.
 
 ```lean
 open Isakit
 
-theorem sum_pair_spec (base : BitVec 64) (s : State) (m : Memory)
-    (h_pc : s.PC = base) :
-    let r := run base 4 s m
+theorem sum_pair_spec (base : BitVec 64) (s : State) (e : MemEnv)
+    (h_pc : s.PC = base) (h_safe : e.safe)
+    (h_read : Covers e.readable (s.R 0#5) 16)
+    (h_write : Covers e.writable (s.R 1#5) 8) :
+    let r := run base 4 s e
     r.outcome = .Retired ∧ r.state.PC = base + 16#64 ∧
-    r.env.read (s.R 1#5) 64 =
-      m.read (s.R 0#5) 64 + m.read (s.R 0#5 + 8#64) 64 ∧
-    ∀ a, 8 ≤ (a - s.R 1#5).toNat → r.env a = m a := by
+    r.env.mem.read (s.R 1#5) 64 =
+      e.mem.read (s.R 0#5) 64 + e.mem.read (s.R 0#5 + 8#64) 64 ∧
+    (∀ a, 8 ≤ (a - s.R 1#5).toNat → r.env.mem a = e.mem a) ∧
+    r.env.safe := by
   subst h_pc
   simp only [run, stepi, stepAdvance, isakit_exec, wf9400002, wf9400403,
-    w8b030042, wf9000022, Isakit.update_apply, BitVec.reduceEq, reduceIte,
-    true_and]
-  refine ⟨?_, fun a h => Memory.write_apply_of_le h⟩
+    w8b030042, wf9000022, true_and]
+  refine ⟨?_, fun a h => Memory.write_apply_of_le h,
+    ⟨⟨h_safe, h_read.part (by bv_omega)⟩, h_read.part (by bv_omega)⟩, h_write⟩
   exact Memory.read_write_same _ _ _ _ (by decide) (by decide)
 ```
 
@@ -136,6 +153,7 @@ declarations, such as `step`, `State`, and `memoryEnv`.
 |---|---|
 | `Isakit.Basic` | `update` with `update_same`, `update_other`, `update_apply`, and `ofList` and `agrees` for tests |
 | `Isakit.Memory` | `Memory`, `read`, `write` (widths in bits), `read_write_same`, `read_write_of_disjoint`, `write_apply_of_le`, `read_append` |
+| `Isakit.MemEnv` | `MemEnv`, and `Covers p a n`, which says that the `n` bytes at `a` have the property `p`, with `Covers.part` for a part of a range |
 | `Isakit.Clmul` | `clmul w a b`, the carry-less product at width `w`, with linearity lemmas and `clmul_eq_foldl` |
 | `Isakit.Attr`, `Isakit.Exec` | the `isakit_exec` simp set and its model-independent lemmas |
 | `Isakit.Tape` | a test environment that answers cuts from a list of numbers |

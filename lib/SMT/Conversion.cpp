@@ -770,7 +770,7 @@ struct MemoryEffect {
 };
 
 /// Returns the effect of a cut that accesses a flat memory, which is one of
-/// the memory accesses that the Lean model answers from Isakit.Memory, or
+/// the memory accesses that the Lean model answers from Isakit.MemEnv, or
 /// nothing for another cut.
 std::optional<MemoryEffect> memoryEffect(OpBuilder &b, Location loc,
                                          const SortConverter &converter,

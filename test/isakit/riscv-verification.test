@@ -93,11 +93,11 @@
 ; LIST: w00008082  00000000000000001000000010000010  c.jr  c.jr <rs1>
 ; LIST: w3e850513  00111110100001010000010100010011  addi  addi <rd>, <rs1>, <imm>
 
-; PROG-LABEL: instance memoryEnv : Env Isakit.Memory where
-; PROG-NEXT: mem_read m a0 a1 a2 a3 a4 a5 a6 a7 := (m, { tag := .Ok, Ok := m.read a3.Physaddr 64, Err := default })
+; PROG-LABEL: instance memoryEnv : Env Isakit.MemEnv where
+; PROG-NEXT: mem_read m a0 a1 a2 a3 a4 a5 a6 a7 := (m.loaded a3.Physaddr 64, { tag := .Ok, Ok := m.mem.read a3.Physaddr 64, Err := default })
 ; PROG-DAG: exception_vaddr m a0 a1 a2 a3 := (m, a1.Virtaddr + (a3.Physaddr - a2.Physaddr))
 ; PROG-DAG: isakit_trap m a0 a1 := m
-; PROG-DAG: mem_write_value m a0 a1 a2 a3 a4 a5 a6 a7 a8 := (m.write a0.Physaddr 64 a2, { tag := .Ok, Ok := true, Err := default })
+; PROG-DAG: mem_write_value m a0 a1 a2 a3 a4 a5 a6 a7 a8 := (m.stored a0.Physaddr 64 a2, { tag := .Ok, Ok := true, Err := default })
 ; PROG-LABEL: def program : List (BitVec 64 × BitVec 32) := [
 ; PROG-NEXT: (0x0#64, 0x00006110#32),  -- C_LD
 ; PROG-NEXT: (0x2#64, 0x00006514#32),  -- C_LD

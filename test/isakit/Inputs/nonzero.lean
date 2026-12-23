@@ -6,9 +6,9 @@ open Isakit
 /-- The branch of `nonzero` on `x0` retires, and leaves the PC at the next
 instruction and `Branchtypetaken` unchanged when `x0` is zero, and
 otherwise records a direct branch. -/
-theorem nonzero_branch (base : BitVec 64) (s : State) (m : Memory)
+theorem nonzero_branch (base : BitVec 64) (s : State) (e : MemEnv)
     (h_pc : s.PC = base) :
-    let r := run base 1 s m
+    let r := run base 1 s e
     r.outcome = .Retired ∧ r.state.R = s.R ∧
     r.state.Branchtypetaken =
       (if (s.R 0#5 == 0#64) = true then s.Branchtypetaken else .BranchType_DIR) ∧

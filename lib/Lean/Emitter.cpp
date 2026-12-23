@@ -1319,18 +1319,18 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
   return true;
 }
 
-/// Writes an instance of Env for Isakit.Memory when the model has no methods
+/// Writes an instance of Env for Isakit.MemEnv when the model has no methods
 /// or every method is a memory access of one of three conventions or a
 /// choice, with a lemma of isakit_exec for each method. The Arm pseudocode
 /// reads and writes `Mem`, whose access descriptor the instance ignores. In
 /// the RISC-V user configuration, the instance answers the physical accesses
 /// `mem_read`, `mem_write_ea`, and `mem_write_value` at their address with
 /// `Ok`, gives the virtual address of an exception for `exception_vaddr`, and
-/// keeps the memory for the cuts `isakit_trap`, `isakit_unretired`,
+/// keeps the environment for the cuts `isakit_trap`, `isakit_unretired`,
 /// `isakit_wait`, and `isakit_model_error`, which end instructions. In the
 /// x86-64 user configuration, the instance answers `X86::Read_Memory` and
-/// `X86::Write_Memory` at their linear address. A choice is false, the first
-/// label, or zero, as in the C model.
+/// `X86::Write_Memory` at their linear address. A choice takes the next number
+/// of the environment.
 void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
   // The binders, the arguments, and the answer of a method.
   struct Answer {
@@ -1372,13 +1372,34 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
   auto ok = [&](const std::string &value) {
     return "{ tag := .Ok, Ok := " + value + ", Err := default }";
   };
+  auto load = [](const std::string &address, unsigned width) {
+    std::string access = address + " " + std::to_string(width);
+    return std::pair("m.loaded " + access, "m.mem.read " + access);
+  };
+  auto store = [](const std::string &address, unsigned width,
+                  const std::string &value) {
+    return "m.stored " + address + " " + std::to_string(width) + " " + value;
+  };
+  // The value of a boolean or an enumeration that a number chooses, so that
+  // some number chooses each of them.
+  auto choice = [&](Type type) -> std::string {
+    if (type.isInteger(1))
+      return "m.choice != 0";
+    auto labels = llvm::cast<ISA::EnumType>(type).getLabels();
+    std::string text = "match m.choice with";
+    for (auto [i, label] : llvm::enumerate(labels))
+      text += " | " + (i + 1 < labels.size() ? std::to_string(i) : "_") +
+              " => " + typeName(type) + "." +
+              identifier(llvm::cast<StringAttr>(label).getValue());
+    return text;
+  };
   auto answerOf = [&](const Method &m) -> std::optional<Answer> {
     if (m.kind == Method::Kind::Choice)
-      return Answer{"(m : Isakit.Memory)", "m",
-                    m.results.front().isInteger(1) ? "(m, false)"
-                                                   : "(m, Inhabited.default)"};
+      return Answer{"(m : Isakit.MemEnv)", "m",
+                    "(m.chosen, " + choice(m.results.front()) + ")"};
     if (m.kind == Method::Kind::Bits)
-      return Answer{"(m : Isakit.Memory) (n : Nat)", "m n", "(m, 0#n)"};
+      return Answer{"(m : Isakit.MemEnv) (n : Nat)", "m n",
+                    "(m.chosen, BitVec.ofNat n m.choice)"};
     if (m.kind != Method::Kind::Cut)
       return std::nullopt;
     const SmallVector<Type> &ops = m.operands;
@@ -1393,7 +1414,7 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       for (unsigned i = 0; i < ops.size(); ++i)
         names.push_back("a" + std::to_string(i));
     Answer a;
-    a.binders = "(m : Isakit.Memory)";
+    a.binders = "(m : Isakit.MemEnv)";
     a.args = "m";
     for (auto [name, type] : llvm::zip(names, ops)) {
       a.binders += " (" + name + " : " + typeName(type) + ")";
@@ -1407,9 +1428,8 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       if (ops.size() != address + 2 || !ops[address].isInteger(64) ||
           m.results.size() != (m.setter ? 0 : 1) || !w)
         return std::nullopt;
-      std::string width = std::to_string(*w);
-      a.value = m.setter ? "m.write a " + width + " v"
-                         : "(m, m.read a " + width + ")";
+      auto [env, value] = load("a", *w);
+      a.value = m.setter ? store("a", *w, "v") : "(" + env + ", " + value + ")";
       return a;
     }
     if (m.callee == "mem_read" && ops.size() == 8 &&
@@ -1417,7 +1437,8 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       std::optional<unsigned> w = byteWidth(okType(m.results.front()));
       if (!w)
         return std::nullopt;
-      a.value = "(m, " + ok("m.read a3.Physaddr " + std::to_string(*w)) + ")";
+      auto [env, value] = load("a3.Physaddr", *w);
+      a.value = "(" + env + ", " + ok(value) + ")";
       return a;
     }
     if (m.callee == "mem_write_ea" && ops.size() == 8 &&
@@ -1430,8 +1451,8 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
         isAddress(ops[0], "Physaddr") && byteWidth(ops[2]) &&
         m.results.size() == 1 && okType(m.results.front()) &&
         okType(m.results.front()).isInteger(1)) {
-      a.value = "(m.write a0.Physaddr " + std::to_string(*byteWidth(ops[2])) +
-                " a2, " + ok("true") + ")";
+      a.value = "(" + store("a0.Physaddr", *byteWidth(ops[2]), "a2") + ", " +
+                ok("true") + ")";
       return a;
     }
     if (m.callee == "exception_vaddr" && ops.size() == 4 &&
@@ -1452,12 +1473,13 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       std::optional<unsigned> w = byteWidth(m.results.front());
       if (!w)
         return std::nullopt;
-      a.value = "(m, m.read a0 " + std::to_string(*w) + ")";
+      auto [env, value] = load("a0", *w);
+      a.value = "(" + env + ", " + value + ")";
       return a;
     }
     if (m.callee == "X86::Write_Memory" && ops.size() == 3 &&
         ops[0].isInteger(64) && byteWidth(ops[2]) && m.results.empty()) {
-      a.value = "m.write a0 " + std::to_string(*byteWidth(ops[2])) + " a2";
+      a.value = store("a0", *byteWidth(ops[2]), "a2");
       return a;
     }
     return std::nullopt;
@@ -1492,10 +1514,10 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
           "an exception, and keeps the memory\nat the end of an instruction "
           "that traps. -/\n";
   if (methods.empty()) {
-    os << "instance memoryEnv : Env Isakit.Memory := {}\n\n";
+    os << "instance memoryEnv : Env Isakit.MemEnv := {}\n\n";
     return;
   }
-  os << "instance memoryEnv : Env Isakit.Memory where\n";
+  os << "instance memoryEnv : Env Isakit.MemEnv where\n";
   for (auto [m, answer] : llvm::zip(methods, answers))
     os << "  " << m.name << " " << answer.args << " := " << answer.value
        << "\n";
