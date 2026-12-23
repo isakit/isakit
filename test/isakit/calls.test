@@ -1,0 +1,59 @@
+; The program logic of the Isakit library proves two functions that follow
+; AAPCS64 against models of their own that share a state. copy has a loop over
+; an array, and copy_word saves the link register and calls copy.
+; REQUIRES: aslref, arm-asl, lean, aarch64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t/arm.msgpack %arm_files
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t/arm.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: %aarch64_cc -c %S/Inputs/calls.S -o %t/calls.o
+; RUN: isakit --spec=%t/arm.msgpack --config=%S/Inputs/program-state.yaml \
+; RUN:   --emit=lean-state --namespace=UserState -o %t/UserState.lean
+; RUN: FileCheck %s --check-prefix=STATE < %t/UserState.lean
+; RUN: echo '{include: %S/Inputs/program-state.yaml, pinned: {PSTATE.EL: "01", PSTATE.SP: "1"}, state: [_SP_EL1, _FPMR]}' \
+; RUN:   > %t/kernel.yaml
+; RUN: isakit --spec=%t/arm.msgpack --config=%t/kernel.yaml --emit=lean-state \
+; RUN:   | FileCheck %s --check-prefix=KERNEL
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/calls.o --symbol=copy --namespace=Copy -o %t/Copy.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/calls.o --symbol=copy_word --namespace=CopyWord \
+; RUN:   -o %t/CopyWord.lean
+; RUN: FileCheck %s --check-prefix=MODEL < %t/CopyWord.lean
+; RUN: cp %S/Inputs/calls.lean %t/Calls.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
+; RUN:   -o %t/UserState.olean %t/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Copy.olean \
+; RUN:   %t/Copy.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/CopyWord.olean \
+; RUN:   %t/CopyWord.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Calls.lean \
+; RUN:   > %t/axioms.txt
+; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
+
+; STATE: instance registers : Isakit.AArch64.Registers State where
+; STATE-NEXT: x s := s.R
+; STATE-NEXT: sp s := s.SP_EL0
+; STATE-NEXT: pc s := s.PC
+; STATE-NEXT: v s := fun i => (s.Z i).extractLsb' 0 128
+
+; The control registers are those that no call changes.
+; STATE-NEXT: control s := { s with R := default, {{.*}}PSTATE.N := default, {{.*}} }
+; STATE-NOT: SCTLR_EL1 := default
+
+; The registers of the calling convention are those of code that uses SP_EL0.
+; KERNEL: SP_EL1 : BitVec 64
+; KERNEL-NOT: instance registers
+
+; An SP alignment fault ends the instruction, so the model has a flat memory.
+; MODEL: AArch64_TakeException m a0 a1 a2 a3 := m
+; MODEL-LABEL: def code (base : BitVec 64) : Isakit.Code State := fun x =>
+; MODEL: theorem code_run
+; MODEL: theorem code_none
+
+; AXIOMS: 'CopyWord.program_spec' depends on axioms
+; AXIOMS-NOT: sorryAx

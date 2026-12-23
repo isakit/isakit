@@ -6353,6 +6353,13 @@ OwningOpRef<ModuleOp> Specializer::run() {
     residual->setAttr("isa.frontend", frontend);
   ISA::setStage(residual, ISA::Stage::Static);
   OwningOpRef<ModuleOp> owned(residual);
+  // The backends know the machine that the pins describe.
+  if (!config.pinned.empty()) {
+    NamedAttrList pins;
+    for (auto &[path, text] : config.pinned)
+      pins.set(path, builder.getStringAttr(text));
+    residual->setAttr("isa.pinned", pins.getDictionary(builder.getContext()));
+  }
   if (!declareState())
     return nullptr;
   unsigned leftOut = 0;

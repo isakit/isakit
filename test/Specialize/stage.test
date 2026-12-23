@@ -13,6 +13,6 @@
 ; REQUIRES: aslref
 
 ; DYNAMIC: module attributes {isa.stage = "dynamic"}
-; STATIC: module attributes {isa.stage = "static"}
+; STATIC: module attributes {isa.pinned = {Mode.EL = "00"}, isa.stage = "static"}
 ; SPEC-ERROR: specialization error: the module is static IR
 ; LEAN-ERROR: error: the Lean backend requires static IR, but the module is dynamic IR

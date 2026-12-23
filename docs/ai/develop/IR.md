@@ -93,7 +93,8 @@ Attributes carry everything the backends need, so they need no configuration.
 
 A module whose configuration declares the state has the module attribute
 `isa.state`, a list of the globals of the state with the `path`, the residual
-`type`, and the `range` of each.
+`type`, and the `range` of each. The attribute `isa.pinned` holds the pinned
+paths of the configuration with their values as written.
 
 ## Mapping from ASL
 

@@ -160,6 +160,78 @@ function of the iteration count, and the accumulated value as the
 specification applied to the blocks processed so far. Each case uses the
 segment lemma for one iteration and decides the loop branch with `bv_omega`.
 
+## Program logic
+
+`Isakit.Reaches`, `Isakit.Sep`, `Isakit.AArch64`, and `Isakit.X86` support proofs
+about functions that call each other, each with a model of its own. The models
+share a state (see [Lean.md](Lean.md#shared-state)). `test/isakit/Inputs/calls.lean`
+and `x86_calls.lean` are complete examples.
+
+**Execution.** `Reaches c post (s, e)` says that the code `c` runs from the state
+`s` and the environment `e` to a state and an environment that satisfy `post`, so
+it includes termination. `code base` of a model is its program as code, and
+`code_run` starts a proof of `Reaches` with a run of some instructions. `Reaches.seq`
+composes runs, and `Reaches.loop` and `Reaches.countdown` prove loops from an
+invariant. A loop over an array is often shorter by induction on the list of its
+elements, with the elements already processed in the frame.
+
+**Calls.** A function is specified for its own `code`, and a caller for every code
+`c` with `c.Contains (code base)` and `c.Contains (Callee.code base')`. The
+specification of the callee applies to `c` by `Function.contains`. `Code.union`
+is a code that contains both functions when their addresses differ, which
+`code_none` shows.
+
+**Memory.** `e ⊨ P` says that `e` has the memory that the assertion `P` describes
+and that every access so far was allowed.
+
+| Assertion | Memory |
+|---|---|
+| `a ↦[w] v` | the `w` bits at `a` are `v`, which the program may read and write |
+| `a ↦ᵣ[w] v` | the same bits, which the program may only read |
+| `pointsTo a w v writable` | either of them |
+| `bytes a l`, `bytes a l false` | the list of bytes `l` at `a`, writable or only readable |
+| `owned a n` | `n` bytes at `a` with any values, which the program may read and write |
+| `P ⋆ Q` | separate parts of memory for `P` and `Q` |
+| `Assertion.pure p` | no memory, and `p` holds |
+
+`Satisfies.load` gives the value of a read and shows that it leaves the
+environment, and `Satisfies.store` gives the environment after a write. Both need
+the accessed part first, and `sep_exact h` closes a goal that has the parts of `h`
+in another order. `Satisfies.of_owned` names the unknown value of owned memory,
+and `owned_add`, `bytes_cons`, `bytes_append`, and `pointsTo_append` divide a
+range.
+
+A function that only reads its argument should be specified for every value of
+`writable`, as `copy_spec` in the example is. A caller that passes memory it may
+write then gets it back as such. A specification with `↦ᵣ` would lose the
+permission, since `Satisfies.read_only` has no inverse. Two arguments that overlap
+are not separate, even when both are only read, and need a specification of their
+own.
+
+**Calling conventions.** `AArch64.Function c entry stack pre post` says that `c`
+has a function at `entry` that follows AAPCS64 and uses at most `stack` bytes
+below SP. `pre` and `post` are assertions about the state at the call and at the
+return, and the preserved registers, the stack, and the memory outside `pre` are
+part of the definition. `X86.Function` is the same for the System V convention,
+whose return address is on the stack. `Function.weaken` changes `pre`, `post`, and
+the size of the stack, and `Function.frame` adds memory to both assertions.
+
+A call also preserves `Registers.control`, which holds every field of the state
+that the emitter does not know to be one that calls change, such as `SCTLR_EL1`,
+`TPIDR_EL0`, `FPCR`, the FS segment, and the control bits of MXCSR. A function that
+is specified to change one of them does not satisfy `Function`. The state of the
+x87 FPU other than its control word may change, so a specification says itself
+that the stack of the FPU is empty where that matters. The definitions do not
+cover arguments and results on the stack or the registers of SVE and SME, and
+they accept a function that stores below SP, which AAPCS64 forbids and the
+System V convention allows for 128 bytes. RISC-V has no such definition.
+
+State the instructions that compute flags or branches as lemmas in natural terms
+before running them, such as the flags of `subs x2, x2, #1` in terms of
+`s.R 2#5 - 1#64`. A branch on the form of the specification, which adds the
+complement of the operand, makes `simp` reduce a large literal in unary and
+exceed the recursion limit.
+
 ## Performance
 
 * Keep every rewriting step as `simp only` with an explicit lemma list. Plain

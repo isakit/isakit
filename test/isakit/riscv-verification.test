@@ -121,6 +121,10 @@
 ; PROG-NEXT: (0x8#64, 0x00008082#32)   -- C_JR
 ; PROG-NEXT: ]
 
+; A compressed instruction at the end of the program has 2 bytes.
+; PROG: theorem fetch_none {o : BitVec 64} (h : 10 ≤ (o - 0x0#64).toNat) :
+; PROG: theorem code_none
+
 ; The relation of sum_pair fetches its compressed and full instructions at
 ; their offsets from program.base over a flat memory.
 ; PROG-SMT: ; isakit model of 5 roots over 6 steps

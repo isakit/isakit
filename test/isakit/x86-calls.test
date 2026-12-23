@@ -1,0 +1,44 @@
+; The program logic of the Isakit library proves two functions that follow the
+; System V calling convention against models of their own that share a state.
+; increment_twice calls increment twice.
+; REQUIRES: x86-spec, lean, x86_64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: echo 'include: [%isakit_src/spec/x86_64/user.yaml, %isakit_src/spec/x86_64/user-state.yaml]' \
+; RUN:   > %t/state.yaml
+; RUN: echo 'state: [FP87, FP87_Tag_Word, FP87_Control]' >> %t/state.yaml
+; RUN: %x86_64_cc -c %S/Inputs/x86-calls.S -o %t/calls.o
+; RUN: isakit --spec=%x86_ast --config=%t/state.yaml --emit=lean-state \
+; RUN:   --namespace=UserState -o %t/UserState.lean 2> /dev/null
+; RUN: FileCheck %s --check-prefix=STATE < %t/UserState.lean
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --lean-state=UserState --program=%t/calls.o \
+; RUN:   --symbol=increment --namespace=Increment -o %t/Increment.lean \
+; RUN:   2> /dev/null
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --lean-state=UserState --program=%t/calls.o \
+; RUN:   --symbol=increment_twice --namespace=Twice -o %t/Twice.lean \
+; RUN:   2> /dev/null
+; RUN: cp %S/Inputs/x86_calls.lean %t/Calls.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
+; RUN:   -o %t/UserState.olean %t/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Increment.olean \
+; RUN:   %t/Increment.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Twice.olean \
+; RUN:   %t/Twice.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Calls.lean \
+; RUN:   > %t/axioms.txt
+; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
+
+; STATE: instance registers : Isakit.X86.Registers State where
+; STATE-NEXT: gpr s := s.GPR
+; STATE-NEXT: rip s := s.RIP
+; STATE-NEXT: rflags s := s.RFLAGS
+; STATE-NEXT: ready s := (s.Repeat_String_Operation = false ∧ s.MSRLIST__In_Process = false)
+
+; The control words of the FPUs are control registers, and their other state is
+; not.
+; STATE-NEXT: control s := { s with GPR := default, {{.*}}FP87 := default, FP87_Tag_Word := default, {{.*}}MXCSR := s.MXCSR &&& 0xFFFFFFC0#32 }
+; STATE-NOT: FP87_Control := default
+
+; AXIOMS: 'Twice.program_spec' depends on axioms
+; AXIOMS-NOT: sorryAx

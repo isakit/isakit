@@ -26,4 +26,9 @@ example (base : BitVec 64) (s : State) (e : MemEnv) (h_pc : s.PC = base + 36#64)
     (run base 1 s e).state.R 0#5 = s.R 0#5 + 9#64 := by
   simp only [run, stepi, stepAdvance, isakit_exec, h_pc, w91002400]
 
+/-- The code has no instruction after its 164 bytes. -/
+example (base : BitVec 64) (s : State) (e : MemEnv) (h : 164#64 ≤ s.PC - base) :
+    code base (s, e) = none :=
+  code_none (by bv_omega)
+
 end Long

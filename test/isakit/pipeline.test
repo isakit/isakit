@@ -86,7 +86,7 @@
 ; RUN: diff expected.lean "odd \`name\` 'x'.lean"
 ; REQUIRES: aslref
 
-; CHECK: module attributes {isa.stage = "static"}
+; CHECK: module attributes {isa.pinned = {Mode.EL = "00"}, isa.stage = "static"}
 ; CHECK: func.func @add_fixed
 ; DYNAMIC: error: dynamic.mlir is dynamic IR, pass it with --spec
 ; STATIC: error: basic.mlir is static IR, pass it without --spec

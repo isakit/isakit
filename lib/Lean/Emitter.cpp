@@ -287,8 +287,9 @@ private:
                    llvm::raw_ostream &os);
   void emitStep(llvm::raw_ostream &os);
   bool emitStepAdvance(llvm::raw_ostream &os);
-  void emitMemoryEnv(llvm::raw_ostream &os);
-  bool emitProgram(llvm::raw_ostream &os);
+  void emitRegisters(llvm::raw_ostream &os);
+  bool emitMemoryEnv(llvm::raw_ostream &os);
+  bool emitProgram(bool memory, llvm::raw_ostream &os);
   bool emitTests(ModuleOp original, llvm::raw_ostream &os);
   std::string valueLiteral(const RuntimeValue &v, Type type);
   void encodeValue(const RuntimeValue &v, Type type,
@@ -407,11 +408,13 @@ LogicalResult Emitter::collect() {
   iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
-      "step",        "State",     "Env",   "Result",    "Outcome",   "Isakit",
-      "stepAdvance", "BitVec",    "Bool",  "Nat",       "Int",       "List",
-      "Array",       "String",    "Prod",  "Inhabited", "Decidable", "Checks",
-      "memoryEnv",   "program",   "fetch", "stepi",     "run",       "run_add",
-      "run_mono",    "stepi_exit"};
+      "step",       "State",       "Env",    "Result",    "Outcome",
+      "Isakit",     "stepAdvance", "BitVec", "Bool",      "Nat",
+      "Int",        "List",        "Array",  "String",    "Prod",
+      "Inhabited",  "Decidable",   "Checks", "memoryEnv", "program",
+      "fetch",      "stepi",       "run",    "run_add",   "run_mono",
+      "stepi_exit", "run_exit",    "code",   "code_run",  "code_none",
+      "fetch_none", "registers"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -1268,6 +1271,105 @@ void Emitter::emitState(llvm::raw_ostream &os) {
         v + " ≤ (" + llvm::toString(field.range->second, 10, true) + " : Int)");
   }
   os << (conjuncts.empty() ? "True" : llvm::join(conjuncts, " ∧ ")) << "\n\n";
+  emitRegisters(os);
+}
+
+/// Writes the instance of the registers that the calling convention of the
+/// architecture uses, when the state has them, with a lemma of isakit_exec for
+/// each. A model of Arm code has the instance when its configuration pins the
+/// machine to SP_EL0. The control registers are every field that is not known
+/// to be one that calls change.
+void Emitter::emitRegisters(llvm::raw_ostream &os) {
+  auto has = [&](StringRef name, uint64_t length = 0, unsigned width = 0) {
+    auto it = llvm::find_if(iface->fields, [&](const StateField &field) {
+      return field.name == name;
+    });
+    if (it == iface->fields.end())
+      return false;
+    if (!width)
+      return true;
+    if (!length)
+      return it->type.isInteger(width);
+    auto array = llvm::dyn_cast<hw::ArrayType>(it->type);
+    return array && indexWidth(array.getNumElements()) == indexWidth(length) &&
+           array.getElementType().isInteger(width);
+  };
+  auto pins = module->getAttrOfType<DictionaryAttr>("isa.pinned");
+  auto pinned = [&](StringRef path, StringRef value) {
+    auto text = pins ? pins.getAs<StringAttr>(path) : StringAttr();
+    return text && text.getValue() == value;
+  };
+  std::string arch;
+  SmallVector<std::pair<std::string, std::string>> registers;
+  // The fields that calls change, with the values that replace them.
+  SmallVector<std::pair<StringRef, std::string>> changed;
+  auto change = [&](ArrayRef<StringRef> names) {
+    for (StringRef name : names)
+      if (has(name))
+        changed.push_back({name, "default"});
+  };
+  if (has("R", 31, 64) && has("SP_EL0", 0, 64) && has("PC", 0, 64) &&
+      has("Z", 32, 2048) &&
+      (pinned("PSTATE.EL", "00") || pinned("PSTATE.SP", "0"))) {
+    arch = "AArch64";
+    registers = {{"x", "s.R"},
+                 {"sp", "s.SP_EL0"},
+                 {"pc", "s.PC"},
+                 {"v", "fun i => (s.Z i).extractLsb' 0 128"}};
+    change({"R", "SP_EL0", "PC", "Z", "P", "FFR", "FPSR", "FPMR", "PSTATE.N",
+            "PSTATE.Z", "PSTATE.C", "PSTATE.V", "Branchtypetaken", "BTypeNext",
+            "InGuardedPage", "BTypeCompatible", "EventRegister"});
+  } else if (has("GPR", 32, 64) && has("RIP", 0, 64) && has("RFLAGS", 0, 64) &&
+             has("Repeat_String_Operation", 0, 1) &&
+             has("MSRLIST__In_Process", 0, 1)) {
+    arch = "X86";
+    registers = {{"gpr", "s.GPR"},
+                 {"rip", "s.RIP"},
+                 {"rflags", "s.RFLAGS"},
+                 {"ready", "(s.Repeat_String_Operation = false ∧ "
+                           "s.MSRLIST__In_Process = false)"}};
+    change({"GPR",
+            "RIP",
+            "RFLAGS",
+            "ZMM",
+            "K",
+            "FP87",
+            "FP87_Status",
+            "FP87_Tag_Word",
+            "FP87_FCS",
+            "FP87_FDP",
+            "FP87_FDS",
+            "FP87_FIP",
+            "FP87_FOP",
+            "Repeat_String_Operation",
+            "Repeat_String_RF_Pending",
+            "MSRLIST__In_Process",
+            "Next_IP",
+            "X86__Window",
+            "Branch_Taken",
+            "CET_Tracker_Updated",
+            "Committed_To_Task_Switch",
+            "Concurrent_Exception.valid",
+            "Default_Error_Code",
+            "FRED__Event_Delivery_In_Progress",
+            "Saving_Task_State_During_Task_Switch"});
+    if (has("MXCSR", 0, 32))
+      changed.push_back({"MXCSR", "s.MXCSR &&& 0xFFFFFFC0#32"});
+  } else {
+    return;
+  }
+  std::string control = "{ s with";
+  for (auto [i, field] : llvm::enumerate(changed))
+    control += (i ? ", " : " ") + field.first.str() + " := " + field.second;
+  registers.push_back({"control", control + " }"});
+  std::string name = "Isakit." + arch + ".Registers";
+  os << "instance registers : " << name << " State where\n";
+  for (auto &[field, value] : registers)
+    os << "  " << field << " s := " << value << "\n";
+  os << "\n";
+  for (auto &[field, value] : registers)
+    os << "@[isakit_exec] theorem registers_" << field << " (s : State) :\n    "
+       << name << "." << field << " s = " << value << " := rfl\n\n";
 }
 
 /// The number of roots or instructions that one definition of a decision tree
@@ -1404,7 +1506,8 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
 /// Writes an instance of Env for Isakit.MemEnv when the model has no methods
 /// or every method is a memory access of one of three conventions or a
 /// choice, with a lemma of isakit_exec for each method. The Arm pseudocode
-/// reads and writes `Mem`, whose access descriptor the instance ignores. In
+/// reads and writes `Mem`, whose access descriptor the instance ignores, and
+/// `AArch64_TakeException` ends an instruction and keeps the environment. In
 /// the RISC-V user configuration, the instance answers the physical accesses
 /// `mem_read`, `mem_write_ea`, and `mem_write_value` at their address with
 /// `Ok`, gives the virtual address of an exception for `exception_vaddr`, and
@@ -1412,8 +1515,8 @@ bool Emitter::emitStepAdvance(llvm::raw_ostream &os) {
 /// `isakit_wait`, and `isakit_model_error`, which end instructions. In the
 /// x86-64 user configuration, the instance answers `X86::Read_Memory` and
 /// `X86::Write_Memory` at their linear address. A choice takes the next number
-/// of the environment.
-void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
+/// of the environment. Returns whether the model has the instance.
+bool Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
   // The binders, the arguments, and the answer of a method.
   struct Answer {
     std::string binders;
@@ -1544,8 +1647,9 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
       a.value = "(m, a1.Virtaddr + (a3.Physaddr - a2.Physaddr))";
       return a;
     }
-    if ((m.callee == "isakit_trap" || m.callee == "isakit_unretired" ||
-         m.callee == "isakit_wait" || m.callee == "isakit_model_error") &&
+    if ((m.callee == "AArch64_TakeException" || m.callee == "isakit_trap" ||
+         m.callee == "isakit_unretired" || m.callee == "isakit_wait" ||
+         m.callee == "isakit_model_error") &&
         m.results.empty()) {
       a.value = "m";
       return a;
@@ -1572,21 +1676,24 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
     cuts |= m.kind == Method::Kind::Cut;
     std::optional<Answer> answer = answerOf(m);
     if (!answer)
-      return;
-    arm |= m.callee == "Mem";
+      return false;
+    arm |= m.callee == "Mem" || m.callee == "AArch64_TakeException";
     x86 |= StringRef(m.callee).starts_with("X86::");
     answers.push_back(std::move(*answer));
   }
   if (arm && llvm::any_of(methods, [](const Method &m) {
-        return m.kind == Method::Kind::Cut && m.callee != "Mem";
+        return m.kind == Method::Kind::Cut && m.callee != "Mem" &&
+               m.callee != "AArch64_TakeException";
       }))
-    return;
+    return false;
   if (!cuts)
     os << "/-- The environment of a flat memory, which the model does not "
           "access. -/\n";
   else if (arm)
     os << "/-- The environment of a flat memory, which answers every access "
-          "to `Mem`\nand ignores its access descriptor. -/\n";
+          "to `Mem`,\nignores its access descriptor, and keeps the memory when "
+          "an "
+          "exception ends\nan instruction. -/\n";
   else if (x86)
     os << "/-- The environment of a flat memory at linear addresses, which "
           "answers every\naccess at its address. -/\n";
@@ -1597,7 +1704,7 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
           "that traps. -/\n";
   if (methods.empty()) {
     os << "instance memoryEnv : Env Isakit.MemEnv := {}\n\n";
-    return;
+    return true;
   }
   os << "instance memoryEnv : Env Isakit.MemEnv where\n";
   for (auto [m, answer] : llvm::zip(methods, answers))
@@ -1608,6 +1715,7 @@ void Emitter::emitMemoryEnv(llvm::raw_ostream &os) {
     os << "@[isakit_exec] theorem memoryEnv_" << m.name << " " << answer.binders
        << " :\n    Env." << m.name << " " << answer.args << " = "
        << answer.value << " := rfl\n\n";
+  return true;
 }
 
 /// Returns a hexadecimal bitvector literal.
@@ -1636,7 +1744,7 @@ static std::string windowLiteral(const APInt &window) {
 /// Writes the listing of the program, `fetch`, `stepi`, and `run`, and the
 /// lemmas of isakit_exec that give the instruction at each offset and the
 /// root that `step` selects for each instruction.
-bool Emitter::emitProgram(llvm::raw_ostream &os) {
+bool Emitter::emitProgram(bool memory, llvm::raw_ostream &os) {
   // The functions in code quotes, joined as a list in prose.
   std::string functions;
   for (auto [i, name] : llvm::enumerate(options.symbols)) {
@@ -1694,6 +1802,24 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
          << ((i + 1) * leafSize < count ? "," : "");
     os << "]\n\n";
   }
+  // The instructions lie in `size` bytes from the first offset. The window of a
+  // compressed instruction of RISC-V, whose lowest bits are not both set, holds
+  // it in its low half.
+  uint64_t start = options.instructions.front().offset;
+  const Instruction &final = options.instructions.back();
+  auto frontend = module->getAttrOfType<StringAttr>("isa.frontend");
+  bool compressed = frontend && frontend.getValue() == "sail" &&
+                    final.window.extractBitsAsZExtValue(2, 0) != 3;
+  uint64_t size =
+      final.offset + (compressed ? 2 : llvm::divideCeil(final.bits, 8)) - start;
+  auto outside = [&](const std::string &offset) {
+    return std::to_string(size) + " ≤ (" + offset + " - " +
+           hexLiteral(start, 64) + ").toNat";
+  };
+  auto noneHeader = [&](const std::string &name) {
+    return "theorem " + name + "_none {o : BitVec 64} (h : " + outside("o") +
+           ") :\n    " + name + " o = none :=\n";
+  };
   // The parts of the program from `first` to `end`, in the order of the signed
   // offsets, are divided by the first offset of the upper half.
   std::function<void(size_t, size_t, const std::string &)> emitFetch =
@@ -1704,6 +1830,9 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
           std::string part = divided ? "program_" + std::to_string(first)
                                      : std::string("program");
           os << header << "  (" << part << ".find? (·.1 = o)).map (·.2)\n\n";
+          os << noneHeader(name)
+             << "  Isakit.find_none (first := " << hexLiteral(start, 64)
+             << ") (size := " << size << ") (by decide +kernel) h\n\n";
           return;
         }
         size_t middle = first + (end - first) / 2;
@@ -1715,6 +1844,9 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
         os << header << "  if o.slt "
            << hexLiteral(options.instructions[middle * leafSize].offset, 64)
            << " then " << prefix << "0 o else " << prefix << "1 o\n\n";
+        os << noneHeader(name) << "  by\n    unfold " << name
+           << "\n    split\n    · exact " << prefix << "0_none h\n    · exact "
+           << prefix << "1_none h\n\n";
       };
   if (!divided)
     os << "/-- The instruction at offset `o` of the program. -/\n";
@@ -1783,6 +1915,45 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   os << "    run base (n + 1) s e = { outcome := .Undecoded, state := s, "
         "env := e } := by\n";
   os << "  simp only [run, stepi, h]\n\n";
+  if (memory) {
+    os << "/-- The program loaded at `base` as code that runs one instruction. "
+          "-/\n";
+    os << "def code (base : BitVec 64) : Isakit.Code State := fun x =>\n";
+    os << "  match stepi base x.1 x.2 with\n";
+    os << "  | ⟨.Retired, s, e" << payloads << "⟩ => some (s, e)\n";
+    os << "  | _ => none\n\n";
+    os << "/-- Instructions that retire are the start of a run of the code. "
+          "-/\n";
+    os << "theorem code_run {base : BitVec 64} {n : Nat} {s s' : State}\n"
+          "    {e e' : Isakit.MemEnv} {post : State × Isakit.MemEnv → Prop}";
+    std::string values;
+    for (auto [i, payload] : llvm::enumerate(iface->payloads)) {
+      std::string value = "p" + std::to_string(i);
+      os << "\n    {" << value << " : " << typeName(payload.second) << "}";
+      values += ", " + value;
+    }
+    os << "\n    (h : run base n s e = ⟨.Retired, s', e'" << values
+       << "⟩)\n    (h' : Isakit.Reaches (code base) post (s', e')) :\n";
+    os << "    Isakit.Reaches (code base) post (s, e) := by\n";
+    os << "  induction n generalizing s e with\n";
+    os << "  | zero =>\n";
+    os << "    simp only [run, Result.mk.injEq, true_and] at h\n";
+    os << "    obtain ⟨rfl, rfl" << (values.empty() ? "" : ", -") << "⟩ := h\n";
+    os << "    exact h'\n";
+    os << "  | succ n ih =>\n";
+    os << "    simp only [run] at h\n";
+    os << "    split at h\n";
+    os << "    · next h₁ => exact .step (by simp only [code, h₁]) (ih h)\n";
+    os << "    · next h₁ => exact (h₁ _ _";
+    for (size_t i = 0; i < iface->payloads.size(); ++i)
+      os << " _";
+    os << " h).elim\n\n";
+    os << "/-- The code has no instruction outside the program. -/\n";
+    os << "theorem code_none {base : BitVec 64} {x : State × Isakit.MemEnv}\n"
+          "    (h : "
+       << outside("x.1." + pc + " - base") << ") : code base x = none := by\n";
+    os << "  simp only [code, stepi, fetch_none h]\n\n";
+  }
   os << "@[isakit_exec] theorem program_length : program.length = " << count
      << " := rfl\n\n";
   for (const Instruction &inst : options.instructions)
@@ -1900,14 +2071,14 @@ LogicalResult Emitter::run(ModuleOp original, llvm::raw_ostream &os) {
   os << body;
   emitStep(os);
   bool advance = emitStepAdvance(os);
-  emitMemoryEnv(os);
+  bool memory = emitMemoryEnv(os);
   if (!options.symbols.empty()) {
     if (!advance)
       return fail(module.getLoc(),
                   "a program needs stepAdvance, which this model does not "
                   "have"),
              failure();
-    if (!emitProgram(os))
+    if (!emitProgram(memory, os))
       return failure();
   }
   if (options.tests && !emitTests(original, os))

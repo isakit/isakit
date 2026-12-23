@@ -29,4 +29,18 @@ def agrees {β : Type} [BEq β] [Inhabited β] {k : Nat} (f : BitVec k → β)
     (l : List β) : Bool :=
   (List.range l.length).all fun i => f (BitVec.ofNat k i) == l.getD i default
 
+/-- A lookup of an offset outside the `size` bytes from `first`, which hold the
+offsets of a part of a program. -/
+theorem find_none {w : Nat} {part : List (BitVec 64 × BitVec w)}
+    {first o : BitVec 64} {size : Nat}
+    (h : part.all (fun i => decide ((i.1 - first).toNat < size)) = true)
+    (h' : size ≤ (o - first).toNat) :
+    (part.find? (·.1 = o)).map (·.2) = none := by
+  rw [Option.map_eq_none_iff, List.find?_eq_none]
+  intro i hi
+  have := List.all_eq_true.mp h i hi
+  simp only [decide_eq_true_eq] at this ⊢
+  rintro rfl
+  omega
+
 end Isakit

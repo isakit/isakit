@@ -49,10 +49,12 @@ end A64
 ```
 
 * **State** holds every global that some root reads or writes, or exactly the
-  globals that the configuration declares (see
-  [Shared state](#shared-state)). Arrays such as
-  register files are functions, updated with `Isakit.update`. Generated
-  structures for specification records are named `S0`, `S1`, and so on.
+  globals that the configuration declares (see [Shared state](#shared-state)).
+  Arrays such as register files are functions, updated with `Isakit.update`. A
+  user-mode state that holds the registers of a calling convention, none of
+  them pinned, has the instance `registers` of `Isakit.AArch64.Registers` or
+  `Isakit.X86.Registers`. Generated structures for specification records are
+  named `S0`, `S1`, and so on.
 * **Roots** are straight-line `let` chains with `if` for branches. Each free
   run of the encoding is an `extractLsb'` of `enc`, so fixed bits are already
   constants.
@@ -76,11 +78,11 @@ end A64
 
 ## Flat memory
 
-When a model's only cuts are memory reads and writes (`Mem` on AArch64, the
-physical accesses and trap cuts of `spec/riscv/user.yaml`, or
-`X86::Read_Memory` and `X86::Write_Memory`), it also defines
-`memoryEnv : Env Isakit.MemEnv`. Models with other cuts need an `Env` instance
-written by the proof. An `Isakit.MemEnv` has these fields.
+When a model's only cuts are memory reads and writes (`Mem` and the exception
+entry `AArch64_TakeException` on AArch64, the physical accesses and trap cuts
+of `spec/riscv/user.yaml`, or `X86::Read_Memory` and `X86::Write_Memory`), it
+also defines `memoryEnv : Env Isakit.MemEnv`. Models with other cuts need an
+`Env` instance written by the proof. An `Isakit.MemEnv` has these fields.
 
 | Field | Contents |
 |---|---|
@@ -111,6 +113,9 @@ function and adds these definitions after `stepAdvance`.
 | `run base n s e` | run up to `n` instructions, stopping at the first that does not retire |
 | `run_add` | splits a run of `n + k` steps into two, for loops |
 | `run_mono`, `stepi_exit`, `run_exit` | a run that has stopped stays stopped, and leaving the program stops it |
+| `code base` | the program as `Isakit.Code`, when the model has `memoryEnv` (see [Proofs.md](Proofs.md#program-logic)) |
+| `code_run` | instructions that retire start a run of `code` |
+| `fetch_none`, `code_none` | the program and `code` have no instruction outside the bytes of the program |
 
 Each instruction becomes its own root, named `w` plus its hex word on AArch64
 and RISC-V (`wf9400002`) or `x` plus its bytes on x86-64 (`x488b07`), so
@@ -127,8 +132,9 @@ The simp set `isakit_exec` holds the per-program lemmas (`program_length`,
 lemmas of `Isakit.Exec` and `Isakit.MemEnv`. A proof unfolds `run`, `stepi`,
 and `stepAdvance` with it, then the roots it reaches.
 
-The generated file does not open `Isakit`, so a proof file that uses
-`MemEnv` unqualified opens it.
+The instructions come from `program`, not from the memory of the environment,
+so a write over them does not change what runs. The generated file does not
+open `Isakit`, so a proof file that uses `MemEnv` unqualified opens it.
 
 ```lean
 open Isakit
@@ -182,6 +188,9 @@ namespace of the state besides that of the model.
 | `Isakit.Basic` | `update` with `update_same`, `update_other`, `update_apply`, and `ofList` and `agrees` for tests |
 | `Isakit.Memory` | `Memory`, `read`, `write` (widths in bits), `read_write_same`, `read_write_of_disjoint`, `write_apply_of_le`, `read_append` |
 | `Isakit.MemEnv` | `MemEnv`, and `Covers p a n`, which says that the `n` bytes at `a` have the property `p`, with `Covers.part` for a part of a range |
+| `Isakit.Reaches` | `Code`, `Code.Contains`, and `Reaches`, total correctness of code, with rules for sequences and loops |
+| `Isakit.Sep` | assertions about memory, `e ⊨ P`, and the rules for loads and stores |
+| `Isakit.AArch64`, `Isakit.X86` | functions that follow AAPCS64 and the System V calling convention |
 | `Isakit.Clmul` | `clmul w a b`, the carry-less product at width `w`, with linearity lemmas and `clmul_eq_foldl` |
 | `Isakit.Attr`, `Isakit.Exec` | the `isakit_exec` simp set and its model-independent lemmas |
 | `Isakit.Decode` | the tactic `isakit_decode`, which proves the `fetch_<offset>` and `step_<word>` lemmas |
