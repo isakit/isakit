@@ -35,6 +35,11 @@ practice. Please use it and report your feedback.
 
 # Features
 
+* Broad ISA support. ISAKit supports the 3 major ISAs with high coverage,
+  including for extensions like SSE, AVX, SVE/SVE2. It also covers system
+  mode for all three architectures, and generated simulators can be used
+  to boot Linux.
+
 * Powerful optimizations. ISAKit is built on top of MLIR's built-in
 optimization passes, as well as CIRCT's extensive combinational logic
 canonicalizations and simplifications.
@@ -122,11 +127,11 @@ You can mark any bit symbolic. If you mark all bits as symbolic, you'll end up
 with a [full ISA simulator](#simulation). However, by default `--select` uses
 no configuration for setting implementation-defined values from the spec,
 preventing the specializer from generating the full model without more
-information. We currently provide user-level cuts of the ISA (see the [AArch64
-configs](spec/aarch64)), so for example to get a full user-level ISA simulator
-you can use the [linux-user](spec/aarch64/linux-user.yaml) config, which sets
-the encoding to all `xxx`, but also specifies the implementation-defined values
-and features necessary to get usable semantics.
+information. We provide user-level and system-level cuts of the ISA (see the
+[AArch64 configs](spec/aarch64)), so for example to get a full user-level ISA
+simulator you can use the [linux-user](spec/aarch64/linux-user.yaml) config,
+which sets the encoding to all `xxx`, but also specifies the
+implementation-defined values and features necessary to get usable semantics.
 
 ## Lean Proof Example
 
@@ -245,11 +250,10 @@ This should print `Hello, world!`.
 
 </details>
 
-Generated simulators have been tested on the GCC torture suite and a subset of
+Generated user-level simulators have been tested on the GCC torture suite and a subset of
 the LLVM test suite (programs that don't run too long), as well as CoreMark.
 See [isakit/isakit-test-suite](https://github.com/isakit/isakit-test-suite) for
-details. Once full-system simulation is implemented and tested it will also be
-possible to generate a full-system simulator that boots Linux.
+details. Generated system-level simulators can be used to boot Linux.
 
 # Specifications
 
@@ -283,7 +287,7 @@ Support for RISC-V has not been tested as extensively due to lack of demand
 |---|---|---|---|
 | Source | [Arm](https://support.arm.com/architectures/a-profile-architecture#Downloads) | [intel/SDM](https://github.com/intel/SDM) | [sail-riscv](https://github.com/riscv/sail-riscv) |
 | Language | [Arm ASL](https://developer.arm.com/Architectures/Architecture%20Specification%20Language) | [Intel ISL](https://intel.github.io/SDM/chapter/ISA_LRM.html) | [Sail](https://rems-project.github.io/sail/) |
-| Size | 199K lines | 229K lines + 1.7K supplement | 27K lines |
+| Size | 199K lines | 229K lines + 2.4K supplement | 27K lines |
 | Frontend | [`aslref`](https://github.com/herd/herdtools7) | [`iii`](https://github.com/IntelLabs/isa-tools) | [Sail](https://github.com/rems-project/sail) |
 | Core FP semantics | In the spec | External | External |
 
@@ -423,10 +427,6 @@ Sail uses its own compiler and IR, while ISAKit is built on shared
 LLVM/MLIR/CIRCT optimization infrastructure. This infrastructure, combined with
 aggressive partial evaluation, allows ISAKit to generate very optimized outputs.
 
-## Can it model system mode or the kernel?
-
-Currently ISAKit is built to only handle usermode. We are currently working on expanding support to full-system semantics, starting with RISC-V and AArch64.
-
 ## Is there a concurrency or memory model?
 
 Not at the moment. ISAKit models one core running sequentially.
@@ -454,9 +454,6 @@ project on the roadmap to formally verify ISAKit itself.
 * Expand partial evaluation to efficiently handle more extensions like
 RVV, FEAT_MOPS, and more. Note that AVX (x86-64) and SVE/SVE2 (AArch64)
 already work reasonably well.
-
-* Full system support, for AArch64 and RISC-V, and possibly x86-64 (needs more
-supplemental code), so that proofs about kernels or system mode can be written.
 
 * Write a short paper about the design and implementation approach. If you write
 a paper about a project that uses ISAKit, please check back here in the future
