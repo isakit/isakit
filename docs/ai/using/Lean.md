@@ -115,6 +115,11 @@ and RISC-V (`wf9400002`) or `x` plus its bytes on x86-64 (`x488b07`), so
 register numbers and immediates are constants. Functions must be in one
 section, and an object file must have no relocations inside the function.
 
+A program of more than 16 instructions is a list of parts `program_<n>`, and
+its `fetch` and `step` choose among definitions `fetch_node_<path>` and
+`step_node_<path>`, so that looking up an instruction does not compare it with
+every other.
+
 The simp set `isakit_exec` holds the per-program lemmas (`program_length`,
 `fetch_<offset>`, `step_<word>`), the `memoryEnv` lemmas, and the generic
 lemmas of `Isakit.Exec` and `Isakit.MemEnv`. A proof unfolds `run`, `stepi`,
@@ -156,6 +161,7 @@ declarations, such as `step`, `State`, and `memoryEnv`.
 | `Isakit.MemEnv` | `MemEnv`, and `Covers p a n`, which says that the `n` bytes at `a` have the property `p`, with `Covers.part` for a part of a range |
 | `Isakit.Clmul` | `clmul w a b`, the carry-less product at width `w`, with linearity lemmas and `clmul_eq_foldl` |
 | `Isakit.Attr`, `Isakit.Exec` | the `isakit_exec` simp set and its model-independent lemmas |
+| `Isakit.Decode` | the tactic `isakit_decode`, which proves the `fetch_<offset>` and `step_<word>` lemmas |
 | `Isakit.Tape` | a test environment that answers cuts from a list of numbers |
 
 `Isakit` imports `Std.Tactic.BVDecide`. A common pattern is to use `bv_decide`

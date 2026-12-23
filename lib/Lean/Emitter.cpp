@@ -278,6 +278,8 @@ private:
   std::string aggregate(Attribute attr, Type type);
 
   void emitDeclarations(llvm::raw_ostream &os);
+  void emitDecoder(ArrayRef<func::FuncOp> roots, const std::string &name,
+                   llvm::raw_ostream &os);
   void emitStep(llvm::raw_ostream &os);
   bool emitStepAdvance(llvm::raw_ostream &os);
   void emitMemoryEnv(llvm::raw_ostream &os);
@@ -1241,13 +1243,58 @@ void Emitter::emitDeclarations(llvm::raw_ostream &os) {
   os << (conjuncts.empty() ? "True" : llvm::join(conjuncts, " ∧ ")) << "\n\n";
 }
 
-void Emitter::emitStep(llvm::raw_ostream &os) {
-  os << "def step {E : Type} [Env E] (s : State) (e : E) (instr : "
-     << windowType() << ") : Result E :=\n";
-  for (func::FuncOp func : iface->roots) {
+/// The number of roots or instructions that one definition of a decision tree
+/// tests in order.
+static constexpr size_t leafSize = 16;
+
+/// Writes the definition `name` that runs the first of the roots whose
+/// encoding the instruction matches, after the definitions it refers to. Many
+/// roots are divided by a bit of the instruction, so that the decoding of an
+/// instruction unfolds few comparisons. A root whose encoding leaves the bit
+/// free is on both sides, and a bit that few roots fix divides none.
+void Emitter::emitDecoder(ArrayRef<func::FuncOp> roots, const std::string &name,
+                          llvm::raw_ostream &os) {
+  std::string header =
+      "def " + name +
+      " {E : Type} [Env E] (s : State) (e : E) (instr : " + windowType() +
+      ") : Result E :=\n";
+  std::optional<unsigned> best;
+  size_t bestSize = roots.size();
+  if (roots.size() > leafSize) {
+    SmallVector<Encoding> encodings;
+    for (func::FuncOp func : roots)
+      encodings.push_back(*encodingOf(func));
+    for (unsigned bit = 0; bit < iface->window; ++bit) {
+      size_t ones = 0, zeros = 0;
+      for (const Encoding &encoding : encodings) {
+        ones += !encoding.mask[bit] || encoding.value[bit];
+        zeros += !encoding.mask[bit] || !encoding.value[bit];
+      }
+      size_t size = std::max(ones, zeros);
+      if (size < bestSize && ones + zeros <= roots.size() + roots.size() / 4) {
+        bestSize = size;
+        best = bit;
+      }
+    }
+  }
+  if (best) {
+    SmallVector<func::FuncOp> sides[2];
+    for (func::FuncOp func : roots) {
+      Encoding encoding = *encodingOf(func);
+      for (bool one : {false, true})
+        if (!encoding.mask[*best] || encoding.value[*best] == one)
+          sides[one].push_back(func);
+    }
+    std::string prefix = name == "step" ? "step_node_" : name;
+    for (bool one : {false, true})
+      emitDecoder(sides[one], prefix + (one ? "1" : "0"), os);
+    os << header << "  if instr.getLsbD " << *best << " then " << prefix
+       << "1 s e instr else " << prefix << "0 s e instr\n\n";
+    return;
+  }
+  os << header;
+  for (func::FuncOp func : roots) {
     std::optional<Encoding> encoding = encodingOf(func);
-    if (!encoding)
-      continue;
     if (encoding->mask.isAllOnes() && encoding->exclude.empty())
       os << "  if instr == " << literal(encoding->value);
     else
@@ -1259,6 +1306,14 @@ void Emitter::emitStep(llvm::raw_ostream &os) {
     os << " then " << rootName(func) << " s e instr else\n";
   }
   os << "  { outcome := .Undecoded, state := s, env := e }\n\n";
+}
+
+void Emitter::emitStep(llvm::raw_ostream &os) {
+  SmallVector<func::FuncOp> encoded;
+  for (func::FuncOp func : iface->roots)
+    if (encodingOf(func))
+      encoded.push_back(func);
+  emitDecoder(encoded, "step", os);
 }
 
 /// Returns the field of the state that holds the address of the instruction,
@@ -1578,7 +1633,11 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   if (options.symbols.size() > 1)
     os << ",\nwith offsets from `" << options.symbols.front() << "`";
   os << ". -/\n";
-  os << "def program : List (BitVec 64 × " << window << ") := [\n";
+  size_t count = options.instructions.size();
+  bool divided = count > leafSize;
+  std::string listType = "List (BitVec 64 × " + window + ")";
+  if (!divided)
+    os << "def program : " << listType << " := [\n";
   // The comments start two columns after the longest entry with its comma.
   auto entryOf = [](const Instruction &inst) {
     return "(" + hexLiteral(inst.offset, 64) + ", " +
@@ -1588,8 +1647,11 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   for (const Instruction &inst : options.instructions)
     column = std::max(column, entryOf(inst).size() + 3);
   for (auto [i, inst] : llvm::enumerate(options.instructions)) {
-    std::string entry =
-        entryOf(inst) + (i + 1 < options.instructions.size() ? "," : "");
+    if (divided && i % leafSize == 0)
+      os << (i ? "]\n\n" : "") << "def program_" << i / leafSize << " : "
+         << listType << " := [\n";
+    bool last = i + 1 == count || (divided && (i + 1) % leafSize == 0);
+    std::string entry = entryOf(inst) + (last ? "" : ",");
     if (!inst.label.empty())
       os << "  -- " << inst.label << "\n";
     os << "  " << entry;
@@ -1598,9 +1660,38 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
     os << "\n";
   }
   os << "]\n\n";
-  os << "/-- The instruction at offset `o` of the program. -/\n";
-  os << "def fetch (o : BitVec 64) : Option (" << window << ") :=\n";
-  os << "  (program.find? (·.1 = o)).map (·.2)\n\n";
+  if (divided) {
+    os << "def program : " << listType << " := List.flatten [";
+    for (size_t i = 0; i * leafSize < count; ++i)
+      os << (i % 8 ? " " : "\n  ") << "program_" << i
+         << ((i + 1) * leafSize < count ? "," : "");
+    os << "]\n\n";
+  }
+  // The parts of the program from `first` to `end`, in the order of the signed
+  // offsets, are divided by the first offset of the upper half.
+  std::function<void(size_t, size_t, const std::string &)> emitFetch =
+      [&](size_t first, size_t end, const std::string &name) {
+        std::string header =
+            "def " + name + " (o : BitVec 64) : Option (" + window + ") :=\n";
+        if (end - first == 1) {
+          std::string part = divided ? "program_" + std::to_string(first)
+                                     : std::string("program");
+          os << header << "  (" << part << ".find? (·.1 = o)).map (·.2)\n\n";
+          return;
+        }
+        size_t middle = first + (end - first) / 2;
+        std::string prefix = name == "fetch" ? "fetch_node_" : name;
+        emitFetch(first, middle, prefix + "0");
+        emitFetch(middle, end, prefix + "1");
+        if (name == "fetch")
+          os << "/-- The instruction at offset `o` of the program. -/\n";
+        os << header << "  if o.slt "
+           << hexLiteral(options.instructions[middle * leafSize].offset, 64)
+           << " then " << prefix << "0 o else " << prefix << "1 o\n\n";
+      };
+  if (!divided)
+    os << "/-- The instruction at offset `o` of the program. -/\n";
+  emitFetch(0, llvm::divideCeil(count, leafSize), "fetch");
   os << "/-- Runs the instruction at the " << pc
      << " of the program loaded at `base`. -/\n";
   os << "def stepi {E : Type} [Env E] (base : BitVec 64) (s : State) (e : E) "
@@ -1665,15 +1756,14 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
   os << "    run base (n + 1) s e = { outcome := .Undecoded, state := s, "
         "env := e } := by\n";
   os << "  simp only [run, stepi, h]\n\n";
-  os << "@[isakit_exec] theorem program_length : program.length = "
-     << options.instructions.size() << " := rfl\n\n";
+  os << "@[isakit_exec] theorem program_length : program.length = " << count
+     << " := rfl\n\n";
   for (const Instruction &inst : options.instructions)
     os << "@[isakit_exec] theorem fetch_" << llvm::utohexstr(inst.offset, true)
        << " : fetch " << hexLiteral(inst.offset, 64) << " = some "
-       << windowLiteral(inst.window) << " := rfl\n\n";
+       << windowLiteral(inst.window) << " := by\n  isakit_decode\n\n";
   // The root that step selects for each window, which is the first whose
-  // encoding the window matches. The proofs rewrite the comparisons of step
-  // because a proof by rfl makes the kernel unfold the roots.
+  // encoding the window matches.
   llvm::StringSet<> seen;
   for (const Instruction &inst : options.instructions) {
     std::string digits = windowDigits(inst.window);
@@ -1686,7 +1776,7 @@ bool Emitter::emitProgram(llvm::raw_ostream &os) {
     os << "@[isakit_exec] theorem step_" << digits
        << " {E : Type} [Env E] (s : State) (e : E) :\n";
     os << "    step s e " << w << " = " << selected
-       << " := by\n  simp [step]\n\n";
+       << " := by\n  isakit_decode\n\n";
   }
   return !hadError;
 }

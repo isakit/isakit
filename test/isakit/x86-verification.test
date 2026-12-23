@@ -156,10 +156,11 @@
 ; PROG-NEXT: (0xa#64, 0xc3#120)        -- c3  RET_NEAR
 ; PROG-NEXT: ]
 ; PROG: match fetch (s.RIP - base) with
-; PROG: @[isakit_exec] theorem fetch_3 : fetch 0x3#64 = some 0x8470348#120 := rfl
+; PROG: @[isakit_exec] theorem fetch_3 : fetch 0x3#64 = some 0x8470348#120 := by
+; PROG-NEXT: isakit_decode
 ; PROG: @[isakit_exec] theorem step_8470348 {E : Type} [Env E] (s : State) (e : E) :
 ; PROG-NEXT: step s e 0x8470348#120 = Prog.x48034708 s e 0x8470348#120 := by
-; PROG-NEXT: simp [step]
+; PROG-NEXT: isakit_decode
 
 ; A flag that the SDM leaves undefined takes the next choice of the environment.
 ; UNDEFINED: arbitrary_Bool m := (m.chosen, m.choice != 0)

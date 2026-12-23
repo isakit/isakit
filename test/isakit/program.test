@@ -76,6 +76,13 @@
 ; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=two_helper \
 ; RUN:   --symbol=two_entry --symbol=sum_pair --namespace=Three -o %t.three.lean
 ; RUN: FileCheck %s --check-prefix=THREE < %t.three.lean
+; RUN: %aarch64_cc -c %S/Inputs/long-program.S -o %t.long.o
+; RUN: isakit --spec=%t.msgpack --encodings=%t.json \
+; RUN:   --config=%S/Inputs/program.yaml --program=%t.long.o --symbol=long \
+; RUN:   --namespace=Long --lean-tests=5 -o %t.long.lean
+; RUN: FileCheck %s --check-prefix=LONG < %t.long.lean
+; RUN: cat %t.long.lean %S/Inputs/long_program.lean > %t.long.full.lean
+; RUN: cd %isakit_lean && %lean %t.long.full.lean
 ; RUN: not isakit --encodings=%t.json --config=%S/Inputs/program.yaml \
 ; RUN:   --program=%t.o --symbol=two_entry --symbol=two_entry --list 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=TWICE
@@ -105,16 +112,17 @@
 ; CHECK-LABEL: def stepi
 ; CHECK-LABEL: def run
 ; CHECK: @[isakit_exec] theorem program_length : program.length = 5 := rfl
-; CHECK: @[isakit_exec] theorem fetch_10 : fetch 0x10#64 = some 0xd65f03c0#32 := rfl
+; CHECK: @[isakit_exec] theorem fetch_10 : fetch 0x10#64 = some 0xd65f03c0#32 := by
+; CHECK-NEXT: isakit_decode
 ; CHECK: @[isakit_exec] theorem step_f9400002 {E : Type} [Env E] (s : State) (e : E) :
 ; CHECK-NEXT: step s e 0xf9400002#32 = Prog.wf9400002 s e 0xf9400002#32 := by
-; CHECK-NEXT: simp [step]
+; CHECK-NEXT: isakit_decode
 
 ; WARNING: warning: the word 0x02000000 at offset 0x0 of unallocated is not an allocated encoding
 
 ; UNALLOCATED: (0x0#64, 0x02000000#32),
 ; UNALLOCATED: step s e 0x02000000#32 = { outcome := .Undecoded, state := s, env := e } := by
-; UNALLOCATED-NEXT: simp [step]
+; UNALLOCATED-NEXT: isakit_decode
 
 ; RELOCATION: error: {{.*}}: the function call has a relocation at offset 0x0, pass a linked file
 
@@ -129,7 +137,7 @@
 
 ; COVERED-LEAN: (0x8#64, 0x8b030042#32),   -- ADD_64_addsub_shift
 ; COVERED-LEAN: step s e 0x8b030042#32 = Prog.ADD_64_addsub_shift s e 0x8b030042#32 := by
-; COVERED-LEAN-NEXT: simp [step]
+; COVERED-LEAN-NEXT: isakit_decode
 
 ; EXCLUDED: warning: the word 0xd65f03c0 at offset 0x10 of sum_pair is left out by the configuration
 ; EXCLUDED-NOT: wd65f03c0
@@ -163,6 +171,16 @@
 ; THREE: -- sum_pair
 ; THREE: -- two_entry
 ; THREE: -- two_helper
+
+; The step and the fetch of a long program choose among definitions that each
+; test a few instructions.
+; LONG-LABEL: def step {E : Type}
+; LONG-NEXT: if instr.getLsbD {{[0-9]+}} then step_node_1 s e instr else step_node_0 s e instr
+; LONG-LABEL: def program_0 :
+; LONG-LABEL: def program :
+; LONG-NEXT: program_0, program_1, program_2]
+; LONG-LABEL: def fetch (o : BitVec 64)
+; LONG-NEXT: if o.slt 0x40#64 then fetch_node_0 o else fetch_node_1 o
 
 ; TWICE: error: the symbol two_entry is given twice
 ; OVERLAP: error: the functions two_helper and two_inner overlap

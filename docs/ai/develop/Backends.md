@@ -23,9 +23,12 @@ returns, lifts `cf` to `scf`, and runs canonicalize and cse. The emitter then
 writes structured `let`/`if` code per root, the `State`, `Outcome`, `Env`, and
 `Result` declarations, `step` and `stepAdvance`, the `memoryEnv` instance when
 the cuts allow it, and in program mode the program definitions and per-program
-`isakit_exec` lemmas (`program_length` and `fetch_*` by `rfl`, and `step_*`
-by `simp [step]`, so that the kernel does not unfold the roots). `--tests N`
-appends `#guard` checks that run each root on an `Isakit.Tape` environment against results computed by
+`isakit_exec` lemmas. `step` divides many roots by bits of the instruction that
+their encodings fix, and `fetch` divides the parts of a long program by their
+offsets. The tactic `isakit_decode` proves the `fetch_*` and `step_*` lemmas with
+a term that names the case of each condition, so that the time to check a model
+grows with the length of the program and the kernel does not unfold the roots.
+`--tests N` appends `#guard` checks that run each root on an `Isakit.Tape` environment against results computed by
 the interpreter. Lean output tests are in `test/Lean`.
 
 ## SMT-LIB
