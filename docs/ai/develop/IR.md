@@ -91,6 +91,10 @@ Attributes carry everything the backends need, so they need no configuration.
 | `isa.typed` | root | the root takes arguments other than an instruction, as `argument:` inputs, and returns its result as `result` outputs |
 | `isa.names` | cut | callee argument names of its operands |
 
+A module whose configuration declares the state has the module attribute
+`isa.state`, a list of the globals of the state with the `path`, the residual
+`type`, and the `range` of each.
+
 ## Mapping from ASL
 
 The importers follow the typed AST closely. Statements become `cf` blocks, and

@@ -78,6 +78,16 @@
 ; RUN:   | FileCheck %s --check-prefix=PROGRAM-SYMBOL
 ; RUN: not isakit --spec=b.msgpack --select=ADD --symbol=f 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=SYMBOL
+; RUN: not isakit --spec=b.msgpack --select=ADD --emit=smt --lean-state=State \
+; RUN:   2>&1 | FileCheck %s --check-prefix=STATE-SMT
+; RUN: not isakit --spec=b.msgpack --select=ADD --lean-state='A B' 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=STATE-NAME
+; RUN: not isakit --spec=b.msgpack --select=ADD --lean-state=State \
+; RUN:   --lean-project=%t.project 2>&1 | FileCheck %s --check-prefix=STATE-PROJECT
+; RUN: not isakit --spec=b.msgpack --select=ADD --emit=lean-state 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=STATE-SELECT
+; RUN: not isakit --spec=b.msgpack --config=c.yaml --emit=lean-state '-###' \
+; RUN:   2>&1 | FileCheck %s --check-prefix=STATE-COMMANDS
 ; RUN: isakit --version | FileCheck %s --check-prefix=VERSION
 ; RUN: isakit --print-resource-dir --resource-dir=%t \
 ; RUN:   | FileCheck %s --check-prefix=RESOURCE -DDIR=%t
@@ -112,6 +122,11 @@
 ; PROGRAM-COMMANDS: error: -### does not support --program
 ; PROGRAM-SYMBOL: error: --program requires --symbol
 ; SYMBOL: error: --symbol requires --program
+; STATE-SMT: error: --lean-state requires the Lean backend
+; STATE-NAME: error: --lean-state requires the name of a Lean module
+; STATE-PROJECT: error: --lean-project writes the state into the model and takes no --lean-state
+; STATE-SELECT: error: --emit=lean-state takes no --select, --inst, --asm, or --lean-tests
+; STATE-COMMANDS: error: -### does not support --emit=lean-state
 ; VERSION: isakit {{[0-9]+\.[0-9]+\.[0-9]+}}
 ; VERSION: CIRCT
 ; VERSION-NEXT: Lean leanprover/lean4:

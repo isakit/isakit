@@ -19,8 +19,11 @@ namespace isakit::sail {
 
 struct ImportOptions {
   /// The functions to import together with everything they reach. Every
-  /// function without type parameters is imported when the list is empty.
+  /// function without type parameters is imported when this list and that of
+  /// the registers are empty.
   std::vector<std::string> roots;
+  /// The registers to import whether or not a root reaches them.
+  std::vector<std::string> registers;
   /// The functions whose calls a configuration cuts, which are imported as
   /// declarations unless they are roots too.
   std::vector<std::string> cuts;

@@ -14,6 +14,10 @@
 // RUN: sed '/wide/d' %S/Inputs/configured-width.yaml > %t/shape.yaml
 // RUN: not isakit --spec=%t/spec.msgpack --config=%t/shape.yaml \
 // RUN:   --emit=mlir 2>&1 | FileCheck %s --check-prefix=SHAPE
+// RUN: sed -e '/^functions:/,$d' %t/shape.yaml > %t/state.yaml
+// RUN: echo 'state: [V]' >> %t/state.yaml
+// RUN: not isakit --spec=%t/spec.msgpack --config=%t/state.yaml \
+// RUN:   --emit=lean-state 2>&1 | FileCheck %s --check-prefix=SHAPE
 // REQUIRES: aslref
 
 // A value of a choice has the width and the range of its type, and the choices

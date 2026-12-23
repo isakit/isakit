@@ -89,6 +89,16 @@
 ; RUN: FileCheck %s --check-prefix=CONSTANT < %t/constant.lean
 ; RUN: cat %t/constant.lean %S/Inputs/x86_constant.lean > %t/constant.full.lean
 ; RUN: cd %isakit_lean && %lean %t/constant.full.lean
+; RUN: echo 'include: [%isakit_src/spec/x86_64/user.yaml, %isakit_src/spec/x86_64/user-state.yaml]' \
+; RUN:   > %t/state.yaml
+; RUN: isakit --spec=%x86_ast --config=%t/state.yaml --emit=lean-state \
+; RUN:   --namespace=UserState -o %t/UserState.lean 2> /dev/null
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --program=%t/program.o --symbol=sum_pair \
+; RUN:   --lean-state=UserState --lean-tests=5 -o %t/Model.lean 2> /dev/null
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
+; RUN:   -o %t/UserState.olean %t/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Model.lean
 ; RUN: not isakit --encodings=%S/Inputs/window-32.json \
 ; RUN:   --program=%t/program.o --symbol=sum_pair --list 2>&1 \
 ; RUN:   | FileCheck %s --check-prefix=WINDOW

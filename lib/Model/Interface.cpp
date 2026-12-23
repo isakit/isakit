@@ -12,6 +12,7 @@
 #include "isakit/Dialect/AP/AP.h"
 
 #include "circt/Dialect/HW/HWTypes.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSet.h"
 
 using namespace mlir;
@@ -121,6 +122,10 @@ private:
   llvm::StringMap<llvm::StringSet<>> namesAt;
   llvm::StringSet<> interiorSet;
   llvm::StringSet<> outcomeSet;
+  /// The types of the paths that isa.state declares.
+  llvm::StringMap<Type> declared;
+  /// The globals of the roots that isa.state does not declare.
+  std::vector<std::string> undeclared;
 
   bool fail(Location loc, const Twine &message) {
     hadError = true;
@@ -128,6 +133,7 @@ private:
     return false;
   }
   void collectOutcomes(Type type);
+  bool collectDeclared();
   void collectState(func::FuncOp func);
   std::string fieldFor(ArrayRef<std::pair<std::string, std::string>> parts);
   LogicalResult assignFields();
@@ -147,6 +153,29 @@ void Interface::Builder::collectOutcomes(Type type) {
   if (auto structType = llvm::dyn_cast<hw::StructType>(type))
     for (auto field : structType.getElements())
       collectOutcomes(field.type);
+}
+
+/// Adds the state that the module declares in isa.state.
+bool Interface::Builder::collectDeclared() {
+  auto state = module->getAttrOfType<ArrayAttr>("isa.state");
+  if (!state)
+    return true;
+  result.declared = true;
+  for (Attribute attr : state) {
+    auto entry = dyn_cast<DictionaryAttr>(attr);
+    auto path = entry ? entry.getAs<StringAttr>("path") : StringAttr();
+    auto type = entry ? entry.getAs<TypeAttr>("type") : TypeAttr();
+    if (!path || !type || path.getValue().contains('['))
+      return fail(module.getLoc(), "invalid entry of isa.state");
+    std::optional<Bounds> range;
+    if (auto bounds = entry.getAs<ArrayAttr>("range"))
+      range = {llvm::cast<isakit::ap::IntAttr>(bounds[0]).getValue(),
+               llvm::cast<isakit::ap::IntAttr>(bounds[1]).getValue()};
+    declared[path] = type.getValue();
+    entries.push_back({path.str(), path.str(), std::nullopt, std::nullopt,
+                       type.getValue(), range});
+  }
+  return true;
 }
 
 void Interface::Builder::collectState(func::FuncOp func) {
@@ -176,6 +205,11 @@ void Interface::Builder::collectState(func::FuncOp func) {
     if (range)
       entry.range = {llvm::cast<isakit::ap::IntAttr>(range[0]).getValue(),
                      llvm::cast<isakit::ap::IntAttr>(range[1]).getValue()};
+    if (result.declared && !declared.count(entry.base)) {
+      if (!llvm::is_contained(undeclared, entry.base))
+        undeclared.push_back(entry.base);
+      return;
+    }
     entries.push_back(std::move(entry));
   };
   for (unsigned i = 0; i < func.getNumArguments(); ++i) {
@@ -334,6 +368,14 @@ LogicalResult Interface::Builder::assignFields() {
     result.places[entry.path] =
         Place{field, entry.index, indexWidth(array.getNumElements())};
   }
+  for (const auto &entry : declared)
+    if (fields[fieldIndex[result.places[entry.getKey()].field]].type !=
+        entry.getValue()) {
+      fail(module.getLoc(), "the global " + entry.getKey() +
+                                " does not have its declared type in every "
+                                "root");
+      return failure();
+    }
   for (const std::string &interior : result.interiors)
     if (fieldIndex.count(interior)) {
       fail(module.getLoc(),
@@ -345,6 +387,8 @@ LogicalResult Interface::Builder::assignFields() {
 
 FailureOr<Interface> Interface::Builder::run() {
   std::optional<unsigned> window;
+  if (!collectDeclared())
+    return failure();
   for (auto func : module.getOps<func::FuncOp>()) {
     result.roots.push_back(func);
     if (auto pattern = func->getAttrOfType<StringAttr>("isa.encoding")) {
@@ -376,6 +420,13 @@ FailureOr<Interface> Interface::Builder::run() {
     collectState(func);
     if (hadError)
       return failure();
+  }
+  if (!undeclared.empty()) {
+    fail(module.getLoc(),
+         "the state of the configuration leaves out globals that the roots "
+         "use: " +
+             llvm::join(undeclared, ", "));
+    return failure();
   }
   result.window = window.value_or(32);
   // The exclusions and the encoding inputs of every root lie within the

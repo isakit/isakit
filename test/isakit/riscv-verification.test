@@ -53,6 +53,21 @@
 ; RUN:   --symbol=add_far --namespace=Far -o %t.far.lean
 ; RUN: cat %t.far.lean %S/Inputs/riscv_add_far.lean > %t.far.full.lean
 ; RUN: cd %isakit_lean && %lean %t.far.full.lean
+; RUN: echo 'include: [%isakit_src/spec/riscv/user.yaml, %isakit_src/spec/riscv/user-state.yaml]' \
+; RUN:   > %t.state.yaml
+; RUN: rm -rf %t.state && mkdir -p %t.state
+; RUN: isakit --spec=%riscv_ast --config=%t.state.yaml --emit=lean-state \
+; RUN:   --namespace=UserState -o %t.state/UserState.lean
+; RUN: isakit --spec=%riscv_ast --encodings=%riscv_encodings \
+; RUN:   --config=%t.state.yaml --program=%t.o --symbol=sum_pair \
+; RUN:   --lean-state=UserState --lean-tests=5 -o %t.state/Model.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t.state %lean -R %t.state \
+; RUN:   -o %t.state/UserState.olean %t.state/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t.state %lean %t.state/Model.lean
+; RUN: echo '{include: %t.state.yaml, pinned: {"mhpmcounter[3]": "0000000000000000000000000000000000000000000000000000000000000000"}, replace: {update_mie_for_misa: update_mip_for_misa}}' \
+; RUN:   > %t.pinned.yaml
+; RUN: isakit --spec=%riscv_ast --config=%t.pinned.yaml --emit=lean-state \
+; RUN:   --namespace=UserState | diff - %t.state/UserState.lean
 ; RUN: rm -rf %t.root && mkdir -p %t.root/riscv64
 ; RUN: cp %riscv_ast %t.root/riscv64/riscv64-1.msgpack
 ; RUN: cp %riscv_encodings %t.root/riscv64/riscv64-1-encodings.json

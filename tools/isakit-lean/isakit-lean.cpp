@@ -40,6 +40,16 @@ static cl::opt<std::string> outputFilename("o", cl::desc("Output filename"),
 static cl::opt<std::string> ns("namespace", cl::desc("Namespace of the model"),
                                cl::init("Model"));
 
+static cl::opt<std::string>
+    state("state",
+          cl::desc("Take the state from this Lean module, which --state-only "
+                   "writes with a namespace of the same name"),
+          cl::value_desc("module"), cl::init(""));
+
+static cl::opt<bool>
+    stateOnly("state-only", cl::desc("Write the module of the state that the "
+                                     "configuration declares"));
+
 static cl::opt<unsigned>
     tests("tests", cl::desc("Append this many checks against the static IR"),
           cl::init(0));
@@ -77,8 +87,11 @@ int main(int argc, char **argv) {
   options.ns = ns;
   options.tests = tests;
   options.seed = seed;
-  if (failed(isakit::lean::emit(*prepared, *original, options, output.os(),
-                                errs())))
+  options.state = state;
+  if (failed(stateOnly ? isakit::lean::emitState(*prepared, options,
+                                                 output.os(), errs())
+                       : isakit::lean::emit(*prepared, *original, options,
+                                            output.os(), errs())))
     return 1;
   output.keep();
   return 0;

@@ -59,6 +59,8 @@ The backend is chosen with `--emit=mlir|lean|smt|c` or from the extension of
 |---|---|
 | `-o FILE.lean`, `--namespace=NS` | Lean model in namespace `NS` (may be dotted) |
 | `--lean-project=DIR` | Lake project with the model and the `Isakit` library, built with `lake build` |
+| `--emit=lean-state` | Lean module of the state that the configuration declares (see [Lean.md](Lean.md)) |
+| `--lean-state=MODULE` | Lean model that imports its state from such a module |
 | `--lean-tests=N` | append N `#guard` checks of the model against the interpreter |
 | `-o FILE.smt2`, `--root=NAME` | SMT-LIB relation of one root, or of the step of every root without `--root` (see [SMT.md](SMT.md)) |
 | `--steps=N` | SMT-LIB step relation over N steps |

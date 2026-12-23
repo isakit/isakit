@@ -1,0 +1,8 @@
+state: [Flags, Flags.N, Unused, A, Count, Mode]
+pinned:
+  Flags.Z: 'true'
+  Wide: '0'
+functions:
+  - name: write
+    function: instr_write
+    encoding: "0000 0000 0000 0000 0000 00xx xxxx xxxx"

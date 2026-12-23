@@ -1156,7 +1156,7 @@ sail::ImportResult ModuleImporter::run() {
   builder.setInsertionPointToEnd(module.getBody());
   indexDefs();
   mlir::Location loc = UnknownLoc::get(ctx);
-  if (options.roots.empty()) {
+  if (options.roots.empty() && options.registers.empty()) {
     for (auto &entry : funDefs) {
       const sail::ValSpec *spec = valSpecs.lookup(entry.getKey());
       if (!spec ||
@@ -1169,6 +1169,8 @@ sail::ImportResult ModuleImporter::run() {
   } else {
     for (const std::string &root : options.roots)
       getFunction(root, {}, loc);
+    for (const std::string &name : options.registers)
+      getRegister(name);
   }
   while (!pending.empty()) {
     PendingBody p = std::move(pending.back());

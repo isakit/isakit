@@ -1,0 +1,24 @@
+# The state of A64 programs at EL0, for models that share one state. A
+# configuration includes it next to its description of the machine, and adds
+# the other globals that its instructions use. A pinned global is not part of
+# the state.
+state:
+  - _R
+  - _SP_EL0
+  - _PC
+  - PSTATE.N
+  - PSTATE.Z
+  - PSTATE.C
+  - PSTATE.V
+  - _Z
+  - _FPCR
+  - _FPSR
+  - _TPIDR_EL0
+  - Branchtypetaken
+  - BTypeNext
+  - InGuardedPage
+  - _SCTLR_EL1
+  - _TCR_EL1
+  - _MPAM0_EL1
+  - _MPAM1_EL1
+  - _MPAMIDR_EL1

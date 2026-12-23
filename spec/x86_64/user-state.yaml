@@ -1,0 +1,24 @@
+# The state of x86-64 programs in user mode, for models that share one state. A
+# configuration includes it next to its description of the machine, and adds
+# the other globals that its instructions use, such as those of the x87 FPU. A
+# pinned global is not part of the state. The globals after FS are those that
+# the SDM keeps about the instruction in progress.
+state:
+  - GPR
+  - RIP
+  - RFLAGS
+  - ZMM
+  - MXCSR
+  - FS
+  - Repeat_String_Operation
+  - Repeat_String_RF_Pending
+  - MSRLIST::In_Process
+  - Next_IP
+  - X86::Window
+  - Branch_Taken
+  - CET_Tracker_Updated
+  - Committed_To_Task_Switch
+  - Concurrent_Exception.valid
+  - Default_Error_Code
+  - FRED::Event_Delivery_In_Progress
+  - Saving_Task_State_During_Task_Switch

@@ -72,6 +72,9 @@ struct Config {
   /// written in the configuration.
   std::vector<std::pair<std::string, std::string>> pinned;
   std::vector<std::string> cuts;
+  /// The paths of the globals that the state of every model holds, whether or
+  /// not a root uses them, or empty for the globals that the roots use.
+  std::vector<std::string> state;
   /// The functions whose calls call another function instead, by name, with
   /// the name of the replacement. The calls in the replacement itself call
   /// the replaced function.

@@ -342,12 +342,14 @@ llvm::Error Reader::read(yaml::MappingNode *top, Config &config) {
         else
           config.replaced.push_back(std::move(pair));
       }
-    } else if (*key == "classes" || *key == "exclude" || *key == "cuts") {
+    } else if (*key == "classes" || *key == "exclude" || *key == "cuts" ||
+               *key == "state") {
       std::vector<std::string> items;
       if (llvm::Error e = readList(value, items))
         return e;
       std::vector<std::string> &out = *key == "classes"   ? config.classes
                                       : *key == "exclude" ? config.excluded
+                                      : *key == "state"   ? config.state
                                                           : config.cuts;
       for (std::string &item : items)
         if (!llvm::is_contained(out, item))

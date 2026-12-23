@@ -1,0 +1,61 @@
+; --emit=lean-state writes the state that a configuration declares, and the
+; models of --lean-state import it in place of a state of their own, so that a
+; proof runs one after the other. A model without branches has stepAdvance too,
+; since the state holds the PC.
+; REQUIRES: aslref, arm-asl, lean, aarch64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t/arm.msgpack %arm_files
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t/arm.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: %aarch64_cc -c %S/Inputs/program.S -o %t/program.o
+; RUN: isakit --spec=%t/arm.msgpack --config=%S/Inputs/program-state.yaml \
+; RUN:   --emit=lean-state --namespace=UserState -o %t/UserState.lean
+; RUN: FileCheck %s --check-prefix=STATE < %t/UserState.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/program.o --symbol=sum_pair --namespace=SumPair \
+; RUN:   --lean-tests=5 -o %t/SumPair.lean
+; RUN: FileCheck %s --check-prefix=MODEL < %t/SumPair.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/program.o --symbol=nonzero --namespace=NonZero \
+; RUN:   -o %t/NonZero.lean
+; RUN: cp %S/Inputs/shared_state.lean %t/Shared.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/UserState.olean \
+; RUN:   %t/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/SumPair.olean \
+; RUN:   %t/SumPair.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/NonZero.olean \
+; RUN:   %t/NonZero.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Shared.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --select=ADD_64_addsub_imm \
+; RUN:   | FileCheck %s --check-prefix=FRAGMENT
+; RUN: not isakit --spec=%t/arm.msgpack --config=%S/Inputs/program.yaml \
+; RUN:   --emit=lean-state 2>&1 | FileCheck %s --check-prefix=UNDECLARED
+; RUN: not isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program.yaml --select=ADD_64_addsub_imm \
+; RUN:   --lean-state=UserState 2>&1 | FileCheck %s --check-prefix=NOSTATE
+
+; STATE: namespace UserState
+; STATE: inductive BranchType where
+; STATE-LABEL: structure State where
+; STATE-NEXT: R : (BitVec 5 → BitVec 64)
+; STATE-NEXT: SP_EL0 : BitVec 64
+; STATE-NEXT: PC : BitVec 64
+; STATE: def State.Valid
+; STATE: end UserState
+
+; MODEL: import UserState
+; MODEL: namespace SumPair
+; MODEL: open UserState
+; MODEL-NOT: inductive BranchType
+; MODEL-NOT: structure State
+; MODEL: def stepAdvance
+
+; FRAGMENT: def stepAdvance
+
+; UNDECLARED: lean error: the configuration declares no state
+; NOSTATE: lean error: a model whose state is in another module needs a configuration that declares the state

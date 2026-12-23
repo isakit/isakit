@@ -10,7 +10,8 @@ and [../using/Simulation.md](../using/Simulation.md).
 `lib/Model` (`include/isakit/Model/Model.h`) computes what the backends share:
 the state (every global path any root reads or writes, with a bounded integer
 at the widest width any root uses, and an array as one field when its length is
-known), the outcomes and payload types, the names of cuts (`cutName`), and the
+known, or exactly the globals of `isa.state` when the module has it), the
+outcomes and payload types, the names of cuts (`cutName`), and the
 preparation passes that the Lean and SMT emitters run first. Lean and SMT
 therefore agree on the state by construction. Generated names must not collide
 with reserved names of the outputs, and the emitters quote or number names
@@ -28,6 +29,7 @@ their encodings fix, and `fetch` divides the parts of a long program by their
 offsets. The tactic `isakit_decode` proves the `fetch_*` and `step_*` lemmas with
 a term that names the case of each condition, so that the time to check a model
 grows with the length of the program and the kernel does not unfold the roots.
+`--state-only` writes a declared state as a module, and `--state` imports it.
 `--tests N` appends `#guard` checks that run each root on an `Isakit.Tape` environment against results computed by
 the interpreter. Lean output tests are in `test/Lean`.
 

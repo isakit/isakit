@@ -39,6 +39,7 @@ encodings:
 | `impdef` | values of implementation choices, by string (`ImpDef*` calls) or by function name |
 | `pinned` | fixed values of globals or their fields and elements, by path |
 | `cuts` | functions that are not evaluated and become abstract operations of the model |
+| `state` | globals or their fields, by path, that the state of every model holds |
 | `replace` | map from function to replacement, calls to the first call the second |
 | `encodings` | selections from the encoding tree |
 | `functions` | roots given by function, without a tree |
@@ -82,6 +83,15 @@ static at the call and every integer a range, also within a tuple. A function
 that returns an unconstrained integer or an array cannot be cut, and neither
 can one that returns a record with a bitvector or an integer that the caller
 does not read.
+
+**State.** The state of a model holds the globals that its roots use. With
+`state`, it holds the listed globals instead, in the order of the list, so that
+every model of the configuration has the same state. A structure stands for its
+fields, and a pinned global is left out. An array of structures, of arrays, or of
+bounded integers cannot be listed. A root that uses a global outside the list is
+an error of the backend, which names the globals to add.
+`user-state.yaml` of each architecture lists the state of user programs and is
+included next to a description of the machine.
 
 **Replacements.** `replace` substitutes a function of the specification or a
 supplement, which the x86-64 configurations use heavily. Calls inside the

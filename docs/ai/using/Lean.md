@@ -48,7 +48,9 @@ def stepAdvance {E : Type} [Env E] (s : State) (e : E) (instr : BitVec 32) : Res
 end A64
 ```
 
-* **State** holds every global that some root reads or writes. Arrays such as
+* **State** holds every global that some root reads or writes, or exactly the
+  globals that the configuration declares (see
+  [Shared state](#shared-state)). Arrays such as
   register files are functions, updated with `Isakit.update`. Generated
   structures for specification records are named `S0`, `S1`, and so on.
 * **Roots** are straight-line `let` chains with `if` for branches. Each free
@@ -151,6 +153,27 @@ theorem sum_pair_spec (base : BitVec 64) (s : State) (e : MemEnv)
 
 Roots may not take the names of these definitions or of the other generated
 declarations, such as `step`, `State`, and `memoryEnv`.
+
+## Shared state
+
+The state of a model depends on its roots, so two models have different `State`
+types unless their configuration declares the state under `state` (see
+[Configuration.md](Configuration.md)). `--emit=lean-state` writes a declared
+state to a module of its own, and `--lean-state=MODULE` makes a model import it.
+The namespace of the module has the name of the module.
+
+```
+isakit --target=aarch64 --config=machine.yaml \
+    --emit=lean-state --namespace=UserState -o UserState.lean
+isakit --target=aarch64 --config=machine.yaml --lean-state=UserState \
+    --program=obj.o --symbol=memcpy --namespace=Memcpy -o Memcpy.lean
+```
+
+The models of `machine.yaml` then share `UserState.State`, so a definition about
+the state, such as the registers that a calling convention preserves, serves
+all of them, and one model can run from the state in which another stops. Each
+model still has its own `Outcome`, `Env`, and `Result`. A proof opens the
+namespace of the state besides that of the model.
 
 ## The Isakit library
 

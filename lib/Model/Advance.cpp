@@ -73,10 +73,19 @@ Advance isakit::model::advanceOf(ModuleOp module, const Interface &iface) {
   if (iface.window != 32 || result.pc != "PC")
     return result;
   // Every branch writes Branchtypetaken through Hint_Branch, so a label that
-  // no branch writes shows that the instruction did not branch. Without the
-  // field, a root that writes the PC is a branch that the model cannot tell
+  // no branch writes shows that the instruction did not branch. A root that
+  // writes the PC without the field is a branch that the model cannot tell
   // apart, as when Hint_Branch is cut.
-  if (hasField("Branchtypetaken")) {
+  bool marked = hasField("Branchtypetaken");
+  for (func::FuncOp func : iface.roots)
+    if (writes(func, iface, "PC") &&
+        !(marked && writes(func, iface, "Branchtypetaken"))) {
+      result.reason =
+          "the root " + func.getSymName().str() + " writes the PC and " +
+          (marked ? "not" : "the state has no") + " Branchtypetaken";
+      return result;
+    }
+  if (marked) {
     auto enumType = dyn_cast<ISA::EnumType>(iface.field("Branchtypetaken").type);
     if (!enumType ||
         !llvm::is_contained(enumType.getLabels(),
@@ -88,12 +97,6 @@ Advance isakit::model::advanceOf(ModuleOp module, const Interface &iface) {
     result.kind = Advance::Kind::Marker;
     return result;
   }
-  for (func::FuncOp func : iface.roots)
-    if (writes(func, iface, "PC")) {
-      result.reason = "the root " + func.getSymName().str() +
-                      " writes the PC and the state has no Branchtypetaken";
-      return result;
-    }
   result.kind = Advance::Kind::Plain;
   return result;
 }

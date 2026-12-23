@@ -133,7 +133,8 @@ public:
 
   /// The residual functions in the order of the module.
   llvm::SmallVector<mlir::func::FuncOp> roots;
-  /// The fields of the state in order of first use. A bounded integer that
+  /// The fields of the state, in the order of the isa.state of the module when
+  /// it has one, and in order of first use otherwise. A bounded integer that
   /// roots hold at different widths has the widest.
   std::vector<StateField> fields;
   /// The access paths of the nested structures of the state.
@@ -146,6 +147,9 @@ public:
   /// The width in bits of the instruction window that the roots take, from
   /// the length of their encodings, or 32 when no root has one.
   unsigned window = 32;
+  /// Whether the module declares the state in isa.state, so that it does not
+  /// depend on the roots.
+  bool declared = false;
 
   /// Returns the field at an access path.
   const StateField &field(llvm::StringRef access) const {
@@ -181,9 +185,9 @@ struct Advance {
     /// No root writes the PC, and the step adds 4 to it after a root that
     /// retires.
     Plain,
-    /// Every branch writes the field Branchtypetaken, and the step sets it to
-    /// the label BranchType_UNKNOWN before the root and adds 4 to the PC
-    /// after a root that retires and leaves the label.
+    /// Every root that writes the PC writes the field Branchtypetaken, and the
+    /// step sets it to the label BranchType_UNKNOWN before the root and adds 4
+    /// to the PC after a root that retires and leaves the label.
     Marker,
   };
   Kind kind = Kind::None;

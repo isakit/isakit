@@ -639,6 +639,9 @@ private:
                                         InputInfo info,
                                         const std::string *text, Location loc);
   Value wholeArgument(unsigned input, Location loc);
+  Type declaredType(unsigned id);
+  bool declareInput(unsigned id, SmallVectorImpl<Attribute> &state);
+  bool declareState();
   std::optional<unsigned> arrayInput(ArrayRef<PValue> elements);
   Value arrayIndex(Path &p, const PValue &index, Interval range,
                    uint64_t length, Location loc);

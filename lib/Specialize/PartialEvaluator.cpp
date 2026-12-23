@@ -6150,6 +6150,95 @@ bool Specializer::finalize(Location loc) {
   return true;
 }
 
+/// Returns the residual type of an input that a model holds in one field, or
+/// null.
+Type Specializer::declaredType(unsigned id) {
+  if (!llvm::isa<ISA::ArrayType>(inputs[id].type))
+    return typeOf(PValue::unread(id), inputs[id].type);
+  if (inputs[id].initial.getKind() != RuntimeValue::Kind::Aggregate)
+    return {};
+  size_t length = inputs[id].initial.getElements().size();
+  Type element;
+  for (size_t i = 0; i < length; ++i) {
+    unsigned child = childInput(id, i);
+    if (llvm::isa<hw::StructType, ISA::ArrayType>(inputs[child].type))
+      return {};
+    Type t = typeOf(PValue::unread(child), inputs[child].type);
+    if (!t || (element && t != element))
+      return {};
+    element = t;
+  }
+  return element ? hw::ArrayType::get(element, length) : Type();
+}
+
+/// Adds the leaves of an input that no pin decides to the declared state.
+bool Specializer::declareInput(unsigned id, SmallVectorImpl<Attribute> &state) {
+  for (const Pinned &pin : pinned)
+    if (pin.where.global == inputs[id].global &&
+        pin.where.path == inputs[id].path)
+      return true;
+  if (auto structType = llvm::dyn_cast<hw::StructType>(inputs[id].type)) {
+    for (unsigned i = 0, e = structType.getElements().size(); i < e; ++i)
+      if (!declareInput(childInput(id, i), state))
+        return false;
+    return true;
+  }
+  const RuntimeValue &initial = inputs[id].initial;
+  if (initial.getKind() == RuntimeValue::Kind::Bits &&
+      initial.getBits().getBitWidth() == 0)
+    return true;
+  std::string path =
+      formatPath(module, {inputs[id].global, inputs[id].path, inputs[id].type});
+  Type type = declaredType(id);
+  if (!type) {
+    err << "specialization error: the state path " << path
+        << " has no residual type\n";
+    return false;
+  }
+  NamedAttrList entry;
+  entry.set("path", builder.getStringAttr(path));
+  entry.set("type", TypeAttr::get(type));
+  if (const std::optional<Interval> &range = inputs[id].range)
+    entry.set("range",
+              builder.getArrayAttr(
+                  {ap::IntAttr::get(builder.getContext(), range->lo),
+                   ap::IntAttr::get(builder.getContext(), range->hi)}));
+  Attribute dictionary = entry.getDictionary(builder.getContext());
+  if (!llvm::is_contained(state, dictionary))
+    state.push_back(dictionary);
+  return true;
+}
+
+/// Records the state that the configuration declares in the isa.state of the
+/// residual module.
+bool Specializer::declareState() {
+  if (config.state.empty())
+    return true;
+  SmallVector<Attribute> state;
+  for (const std::string &path : config.state) {
+    std::optional<StatePath> where = resolvePath(module, path);
+    if (!where || StringRef(path).contains('[') ||
+        module.lookupSymbol<var::GlobalOp>(where->global).getKind() !=
+            var::GlobalKind::var) {
+      err << "specialization error: the state path " << path
+          << " is not a mutable global or a part of one\n";
+      return false;
+    }
+    // The shape of a global may need an implementation choice that the
+    // configuration leaves open.
+    initialGlobal(where->global);
+    if (failed)
+      return false;
+    unsigned id = rootInput(where->global);
+    for (unsigned index : where->path)
+      id = childInput(id, index);
+    if (!declareInput(id, state))
+      return false;
+  }
+  residual->setAttr("isa.state", builder.getArrayAttr(state));
+  return true;
+}
+
 OwningOpRef<ModuleOp> Specializer::run() {
   // The pinned state holds from the start, so that the initializers of other
   // globals observe it.
@@ -6264,6 +6353,8 @@ OwningOpRef<ModuleOp> Specializer::run() {
     residual->setAttr("isa.frontend", frontend);
   ISA::setStage(residual, ISA::Stage::Static);
   OwningOpRef<ModuleOp> owned(residual);
+  if (!declareState())
+    return nullptr;
   unsigned leftOut = 0;
   for (const Root &root : config.roots) {
     if (specializeRoot(root))

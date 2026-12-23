@@ -1,0 +1,2 @@
+# The machine of program.yaml, whose models share the state of user programs.
+include: [program.yaml, ../../../spec/aarch64/user-state.yaml]

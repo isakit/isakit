@@ -1,6 +1,7 @@
 // A model whose roots read the PC but do not branch advances the PC after
 // every instruction that retires, and one whose roots write the PC without
-// Branchtypetaken, as when Hint_Branch is cut, has no stepAdvance.
+// Branchtypetaken, as when Hint_Branch is cut, has no stepAdvance, even when it
+// declares a state with Branchtypetaken.
 // REQUIRES: lean
 // RUN: isakit-lean %s --namespace Pc --tests 10 -o %t.lean
 // RUN: FileCheck %s < %t.lean
@@ -9,6 +10,9 @@
 // RUN: isakit-lean %S/Inputs/branch-without-type.mlir --namespace Br \
 // RUN:   -o %t.br.lean 2>&1 | FileCheck %s --check-prefix=WARN
 // RUN: FileCheck %s --check-prefix=NONE < %t.br.lean
+// RUN: isakit-lean %S/Inputs/branch-declared-type.mlir --namespace Br \
+// RUN:   -o %t.declared.lean 2>&1 | FileCheck %s --check-prefix=DECLARED
+// RUN: FileCheck %s --check-prefix=NONE < %t.declared.lean
 
 !O = !isa.enum<"Outcome", ["Retired"]>
 
@@ -18,6 +22,7 @@
 // CHECK-NEXT: ⟨o, { s' with PC := if o = .Retired then s.PC + 4 else s'.PC }, e'⟩
 
 // WARN: lean warning: no stepAdvance, since the root jump writes the PC and the state has no Branchtypetaken
+// DECLARED: lean warning: no stepAdvance, since the root jump writes the PC and not Branchtypetaken
 // NONE-NOT: stepAdvance
 
 func.func @adr(%pc: i64 {isa.input = "global:_PC"},

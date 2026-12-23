@@ -68,7 +68,7 @@
 using namespace llvm;
 
 namespace {
-enum class EmitKind { Default, MLIR, Lean, SMT, C };
+enum class EmitKind { Default, MLIR, Lean, LeanState, SMT, C };
 } // namespace
 
 static cl::OptionCategory category("isakit options");
@@ -98,6 +98,9 @@ static cl::opt<EmitKind>
     emit("emit", cl::desc("Output to produce"), cl::init(EmitKind::Default),
          cl::values(clEnumValN(EmitKind::MLIR, "mlir", "Static IR"),
                     clEnumValN(EmitKind::Lean, "lean", "Lean model"),
+                    clEnumValN(EmitKind::LeanState, "lean-state",
+                               "Lean module of the state that the "
+                               "configuration declares, for --lean-state"),
                     clEnumValN(EmitKind::SMT, "smt", "SMT-LIB relation"),
                     clEnumValN(EmitKind::C, "c", "C model")),
          cl::cat(category));
@@ -115,6 +118,13 @@ static cl::opt<unsigned>
               cl::desc("Append this many checks against the static IR to the "
                        "Lean model"),
               cl::init(0), cl::cat(category));
+
+static cl::opt<std::string>
+    leanState("lean-state",
+              cl::desc("Take the state of the Lean model from this module, "
+                       "which --emit=lean-state writes with a namespace of "
+                       "the same name"),
+              cl::value_desc("module"), cl::init(""), cl::cat(category));
 
 static cl::opt<std::string> encodingsFilename(
     "encodings",
@@ -1136,6 +1146,8 @@ static void printToolCommands(StringRef binDir, EmitKind kind, bool needsTree) {
   if (kind != EmitKind::Lean)
     return;
   std::vector<std::string> args = {staticIR, "--namespace", ns};
+  if (!leanState.empty())
+    args.insert(args.end(), {"--state", leanState});
   if (leanTests)
     args.insert(args.end(),
                 {"--tests", std::to_string(leanTests), "--seed", seedArg});
@@ -1221,9 +1233,10 @@ loadIntelSpec(mlir::MLIRContext &context, const isakit::spec::Config *config) {
 }
 
 /// Imports a Sail specification from the functions that the roots of the
-/// configuration reach, or every function without a configuration. A function
-/// that cannot be imported becomes a declaration, which is an error only when
-/// a root reaches a call to it.
+/// configuration reach and the registers of the state that it declares and
+/// pins, or every function without a configuration. A function that cannot be
+/// imported becomes a declaration, which is an error only when a root reaches a
+/// call to it.
 static mlir::OwningOpRef<mlir::ModuleOp>
 loadSailSpec(mlir::MLIRContext &context, const isakit::spec::Config *config) {
   Expected<std::unique_ptr<isakit::sail::Program>> program = [&] {
@@ -1241,6 +1254,20 @@ loadSailSpec(mlir::MLIRContext &context, const isakit::spec::Config *config) {
       if (!llvm::is_contained(options.roots, root.function))
         options.roots.push_back(root.function);
     options.cuts = config->cuts;
+    auto addRegister = [&](StringRef path) {
+      options.registers.push_back(
+          path.take_front(path.find_first_of(".[")).str());
+    };
+    if (!config->state.empty()) {
+      llvm::for_each(config->state, addRegister);
+      for (const auto &pin : config->pinned)
+        addRegister(pin.first);
+    }
+    // Without roots, the replaced functions are imported for their
+    // replacement.
+    if (options.roots.empty())
+      for (const auto &[from, to] : config->replaced)
+        options.roots.insert(options.roots.end(), {from, to});
   }
   isakit::sail::ImportResult result =
       isakit::sail::importProgram(**program, context, options);
@@ -1601,8 +1628,8 @@ static std::optional<EmitKind> validate() {
     return EmitKind::C;
   }
   if (!leanProject.empty()) {
-    if (kind == EmitKind::MLIR || kind == EmitKind::SMT ||
-        kind == EmitKind::C || outputFilename != "-") {
+    if ((kind != EmitKind::Default && kind != EmitKind::Lean) ||
+        outputFilename != "-") {
       error("--lean-project writes a Lean model and takes no -o");
       return std::nullopt;
     }
@@ -1617,6 +1644,11 @@ static std::optional<EmitKind> validate() {
     }
     if (cChecks || cParts.getNumOccurrences()) {
       error("--c-parts and --c-checks require the C backend");
+      return std::nullopt;
+    }
+    if (!leanState.empty()) {
+      error("--lean-project writes the state into the model and takes no "
+            "--lean-state");
       return std::nullopt;
     }
     if (!smtRoot.empty()) {
@@ -1663,6 +1695,25 @@ static std::optional<EmitKind> validate() {
   if ((smtSteps.getNumOccurrences() || flatMemory || !smtPrefix.empty()) &&
       kind != EmitKind::SMT) {
     error("--steps, --flat-memory, and --smt-prefix require the SMT backend");
+    return std::nullopt;
+  }
+  if (!leanState.empty() && kind != EmitKind::Lean) {
+    error("--lean-state requires the Lean backend");
+    return std::nullopt;
+  }
+  if (!leanState.empty() &&
+      !llvm::all_of(llvm::split(leanState, '.'), isLeanModuleName)) {
+    error("--lean-state requires the name of a Lean module");
+    return std::nullopt;
+  }
+  if (kind == EmitKind::LeanState && printCommands) {
+    error("-### does not support --emit=lean-state");
+    return std::nullopt;
+  }
+  if (kind == EmitKind::LeanState &&
+      (!selections.empty() || hasInstructions() || leanTests)) {
+    error("--emit=lean-state takes no --select, --inst, --asm, or "
+          "--lean-tests");
     return std::nullopt;
   }
   if (kind == EmitKind::MLIR && !inputFilename.empty()) {
@@ -1755,6 +1806,11 @@ int main(int argc, char **argv) {
     return 1;
   if (hasInstructions() && !addInstructions(*config))
     return 1;
+  // The state that a configuration declares does not depend on its roots.
+  if (*kind == EmitKind::LeanState && config) {
+    config->selections.clear();
+    config->roots.clear();
+  }
   bool needsTree = config && isakit::spec::needsEncodings(*config);
   if (needsTree && encodingsFilename.empty()) {
     if (targetFiles)
@@ -1902,6 +1958,7 @@ int main(int argc, char **argv) {
     return 1;
   isakit::lean::EmitOptions options;
   options.ns = ns;
+  options.state = leanState;
   options.tests = leanTests;
   options.seed = seed;
   if (!programFilename.empty()) {
@@ -1910,7 +1967,10 @@ int main(int argc, char **argv) {
   }
   std::string model;
   llvm::raw_string_ostream os(model);
-  if (failed(isakit::lean::emit(*prepared, *staticModule, options, os, errs())))
+  if (failed(*kind == EmitKind::LeanState
+                 ? isakit::lean::emitState(*prepared, options, os, errs())
+                 : isakit::lean::emit(*prepared, *staticModule, options, os,
+                                      errs())))
     return 1;
   if (!leanProject.empty() && !writeLeanProject(resourceDir))
     return 1;

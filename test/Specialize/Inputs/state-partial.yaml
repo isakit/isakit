@@ -1,0 +1,7 @@
+state: [Unused]
+pinned:
+  Wide: '0'
+functions:
+  - name: write
+    function: instr_write
+    encoding: "0000 0000 0000 0000 0000 00xx xxxx xxxx"

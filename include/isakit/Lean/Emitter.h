@@ -37,6 +37,9 @@ struct EmitOptions {
   /// program.
   std::vector<std::string> symbols;
   std::vector<Instruction> instructions;
+  /// The Lean module that declares the state, whose namespace has the same
+  /// name, or empty for a model that declares it.
+  std::string state;
 };
 
 /// Emits the model of a module prepared with isakit::model::prepare. The
@@ -45,6 +48,11 @@ struct EmitOptions {
 mlir::LogicalResult emit(mlir::ModuleOp prepared, mlir::ModuleOp original,
                          const EmitOptions &options, llvm::raw_ostream &os,
                          llvm::raw_ostream &err);
+
+/// Emits the Lean module that declares the state of the isa.state of a module,
+/// for the models whose options name it. The namespace is that of the options.
+mlir::LogicalResult emitState(mlir::ModuleOp module, const EmitOptions &options,
+                              llvm::raw_ostream &os, llvm::raw_ostream &err);
 
 } // namespace isakit::lean
 
