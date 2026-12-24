@@ -43,9 +43,6 @@ because the importers drop record type names.
 read the system registers that decide behavior at EL0 as inputs. A default
 pinned set matching Linux would give smaller models.
 
-**Readable lemmas.** Proofs unfold roots directly. Generated lemmas stating each
-root's effect on the state in a readable form would make proofs shorter.
-
 ## Projects
 
 * Vector and large extensions: SVE and SVE2 in one model for every vector
