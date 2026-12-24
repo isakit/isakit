@@ -131,7 +131,7 @@ theorem loop {base : BitVec 64} (h_base : base < 0x7fffffffff0000#64)
     obtain _ | ⟨c, l⟩ := l
     · obtain rfl : old = [] := List.length_eq_zero_iff.mp (by simpa using h_old)
       exact .done ⟨by simpa using h_pc₁, h_same, by sep_exact h₁⟩
-    · rw [if_neg (by simp only [List.length_cons] at h_len ⊢; bv_omega)] at h_pc₁
+    · rw [ite_eq_right (by simp only [List.length_cons] at h_len ⊢; bv_omega)] at h_pc₁
       refine (ih old s₁ e₁ (pointsTo (s.R 1#5) 8 b writable ⋆ (s.R 0#5 ↦[8] b) ⋆ R) (by simp)
         (by omega) (by omega) h_pc₁ h_count₁ (by rw [h0, h1]; sep_exact h₁)).weaken ?_
       rintro ⟨s₂, e₂⟩ ⟨h_pc₂, h_same₂, h₂⟩

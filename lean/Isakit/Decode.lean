@@ -18,16 +18,16 @@ partial def selectCase (e target : Expr) : MetaM (Expr × Expr) := do
     return (e, ← mkEqRefl e)
   match_expr e with
   | ite α c inst a b =>
-    let decided ← ofExceptKernelException
-      (Kernel.whnf (← getEnv) (← getLCtx) inst)
+    let decided ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx)
+      (mkApp2 (mkConst ``Decidable.decide) c inst))
     let lit (value : Bool) := mkApp2 (mkConst ``Eq.refl [1])
       (mkConst ``Bool) (toExpr value)
     let u ← getLevel α
     let (lemmaName, h, next) ←
-      if decided.isAppOf ``Decidable.isTrue then
-        pure (``if_pos, mkApp3 (mkConst ``of_decide_eq_true) c inst (lit true), a)
-      else if decided.isAppOf ``Decidable.isFalse then
-        pure (``if_neg, mkApp3 (mkConst ``of_decide_eq_false) c inst (lit false), b)
+      if decided.isConstOf ``Bool.true then
+        pure (``ite_eq_left, mkApp3 (mkConst ``of_decide_eq_true) c inst (lit true), a)
+      else if decided.isConstOf ``Bool.false then
+        pure (``ite_eq_right, mkApp3 (mkConst ``of_decide_eq_false) c inst (lit false), b)
       else
         throwError "isakit_decode: the condition{indentExpr c}\nis not decided"
     let first := mkAppN (mkConst lemmaName [u]) #[c, inst, h, α, a, b]

@@ -58,7 +58,7 @@ theorem getLsbD_bytes (m : Memory) (a : BitVec 64) (n j : Nat) :
         rw [show (1#64) = BitVec.ofNat 64 1 from rfl, ofNat_add_ofNat]
         congr 2
         omega
-      simp only [h, if_false, ih, hj, hm, ha]
+      simp only [h, ite_false, ih, hj, hm, ha]
       congr 1
       simp only [decide_eq_decide]
       omega
@@ -76,13 +76,13 @@ theorem write_apply_of_lt {m : Memory} {a x : BitVec 64} {w : Nat}
     {v : BitVec w} (h : (x - a).toNat < w / 8) :
     m.write a w v x = v.extractLsb' (8 * (x - a).toNat) 8 := by
   simp only [write]
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 /-- A write leaves the bytes it does not cover. -/
 theorem write_apply_of_le {m : Memory} {a x : BitVec 64} {w : Nat}
     {v : BitVec w} (h : w / 8 ≤ (x - a).toNat) : m.write a w v x = m x := by
   simp only [write]
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
 
 /-- Reading `w` bits depends only on the bytes they cover. -/
 theorem read_congr {m m' : Memory} {a : BitVec 64} {w : Nat}
@@ -141,9 +141,9 @@ theorem read_append (m : Memory) (a : BitVec 64) (w1 w2 : Nat)
   intro j hj
   simp only [getLsbD_read, BitVec.getLsbD_append]
   by_cases hlo : j < w1
-  · simp only [hlo, if_true, show j < 8 * ((w2 + w1) / 8) by omega,
+  · simp only [hlo, ite_true, show j < 8 * ((w2 + w1) / 8) by omega,
       show j < 8 * (w1 / 8) by omega, decide_true, Bool.true_and]
-  · simp only [hlo, if_false]
+  · simp only [hlo, ite_false]
     have hj' : (j - w1) / 8 = j / 8 - w1 / 8 := by omega
     have hm : (j - w1) % 8 = j % 8 := by omega
     have ha : a + BitVec.ofNat 64 (w1 / 8) + BitVec.ofNat 64 (j / 8 - w1 / 8) =

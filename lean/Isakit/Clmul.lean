@@ -39,7 +39,7 @@ theorem clmulAcc_xor_right {m w : Nat} (a : BitVec m) (b c : BitVec w)
   | succ k ih =>
     simp only [clmulAcc, ih]
     by_cases h : a.getLsbD k
-    · simp only [h, if_true, BitVec.shiftLeft_xor_distrib, xor_xor_xor]
+    · simp only [h, ite_true, BitVec.shiftLeft_xor_distrib, xor_xor_xor]
     · simp [h]
 
 theorem clmulAcc_xor_left {m w : Nat} (a a' : BitVec m) (b : BitVec w)

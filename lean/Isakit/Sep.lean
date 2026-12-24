@@ -48,11 +48,11 @@ def range (a : BitVec 64) (n : Nat) (writable : Bool) (f : Nat → BitVec 8) : H
 
 theorem range_of_lt {a x : BitVec 64} {n : Nat} {writable : Bool}
     {f : Nat → BitVec 8} (h : (x - a).toNat < n) :
-    range a n writable f x = some ⟨f (x - a).toNat, writable⟩ := if_pos h
+    range a n writable f x = some ⟨f (x - a).toNat, writable⟩ := ite_eq_left h
 
 theorem range_of_le {a x : BitVec 64} {n : Nat} {writable : Bool}
     {f : Nat → BitVec 8} (h : ¬ (x - a).toNat < n) :
-    range a n writable f x = none := if_neg h
+    range a n writable f x = none := ite_eq_right h
 
 theorem union_of_some {h k : Heap} {x : BitVec 64} {c : Cell} (e : h x = some c) :
     h.union k x = some c := by
@@ -110,7 +110,7 @@ theorem emp_sep (P : Assertion) : (emp ⋆ P) = P := by
   apply propext
   constructor
   · rintro ⟨_, h₂, -, rfl, rfl, p⟩
-    simpa [Heap.union] using p
+    exact p
   · intro p
     exact ⟨fun _ => none, k, fun _ => .inl rfl, by funext a; simp [Heap.union], rfl, p⟩
 
@@ -204,13 +204,13 @@ theorem range_add (a : BitVec 64) (m n : Nat) (writable : Bool)
     funext x
     simp only [Heap.range, Heap.union]
     by_cases hx : (x - a).toNat < m
-    · rw [if_pos hx, if_pos (by omega), Option.some_or]
+    · rw [ite_eq_left hx, ite_eq_left (by omega), Option.some_or]
     · have hm : m < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_not_lt hx) (x - a).isLt
-      rw [if_neg hx, key x (by omega) hm, Option.none_or]
+      rw [ite_eq_right hx, key x (by omega) hm, Option.none_or]
       by_cases hn : (x - a).toNat < m + n
-      · rw [if_pos hn, if_pos (by omega),
+      · rw [ite_eq_left hn, ite_eq_left (by omega),
           show m + ((x - a).toNat - m) = (x - a).toNat by omega]
-      · rw [if_neg hn, if_neg (by omega)]
+      · rw [ite_eq_right hn, ite_eq_right (by omega)]
   funext k
   apply propext
   constructor
@@ -218,8 +218,8 @@ theorem range_add (a : BitVec 64) (m n : Nat) (writable : Bool)
     refine ⟨_, _, fun x => ?_, union, rfl, rfl⟩
     simp only [Heap.range]
     by_cases hx : (x - a).toNat < m
-    · exact .inr (if_neg (low x hx))
-    · exact .inl (if_neg hx)
+    · exact .inr (ite_eq_right (low x hx))
+    · exact .inl (ite_eq_right hx)
   · rintro ⟨_, _, -, rfl, rfl, rfl⟩
     exact union.symm
 
