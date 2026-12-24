@@ -108,6 +108,15 @@ theorem zero_append_eq_shift (k l : Nat) (x : BitVec (k + l)) :
   · simp [h]
   · simp [h, BitVec.getLsbD_of_ge x (k + i) (by omega)]
 
+theorem append_eq_rotateLeft (k l : Nat) (hk : 0 < k) (x : BitVec (k + l)) :
+    x.extractLsb' 0 k ++ x.extractLsb' k l = x.rotateLeft l := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [BitVec.getLsbD_append, BitVec.getLsbD_rotateLeft, Nat.mod_eq_of_lt (by omega : l < k + l)]
+  by_cases h : i < l
+  · simp [h]
+  · simp [h, hi, show i - l < k by omega]
+
 theorem msb_append_high {n k : Nat} (x : BitVec n) (y : BitVec k) (h : 0 < n) :
     (x ++ y).msb = x.msb := by
   rw [BitVec.msb_append, ite_eq_right (by omega)]
@@ -121,12 +130,21 @@ theorem sub_sub_literal {n : Nat} (x a b c : BitVec n) (h : a + b = c) :
   rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.neg_add,
     BitVec.sub_eq_add_neg, BitVec.add_assoc]
 
-/-- A later write of an element replaces an earlier one. -/
-@[isakit_effect] theorem update_update {α β : Type} [DecidableEq α] (f : α → β) (i : α)
-    (a b : β) : update (update f i a) i b = update f i b := by
+/-! A later write of an element replaces an earlier one. -/
+
+theorem update_update {α β : Type} [DecidableEq α] (f : α → β) (i : α) (a b : β) :
+    update (update f i a) i b = update f i b := by
   funext j
   simp only [update]
   split <;> rfl
+
+theorem update_congr {α β : Type} [DecidableEq α] {f g : α → β} {i j : α} (a b : β)
+    (h : update f i b = update g i b) :
+    update (update f j a) i b = update (update g j a) i b := by
+  funext k
+  have := congrFun h k
+  simp only [update] at this ⊢
+  split <;> simp_all
 
 theorem add_neg_literal {n : Nat} (x a b : BitVec n) (h : 0#n - a = b) :
     x + a = x - b := by
@@ -215,6 +233,26 @@ simproc [isakit_effect] reduceExtract (BitVec.extractLsb' _ _ _) := fun e => do
     return .visit { expr := (← inferType h).appArg!, proof? := h }
   | _ => return .continue
 
+/-- The array `f` without its last write of the element `i`, and a proof that a write
+`b` of the element makes the two equal. Every index is a literal. -/
+partial def removeWrite (α β inst f i b : Expr) : MetaM (Option (Expr × Expr)) := do
+  let_expr update _ _ _ g j a := f | return none
+  let some ⟨n, iv⟩ ← getBitVecValue? i | return none
+  let some ⟨m, jv⟩ ← getBitVecValue? j | return none
+  unless m == n do return none
+  if jv.toNat == iv.toNat then
+    return some (g, mkAppN (mkConst ``update_update) #[α, β, inst, g, i, a, b])
+  let some (g', h) ← removeWrite α β inst g i b | return none
+  return some (mkAppN (mkConst ``update) #[α, β, inst, g', j, a],
+    mkAppN (mkConst ``update_congr) #[α, β, inst, g, g', i, j, a, b, h])
+
+/-- Removes an earlier write of an element, which may have writes of other elements
+after it. -/
+simproc [isakit_effect] updateAgain (update _ _ _) := fun e => do
+  let_expr update α β inst f i b ← e | return .continue
+  let some (f', h) ← removeWrite α β inst f i b | return .continue
+  return .visit { expr := mkAppN (mkConst ``update) #[α, β, inst, f', i, b], proof? := h }
+
 /-- A condition with the same cases. The lemma `ite_self` compares the cases by
 unfolding them, which is slow for the appends that a store writes. -/
 simproc [isakit_effect] iteSame (ite _ _ _) := fun e => do
@@ -223,7 +261,7 @@ simproc [isakit_effect] iteSame (ite _ _ _) := fun e => do
   return .visit { expr := a, proof? := ← mkAppOptM ``ite_self #[none, p, i, a] }
 
 /-- The low bits of a value above zeros, or its high bits below them, are a shift of
-the value. -/
+the value, and the low bits above the high ones are a rotation. -/
 simproc [isakit_effect] shiftAppend (_ ++ _) := fun e => do
   let_expr HAppend.hAppend _ _ _ _ a b ← e | return .continue
   let shift (x zeros : Expr) (left : Bool) : SimpM Step := do
@@ -238,7 +276,21 @@ simproc [isakit_effect] shiftAppend (_ ++ _) := fun e => do
     let h ← mkAppOptM (if left then ``append_zero_eq_shift else ``zero_append_eq_shift)
       #[mkNatLit k, l, y]
     return .visit { expr := new, proof? := ← mkExpectedTypeHint h (← mkEq e new) }
-  if a.isAppOf ``BitVec.extractLsb' then shift a b true else shift b a false
+  match_expr a with
+  | BitVec.extractLsb' w s k x =>
+    let_expr BitVec.extractLsb' _ s' l y ← b | return ← shift a b true
+    let some wv ← evalNat w |>.run | return .continue
+    let some sv ← Nat.fromExpr? s | return .continue
+    let some kv ← Nat.fromExpr? k | return .continue
+    let some sv' ← Nat.fromExpr? s' | return .continue
+    let some lv ← Nat.fromExpr? l | return .continue
+    unless x == y && sv == 0 && sv' == kv && kv + lv == wv && 0 < kv && 0 < lv do
+      return .continue
+    let new ← mkAppM ``BitVec.rotateLeft #[x, l]
+    let h ← mkAppOptM ``append_eq_rotateLeft
+      #[k, l, ← decideProof (← mkAppM ``LT.lt #[mkNatLit 0, k]), x]
+    return .visit { expr := new, proof? := ← mkExpectedTypeHint h (← mkEq e new) }
+  | _ => shift b a false
 
 /-- An addition of a literal whose top bit is set is a subtraction. -/
 simproc [isakit_effect] addNegative ((_ + _ : BitVec _)) := fun e => do

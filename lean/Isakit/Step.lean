@@ -514,7 +514,15 @@ where
       return (← getLCtx).foldl (init := #[]) fun hs d =>
         if outer.contains d.fvarId || d.isImplementationDetail then hs
         else if d.userName == factName then hs.push d.fvarId else hs
-    replaceMainGoal [← goal.tryClearMany extra]
+    let goal ← goal.tryClearMany extra
+    -- Environments that a later one with the same name hides, unless a field uses
+    -- one of their choices.
+    let old ← goal.withContext do
+      let lctx ← getLCtx
+      return lctx.foldl (init := #[]) fun hs d =>
+        let hidden := (lctx.findFromUserName? d.userName).any (·.fvarId != d.fvarId)
+        if hidden && d.type.isConstOf ``MemEnv then hs.push d.fvarId else hs
+    replaceMainGoal [← goal.tryClearMany old]
 
 /-- Simplifies the goal or the hypotheses `hs` with `isakit_exec`,
 `isakit_effect`, and the other hypotheses, which it brings to the same form. -/

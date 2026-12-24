@@ -104,6 +104,15 @@ example (x : BitVec 64) : x.extractLsb' 0 61 ++ 0#3 = x <<< 3 := by
   simp only [isakit_effect]
 example (x : BitVec 64) : 0#3 ++ x.extractLsb' 3 61 = x >>> 3 := by
   simp only [isakit_effect]
+example (x : BitVec 64) : x.extractLsb' 0 51 ++ x.extractLsb' 51 13 = x.rotateLeft 13 := by
+  simp only [isakit_effect]
 example (x y : BitVec 32) :
     ((0#2 ++ x : BitVec 34) + (0#2 ++ y : BitVec 34)).extractLsb' 0 32 = x + y := by
+  simp only [isakit_effect]
+
+/-! A write of an element after writes of others replaces its earlier write. -/
+
+example (f : BitVec 5 → BitVec 64) (a b c d : BitVec 64) :
+    update (update (update (update f 1#5 a) 2#5 b) 3#5 c) 1#5 d =
+      update (update (update f 2#5 b) 3#5 c) 1#5 d := by
   simp only [isakit_effect]
