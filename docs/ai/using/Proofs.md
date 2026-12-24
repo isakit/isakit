@@ -343,6 +343,13 @@ that state the same about the states between the two. `isakit_preserved` proves
 At a call, apply the specification of the callee with `Reaches.seq`, as the
 examples do.
 
+A function that refers to symbols needs a hypothesis `Linked base sym` (see
+[Lean.md](Lean.md#programs)), from which `isakit_step` proves the conditions of its
+instructions. An address then has the form `sym.table + 8#64`, and a call goes to
+`sym.callee`. The callee may have a model at that address, or only a specification
+`Function c sym.callee ..`. `test/isakit/Inputs/linked.lean` has examples of both kinds
+of symbols.
+
 Without `isakit_effects`, state the instructions that compute flags or branches as
 lemmas in natural terms before running them, such as the flags of `subs x2, x2, #1` in terms of
 `s.R 2#5 - 1#64`. A branch on the form of the specification, which adds the

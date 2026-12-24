@@ -10,7 +10,7 @@ set(LLVM_LINK_COMPONENTS
   TargetParser
 )
 
-add_llvm_executable(isakit isakit.cpp Assembler.cpp X86Length.cpp)
+add_llvm_executable(isakit isakit.cpp Assembler.cpp Relocations.cpp X86Length.cpp)
 llvm_update_compile_flags(isakit)
 
 target_link_libraries(isakit PRIVATE

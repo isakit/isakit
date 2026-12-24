@@ -22,6 +22,14 @@ func::FuncOp isakit::model::decodedRoot(ArrayRef<func::FuncOp> roots,
   return {};
 }
 
+llvm::APInt Instruction::fieldMask() const {
+  llvm::APInt mask(window.getBitWidth(), 0);
+  if (relocation)
+    for (const Relocation::Field &field : relocation->fields)
+      mask.setBits(field.bit, field.bit + field.width);
+  return mask;
+}
+
 /// Returns whether a root writes a field of the state.
 static bool writes(func::FuncOp func, const Interface &iface,
                    StringRef field) {

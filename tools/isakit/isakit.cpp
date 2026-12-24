@@ -31,6 +31,7 @@
 #include "isakit/Support/Version.h"
 
 #include "Assembler.h"
+#include "Relocations.h"
 #include "X86Length.h"
 
 #include "circt/Dialect/Comb/CombDialect.h"
@@ -63,6 +64,7 @@
 #include "llvm/Support/WithColor.h"
 
 #include <chrono>
+#include <map>
 #include <optional>
 
 using namespace llvm;
@@ -499,9 +501,9 @@ struct Function {
 /// RISC-V instruction has a window of 32 bits. A RISC-V instruction is 16 bits
 /// when its two lowest bits are not both set, and is then the low half of its
 /// window. An x86-64 instruction occupies the low bytes of a window of 15
-/// bytes, the first in the least significant byte, with zero past its end. A
-/// relocation in the function of an object file is an error, since its
-/// instruction is incomplete before linking.
+/// bytes, the first in the least significant byte, with zero past its end. An
+/// instruction of an object file has its relocation, and zero in the fields
+/// that the linker writes.
 static Expected<Function> readFunction(StringRef path, StringRef name) {
   using namespace llvm::object;
   auto error = [&](const Twine &message) {
@@ -544,7 +546,9 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
     if (size % align || start % align || start + size > contents->size())
       return error("the function " + name +
                    " does not span whole instructions of its section");
-    // A linked file has its relocations applied.
+    // The relocations by their offset in the function. A linked file has them
+    // applied.
+    std::map<uint64_t, RelocationRef> relocations;
     for (const SectionRef &other : file.sections()) {
       if (elf->getEType() != ELF::ET_REL)
         break;
@@ -555,14 +559,40 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
         continue;
       for (const RelocationRef &relocation : other.relocations()) {
         uint64_t offset = relocation.getOffset();
-        if (offset >= start && offset < start + size)
+        if (offset < start || offset >= start + size)
+          continue;
+        if (!relocations.try_emplace(offset - start, relocation).second)
           return error(
-              "the function " + name + " has a relocation at offset 0x" +
+              "the function " + name + " has several relocations at offset 0x" +
               utohexstr(offset - start, true) + ", pass a linked file");
       }
     }
     Function function{name.str(), *address, size, (*section)->getIndex(), {}};
     const char *data = contents->data() + start;
+    auto add = [&](uint64_t offset, const APInt &window,
+                   unsigned bits) -> Error {
+      function.instructions.push_back({offset, window, bits, "", ""});
+      isakit::lean::Instruction &inst = function.instructions.back();
+      auto first = relocations.lower_bound(offset);
+      auto last = relocations.lower_bound(offset + bits / 8);
+      if (first == last)
+        return Error::success();
+      std::string place = "the function " + name.str() + " at offset 0x" +
+                          utohexstr(first->first, true) + ": ";
+      if (std::next(first) != last)
+        return error(place + "several relocations in one instruction, pass a "
+                             "linked file");
+      Expected<isakit::model::Relocation> relocation =
+          isakit::readRelocation(*elf, first->second, start + offset, bits / 8);
+      if (!relocation)
+        return error(place + toString(relocation.takeError()));
+      inst.relocation = std::move(*relocation);
+      // Linkers disagree on whether they replace the bits of a field.
+      if (inst.window.intersects(inst.fieldMask()))
+        return error(place + "the field of the relocation is not zero, pass a "
+                             "linked file");
+      return Error::success();
+    };
     for (uint64_t offset = 0; offset < size;) {
       if (x86) {
         ArrayRef<uint8_t> rest(
@@ -575,7 +605,8 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
         APInt window(120, 0);
         for (unsigned i = 0; i < *length; ++i)
           window.insertBits(rest[i], 8 * i, 8);
-        function.instructions.push_back({offset, window, 8 * *length, "", ""});
+        if (Error e = add(offset, window, 8 * *length))
+          return e;
         offset += *length;
         continue;
       }
@@ -593,7 +624,8 @@ static Expected<Function> readFunction(StringRef path, StringRef name) {
                        " does not span whole instructions of its section");
         word = support::endian::read32le(data + offset);
       }
-      function.instructions.push_back({offset, APInt(32, word), 32, "", ""});
+      if (Error e = add(offset, APInt(32, word), 32))
+        return e;
       offset += riscv && (word & 3) != 3 ? 2 : 4;
     }
     return function;
@@ -621,6 +653,27 @@ static std::string instructionRootName(const isakit::lean::Instruction &inst) {
   return "x" + instructionBytes(inst);
 }
 
+/// Returns whether a pattern matches only some of the values that a linker can
+/// write into an instruction.
+static bool fixesField(StringRef pattern,
+                       const isakit::lean::Instruction &inst) {
+  unsigned width = inst.window.getBitWidth();
+  APInt open = inst.fieldMask();
+  if (pattern.size() != width || open.isZero())
+    return false;
+  bool fixes = false;
+  for (unsigned i = 0; i < width; ++i) {
+    char bit = pattern[width - 1 - i];
+    if (bit == 'x')
+      continue;
+    if (open[i])
+      fixes = true;
+    else if ((bit == '1') != inst.window[i])
+      return false;
+  }
+  return fixes;
+}
+
 /// Returns a description of an instruction for a warning.
 static std::string describeInstruction(const isakit::lean::Instruction &inst) {
   if (inst.window.getBitWidth() == 32)
@@ -643,14 +696,15 @@ static bool matchesPattern(StringRef pattern, const APInt &window) {
 }
 
 /// Returns the pattern of the instruction window that fixes the bits an
-/// instruction occupies.
+/// instruction occupies, other than those that a linker writes.
 static std::string instructionPattern(const isakit::lean::Instruction &inst) {
   unsigned width = inst.window.getBitWidth();
+  APInt open = inst.fieldMask();
   std::string pattern;
   for (int bit = width - 1; bit >= 0; --bit)
-    pattern += unsigned(bit) >= inst.bits ? 'x'
-               : inst.window[bit]         ? '1'
-                                          : '0';
+    pattern += unsigned(bit) >= inst.bits || open[bit] ? 'x'
+               : inst.window[bit]                      ? '1'
+                                                       : '0';
   return pattern;
 }
 
@@ -732,16 +786,16 @@ static void addSelections(isakit::spec::Config &config) {
 /// instruction to the configuration. The functions share a section, and the
 /// offset of an instruction is from the address of the first function given.
 /// The selection of an instruction fixes the bits that it occupies in its
-/// window. An instruction that a root of --select already decodes keeps that
-/// root. In a tree of variable-length instructions whose encodings
-/// all have one function, which decodes the whole window as X86::Execute
-/// does, an instruction that selects no encoding and that no excluded pattern
-/// of the configuration matches has a root of that function, which runs the
-/// decode of the specification on its bytes, as for a prefix that no form of
-/// the tree holds. Otherwise an instruction that selects no encoding of the
-/// tree, or one that selects none that the classes and exclusions of the
-/// configuration leave in, has no root and warns, and step leaves it
-/// undecoded.
+/// window. An instruction that a root of --select or of an instruction with
+/// open fields already decodes keeps that root. In a tree of variable-length
+/// instructions whose encodings all have one function, which decodes the whole
+/// window as X86::Execute does, an instruction that selects no encoding and
+/// that no excluded pattern of the configuration matches has a root of that
+/// function, which runs the decode of the specification on its bytes, as for a
+/// prefix that no form of the tree holds. Otherwise an instruction that selects
+/// no encoding of the tree, or one that selects none that the classes and
+/// exclusions of the configuration leave in, has no root and warns, and step
+/// leaves it undecoded.
 static bool addProgram(isakit::spec::Config &config,
                        std::vector<isakit::lean::Instruction> &instructions) {
   if (programSymbols.empty())
@@ -789,6 +843,8 @@ static bool addProgram(isakit::spec::Config &config,
   if (!decoder)
     return fail(toString(decoder.takeError()));
   StringMap<std::string> comments;
+  // The patterns of instructions with open fields and their descriptions.
+  std::vector<std::pair<std::string, std::string>> relocated;
   // Returns the description of an instruction for the listing, adding a
   // selection of an instruction that no root decodes yet.
   auto describe = [&](const Function &f,
@@ -798,8 +854,12 @@ static bool addProgram(isakit::spec::Config &config,
     if (known != comments.end())
       return known->second;
     std::string &comment = comments[pattern];
+    if (!inst.relocation)
+      for (const auto &[open, name] : relocated)
+        if (matchesPattern(open, inst.window))
+          return comment = name;
     for (const isakit::spec::Root &root : existing.roots)
-      if (!root.encoding.empty() &&
+      if (!root.encoding.empty() && !fixesField(root.encoding, inst) &&
           matchesPattern(root.encoding, inst.window) &&
           llvm::none_of(root.exclude, [&](const std::string &x) {
             return matchesPattern(x, inst.window);
@@ -816,8 +876,21 @@ static bool addProgram(isakit::spec::Config &config,
           << "\n";
       return comment;
     }
+    if (inst.relocation)
+      relocated.emplace_back(pattern, *selected);
     return comment = *selected;
   };
+  for (const Function &f : functions)
+    for (const isakit::lean::Instruction &inst : f.instructions) {
+      if (!inst.relocation)
+        continue;
+      for (const isakit::spec::Root &root : existing.roots)
+        if (fixesField(root.encoding, inst))
+          return fail("the selection of " + root.name +
+                      " fixes bits that a linker writes at offset 0x" +
+                      utohexstr(inst.offset, true) + " of " + f.name);
+      describe(f, inst);
+    }
   instructions.clear();
   for (const Function &f : functions)
     for (isakit::lean::Instruction inst : f.instructions) {
@@ -827,6 +900,10 @@ static bool addProgram(isakit::spec::Config &config,
       if (width != 32)
         inst.comment = instructionBytes(inst, " ") +
                        (inst.comment.empty() ? "" : "  " + inst.comment);
+      if (inst.relocation)
+        inst.comment += (inst.comment.empty() ? "" : "  ") +
+                        inst.relocation->symbol +
+                        (inst.relocation->got ? " in the GOT" : "");
       if (programSymbols.size() > 1 && inst.offset == 0)
         inst.label = f.name;
       inst.offset += f.address - base;
@@ -1917,6 +1994,11 @@ int main(int argc, char **argv) {
                : 1;
 
   if (*kind == EmitKind::SMT) {
+    for (const isakit::lean::Instruction &inst : instructions)
+      if (inst.relocation)
+        return error("the program refers to " + inst.relocation->symbol +
+                     " at offset 0x" + utohexstr(inst.offset, true) +
+                     ", pass a linked file");
     StageTimer timer("emit smt");
     isakit::smtlib::EmitOptions options;
     options.root = smtRoot;

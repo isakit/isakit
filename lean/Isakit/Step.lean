@@ -115,6 +115,14 @@ def context (model : Name) (skip : FVarId := ⟨.anonymous⟩) : MetaM Effect.Co
     let r ← Effect.reduce base type
     if r.expr.isTrue then continue
     c ← c.addFact (← mkExpectedTypeHint (← r.mkCast proof) r.expr) r.expr
+  -- The conditions of the linker, in the form that the other hypotheses give them.
+  for d in ← getLCtx do
+    let some name := (← instantiateMVars d.type).getAppFn.constName? | continue
+    unless name.isStr && name.getString! == "Linked" && isStructure (← getEnv) name do continue
+    for field in getStructureFields (← getEnv) name do
+      let proof ← mkProjection d.toExpr field
+      let r ← Effect.reduce c (← inferType proof)
+      c ← c.addFact (← mkExpectedTypeHint (← r.mkCast proof) r.expr) r.expr
   return c
 
 /-- The parts of a separating conjunction. -/
@@ -485,11 +493,8 @@ where
   /-- The first root in `x` with a theorem about its effect, and the theorem for
   its state and environment. -/
   effect? (x : Expr) : MetaM (Option (Expr × Expr)) := do
-    let map := Effect.effectExt.getState (← getEnv)
     for sub in subterms x do
-      let some thm := sub.getAppFn.constName?.bind map.find? | continue
-      if sub.getAppNumArgs == 5 then
-        return some (sub, mkAppN (mkConst thm) sub.getAppArgs[2:4])
+      if let some thm ← Effect.effectOf? sub then return some (sub, thm)
     return none
   /-- Decides a condition of the PC by arithmetic, and returns the equation of the
   case. -/
@@ -515,6 +520,10 @@ where
         (y.getAppFn.constName?.map fun n => n.getPrefix == model && n.getString! != "step").getD false then
       throwError "isakit_step: {root.getAppFn.constName!} has no effect theorem, which \
         `isakit_effects {model}` proves for an instruction that retires"
+    if (← getEnv).contains (model ++ `Linked) &&
+        (subterms x).any (·.getAppFn.isConstOf (model ++ `step)) then
+      throwError "isakit_step: no hypothesis {model ++ `Linked} states that a linker can write \
+        the symbol that the instruction refers to"
     throwError "isakit_step: no instruction of {model} is at the PC"
   /-- Clears what the step added other than the memory. -/
   tidy (outer : LocalContext) : TacticM Unit := do

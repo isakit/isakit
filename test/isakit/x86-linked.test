@@ -1,0 +1,58 @@
+; A function of an object file that refers to symbols of other files has a model
+; for all addresses of the symbols. Its proof uses the specification of the
+; function that it calls, and the memory at the symbols.
+; REQUIRES: x86-spec, lean, x86_64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: echo 'include: [%isakit_src/spec/x86_64/user.yaml, %isakit_src/spec/x86_64/user-state.yaml]' \
+; RUN:   > %t/state.yaml
+; RUN: %x86_64_cc -c %S/Inputs/x86-linked.S -o %t/linked.o
+; RUN: isakit --spec=%x86_ast --config=%t/state.yaml --emit=lean-state \
+; RUN:   --namespace=UserState -o %t/UserState.lean 2> /dev/null
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --lean-state=UserState \
+; RUN:   --program=%t/linked.o --symbol=entry --namespace=Entry \
+; RUN:   -o %t/Entry.lean 2> /dev/null
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --lean-state=UserState \
+; RUN:   --program=%t/linked.o --symbol=compare --namespace=Compare \
+; RUN:   -o %t/Compare.lean 2> /dev/null
+; RUN: FileCheck %s < %t/Entry.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/UserState.olean \
+; RUN:   %t/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Entry.olean \
+; RUN:   %t/Entry.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Compare.olean \
+; RUN:   %t/Compare.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %S/Inputs/x86_linked.lean \
+; RUN:   > %t/axioms.txt
+; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
+
+; The model has the bytes of a linked file.
+; RUN: %x86_64_cc -c %S/Inputs/x86-relocations.S -o %t/all.o
+; RUN: %x86_64_cc -Wl,--no-relax,-Ttext=0x410000,-e,all \
+; RUN:   -Wl,--defsym=table=0x432110,--defsym=near=0x410400 \
+; RUN:   -Wl,--defsym=far=0x500000,--defsym=below=0x3fedc3 %t/all.o -o %t/all
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --program=%t/all.o --symbol=all --namespace=All \
+; RUN:   -o %t/All.lean 2> /dev/null
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --program=%t/all --symbol=all \
+; RUN:   --namespace=Final -o %t/Final.lean 2> /dev/null
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/All.olean \
+; RUN:   %t/All.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Final.olean \
+; RUN:   %t/Final.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %S/Inputs/relocations.lean
+
+; CHECK: -- e8 00 00 00 00  CALL_NEAR_RELBRd  callee
+
+; A distance is from the end of the instruction.
+; CHECK: structure Linked (base : BitVec 64) (sym : Symbols) : Prop where
+; CHECK-NEXT: fits_4 : Isakit.Fits 32 0 (sym.callee - (base + 0x9#64))
+; CHECK-NEXT: fits_9 : Isakit.Fits 32 0 ((sym.table + 0x8#64) - (base + 0x10#64))
+; CHECK-NEXT: fits_10 : Isakit.Fits 32 0 (sym.got_other - (base + 0x17#64))
+
+; AXIOMS: 'compare_spec' depends on axioms
+; AXIOMS-NOT: sorryAx
+; AXIOMS: 'entry_spec' depends on axioms
+; AXIOMS-NOT: sorryAx

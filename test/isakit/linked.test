@@ -1,0 +1,115 @@
+; A function of an object file that refers to symbols of other files has a model
+; for all addresses of the symbols. Its proof uses the specification of the
+; function that it calls, and the memory at the symbols.
+; REQUIRES: aslref, arm-asl, lean, aarch64-cc
+; RUN: rm -rf %t && mkdir -p %t
+; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
+; RUN:   %t/arm.msgpack %arm_files
+; RUN: %python -I %isakit_src/spec/aarch64/encodings.py \
+; RUN:   %arm_asl/ISA_A64_xml_A_profile-2026-06 %t/arm.json \
+; RUN:   --asl %arm_asl/all_instructions.asl
+; RUN: %aarch64_cc -c %S/Inputs/linked.S -o %t/linked.o
+; RUN: isakit --spec=%t/arm.msgpack --config=%S/Inputs/program-state.yaml --emit=lean-state \
+; RUN:   --namespace=UserState -o %t/UserState.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/linked.o --symbol=entry --namespace=Entry \
+; RUN:   -o %t/Entry.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/linked.o --symbol=address --namespace=Address \
+; RUN:   -o %t/Address.lean
+; RUN: FileCheck %s < %t/Entry.lean
+; RUN: FileCheck %s --check-prefix=SHARED < %t/Address.lean
+; RUN: not isakit --encodings=%t/arm.json --config=%S/Inputs/program.yaml \
+; RUN:   --program=%t/linked.o --symbol=thread_local --list 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=TLS
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/UserState.olean \
+; RUN:   %t/UserState.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Entry.olean \
+; RUN:   %t/Entry.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Address.olean \
+; RUN:   %t/Address.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %S/Inputs/linked.lean \
+; RUN:   > %t/axioms.txt
+; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
+
+; The model has the words of a linked file.
+; RUN: %aarch64_cc -c %S/Inputs/relocations.S -o %t/all.o
+; RUN: %aarch64_cc -nostdlib -static -Wl,--no-relax,-Ttext=0x410000,-e,all \
+; RUN:   -Wl,--defsym=table=0x432110,--defsym=near=0x410400 \
+; RUN:   -Wl,--defsym=far=0x500000,--defsym=below=0x3fedc3 \
+; RUN:   -Wl,--defsym=mk=0,--defsym=rec=0 %t/all.o -o %t/all
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all.o --symbol=all \
+; RUN:   --namespace=All -o %t/All.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all --symbol=all \
+; RUN:   --namespace=Final -o %t/Final.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/All.olean \
+; RUN:   %t/All.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Final.olean \
+; RUN:   %t/Final.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %S/Inputs/relocations.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all.o \
+; RUN:   --symbol=strings | FileCheck %s --check-prefix=STRINGS
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all.o \
+; RUN:   --symbol=generated | FileCheck %s --check-prefix=GENERATED
+; RUN: not isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all.o \
+; RUN:   --symbol=same_name -o %t/error.lean 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=SAME
+; RUN: not isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all.o \
+; RUN:   --symbol=got_addend -o %t/error.lean 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=GOT
+; RUN: not isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --program=%t/all.o \
+; RUN:   --symbol=field -o %t/error.lean 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=FIELD
+; RUN: not isakit --encodings=%t/arm.json --config=%S/Inputs/program.yaml \
+; RUN:   --select=10010100000000000000000000000000 --program=%t/all.o \
+; RUN:   --symbol=all --list 2>&1 | FileCheck %s --check-prefix=FIXED
+
+; CHECK: (0x4#64, 0x94000000#32),{{ *}}-- BL_only_branch_imm  callee
+; CHECK: -- ADRP_only_pcreladdr  other in the GOT
+
+; CHECK: structure Symbols where
+; CHECK: callee : BitVec 64
+; CHECK: table : BitVec 64
+; CHECK: got_other : BitVec 64
+
+; The low bits of an address fit every addition, which has no condition.
+; CHECK: structure Linked (base : BitVec 64) (sym : Symbols) : Prop where
+; CHECK-NEXT: fits_4 : Isakit.Fits 28 2 (sym.callee - (base + 0x4#64))
+; CHECK-NEXT: fits_8 : Isakit.Fits 33 12 (Isakit.page (sym.table + 0x8#64) - Isakit.page (base + 0x8#64))
+; CHECK-NEXT: fits_c : Isakit.Fits 64 3 (sym.table + 0x8#64)
+; CHECK: if o = 0x4#64 then (0x25#6 ++ (sym.callee - (base + 0x4#64)).extractLsb' 2 26 : BitVec 32) else
+
+; An instruction with the opcode of one that the linker completes has its root.
+; SHARED: step s e 0x91001000#32 = Address.w91000000 s e 0x91001000#32
+
+; TLS: error: {{.*}}: the function thread_local at offset 0x0: the relocation R_AARCH64_TLSLE_ADD_TPREL_HI12 is not supported, pass a linked file
+
+; A linker places the strings of a mergeable section one by one.
+; STRINGS: structure Symbols where
+; STRINGS: _rodata_str1_1_0x0 : BitVec 64
+; STRINGS: _rodata_str1_1_0x6 : BitVec 64
+
+; GENERATED: mk_ : BitVec 64
+; GENERATED: rec_ : BitVec 64
+
+; SAME: error: the symbols .rodata and .rodata have the Lean name _rodata
+
+; GOT: error: {{.*}}: the relocation R_AARCH64_ADR_GOT_PAGE has an addend, pass a linked file
+
+; FIELD: error: {{.*}}: the field of the relocation is not zero, pass a linked file
+
+; FIXED: error: the selection of BL_only_branch_imm fixes bits that a linker writes at offset 0x24 of all
+
+; AXIOMS: 'address_spec' depends on axioms
+; AXIOMS-NOT: sorryAx
+; AXIOMS: 'entry_spec' depends on axioms
+; AXIOMS-NOT: sorryAx

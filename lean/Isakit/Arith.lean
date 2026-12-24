@@ -472,7 +472,20 @@ attribute [isakit_effect] Nat.reduceLT BitVec.reduceLT BitVec.reduceLE
   decide_eq_true_eq decide_eq_false_iff_not decide_true decide_false
   not_false_eq_true not_true_eq_false false_implies Bool.not_eq_false or_false false_or or_true true_or
   and_true true_and and_false false_and BitVec.not_le BitVec.not_lt BitVec.reduceReplicate
-  BitVec.reduceSub BitVec.reduceSLT BitVec.reduceSLE BitVec.reduceULT BitVec.reduceULE
+  BitVec.reduceSLT BitVec.reduceSLE BitVec.reduceULT BitVec.reduceULE
+
+open Lean Meta Simp in
+/-- Subtracts literals, as those of the PC and the base of a program. The proof decides
+the equation, since the kernel may count to an address when it unfolds the subtraction
+in a larger term. -/
+simproc [isakit_effect] reduceSubLiterals ((_ - _ : BitVec _)) := fun e => do
+  let_expr HSub.hSub _ _ _ _ a b ← e | return .continue
+  let some ⟨w, av⟩ ← getBitVecValue? a | return .continue
+  let some ⟨w', bv⟩ ← getBitVecValue? b | return .continue
+  if hw : w' = w then
+    let value := toExpr (av - hw ▸ bv)
+    return .done { expr := value, proof? := ← mkDecideProof (← mkEq e value) }
+  return .continue
 
 /-- A bit that is extended to a register and truncated again. -/
 @[isakit_effect] theorem extend_bit (b : Bool) (n : Nat) (h : 0 < n) :

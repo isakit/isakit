@@ -14,6 +14,7 @@ import Isakit.X86
 import Isakit.Carry
 import Isakit.Arith
 import Isakit.Flags
+import Isakit.Link
 import Isakit.Display
 import Isakit.Effect
 import Isakit.Step

@@ -120,7 +120,28 @@ function and adds these definitions after `stepAdvance`.
 Each instruction becomes its own root, named `w` plus its hex word on AArch64
 and RISC-V (`wf9400002`) or `x` plus its bytes on x86-64 (`x488b07`), so
 register numbers and immediates are constants. Functions must be in one
-section, and an object file must have no relocations inside the function.
+section.
+
+A function of an AArch64 or x86-64 object file may refer to symbols that a linker
+resolves. Its model then holds for all addresses of the symbols, and has these
+definitions too:
+
+| Name | Meaning |
+|---|---|
+| `Symbols` | the address that the linker uses for each symbol, and as `got_<symbol>` the address of its entry in the global offset table |
+| `Linked base sym` | the conditions under which a linker can write the symbols into the program at `base`, such as the range of a branch |
+| `link base sym o w` | the instruction `w` at offset `o` with the values of the symbols in its fields |
+
+`stepi`, `run`, and `code` take `sym` after `base`. A character of a symbol that a
+Lean name does not have becomes `_`, so `.rodata` is `_rodata`. The model has the
+instructions of the object file with the values of the symbols, so it does not
+describe a file in which the linker replaced some. Link with `--no-relax`, without
+veneers, and define every symbol, since a linker replaces a call of an undefined weak
+symbol. The address of a function in a shared library is that of its entry in the
+procedure linkage table. An offset in a mergeable section is a symbol of its own,
+such as `_rodata_str1_1_0x6`, as a linker moves each string or constant, and a proof
+that needs the distance of two assumes it. Other relocations, such as those of
+thread-local storage, need a linked file, as do RISC-V and the SMT-LIB relation.
 
 A program of more than 16 instructions is a list of parts `program_<n>`, and
 its `fetch` and `step` choose among definitions `fetch_node_<path>` and
@@ -194,6 +215,7 @@ namespace of the state besides that of the model.
 | `Isakit.Clmul` | `clmul w a b`, the carry-less product at width `w`, with linearity lemmas and `clmul_eq_foldl` |
 | `Isakit.Attr`, `Isakit.Exec` | the `isakit_exec` simp set and its model-independent lemmas |
 | `Isakit.Carry` | sums and differences with a carry (see [Proofs.md](Proofs.md#instruction-effects)) |
+| `Isakit.Link` | the values that a linker writes, with `page`, `pageOffset`, and `Fits` |
 | `Isakit.Flags`, `Isakit.Display` | the status flags of RFLAGS, and how goals show states |
 | `Isakit.Arith`, `Isakit.Effect` | the `isakit_effect` simp set, the command `isakit_effects`, and the attribute `isakit_effect_of` (see [Proofs.md](Proofs.md#instruction-effects)) |
 | `Isakit.Step` | the tactics `isakit_step`, `isakit_simp`, `isakit_unchanged`, and `isakit_preserved` (see [Proofs.md](Proofs.md#program-logic)) |

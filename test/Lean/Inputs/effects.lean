@@ -173,6 +173,11 @@ example : True := by
     guard r.isNone
   trivial
 
+/-! Pages of addresses. -/
+
+example (a : BitVec 64) : (page a).extractLsb' 0 3 = 0#3 := by bv_decide
+example : page 0x1234#64 + pageOffset 0x5678#64 = 0x1678#64 := by simp only [isakit_exec]
+
 /-- error: Isakit.update_apply does not have the form `∀ (s : State) (e : MemEnv), .. → root s e word = result` -/
 #guard_msgs in
 attribute [isakit_effect_of] update_apply

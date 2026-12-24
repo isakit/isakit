@@ -39,6 +39,7 @@ namespace comb = circt::comb;
 namespace hw = circt::hw;
 using isakit::lean::EmitOptions;
 using isakit::lean::Instruction;
+using isakit::model::Relocation;
 using llvm::APInt;
 
 namespace {
@@ -289,6 +290,7 @@ private:
   bool emitStepAdvance(llvm::raw_ostream &os);
   void emitRegisters(llvm::raw_ostream &os);
   bool emitMemoryEnv(llvm::raw_ostream &os);
+  bool emitLink(llvm::raw_ostream &os);
   bool emitProgram(bool memory, llvm::raw_ostream &os);
   bool emitTests(ModuleOp original, llvm::raw_ostream &os);
   std::string valueLiteral(const RuntimeValue &v, Type type);
@@ -408,13 +410,14 @@ LogicalResult Emitter::collect() {
   iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
-      "step",       "State",       "Env",       "Result",    "Outcome",
-      "Isakit",     "stepAdvance", "BitVec",    "Bool",      "Nat",
-      "Int",        "List",        "Array",     "String",    "Prod",
-      "Inhabited",  "Decidable",   "Checks",    "memoryEnv", "program",
-      "fetch",      "stepi",       "run",       "run_add",   "run_mono",
-      "stepi_exit", "run_exit",    "code",      "code_run",  "code_none",
-      "fetch_none", "registers",   "delabState"};
+      "step",       "State",       "Env",        "Result",    "Outcome",
+      "Isakit",     "stepAdvance", "BitVec",     "Bool",      "Nat",
+      "Int",        "List",        "Array",      "String",    "Prod",
+      "Inhabited",  "Decidable",   "Checks",     "memoryEnv", "program",
+      "fetch",      "stepi",       "run",        "run_add",   "run_mono",
+      "stepi_exit", "run_exit",    "code",       "code_run",  "code_none",
+      "fetch_none", "registers",   "delabState", "Symbols",   "Linked",
+      "link"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -1774,6 +1777,129 @@ static std::string windowLiteral(const APInt &window) {
          std::to_string(window.getBitWidth());
 }
 
+/// Returns the field of `Symbols` that a relocation refers to. A name that the
+/// structure generates or that is not a name of Lean has another character.
+static std::string symbolField(const Relocation &relocation) {
+  std::string name =
+      identifier((relocation.got ? "got_" : "") + relocation.symbol);
+  static const llvm::StringSet<> generated = {
+      "_",       "mk",        "rec",         "recOn",          "casesOn",
+      "ctorIdx", "toCtorIdx", "noConfusion", "noConfusionType"};
+  return generated.contains(name) ? name + "_" : name;
+}
+
+/// Returns the name of a symbol in a comment, which it does not end.
+static std::string symbolComment(const Relocation &relocation) {
+  std::string name = relocation.symbol;
+  llvm::replace(name, '`', '_');
+  for (size_t at; (at = name.find("-/")) != std::string::npos;)
+    name[at] = '_';
+  return "`" + name + "`";
+}
+
+/// Returns the value of a relocation of the instruction at an offset of the
+/// program loaded at `base`.
+static std::string linkedValue(const Relocation &relocation, uint64_t offset) {
+  std::string address = "sym." + symbolField(relocation);
+  if (relocation.addend > 0)
+    address = "(" + address + " + " + hexLiteral(relocation.addend, 64) + ")";
+  else if (relocation.addend < 0)
+    address = "(" + address + " - " + hexLiteral(-relocation.addend, 64) + ")";
+  std::string origin = "base";
+  if (uint64_t at = offset + relocation.origin)
+    origin = "(base + " + hexLiteral(at, 64) + ")";
+  switch (relocation.kind) {
+  case Relocation::Kind::Address:
+    return address;
+  case Relocation::Kind::Distance:
+    return "(" + address + " - " + origin + ")";
+  case Relocation::Kind::PageDistance:
+    return "(Isakit.page " + address + " - Isakit.page " + origin + ")";
+  }
+  llvm_unreachable("unknown relocation kind");
+}
+
+/// Returns the condition that a value fits the fields of a relocation between
+/// two strings, or nothing when every address does.
+static std::string fits(const Relocation &relocation, const std::string &value,
+                        const std::string &before, const std::string &after) {
+  if (relocation.bits == 64 && relocation.align == 0)
+    return "";
+  return before + "Isakit.Fits " + std::to_string(relocation.bits) + " " +
+         std::to_string(relocation.align) + " " + value + after;
+}
+
+/// Returns the window of an instruction with a value in the fields of its
+/// relocation.
+static std::string linkedWindow(const Instruction &inst,
+                                const std::string &value) {
+  std::vector<Relocation::Field> fields = inst.relocation->fields;
+  llvm::sort(fields, [](const Relocation::Field &a,
+                        const Relocation::Field &b) { return a.bit > b.bit; });
+  unsigned width = inst.window.getBitWidth();
+  std::string parts;
+  unsigned end = width;
+  auto literal = [&](unsigned bit) {
+    if (bit == end)
+      return;
+    parts +=
+        (parts.empty() ? "" : " ++ ") + std::string("0x") +
+        llvm::toString(inst.window.extractBits(end - bit, bit), 16, false) +
+        "#" + std::to_string(end - bit);
+  };
+  for (const Relocation::Field &field : fields) {
+    literal(field.bit + field.width);
+    parts += (parts.empty() ? "" : " ++ ") + value + ".extractLsb' " +
+             std::to_string(field.shift) + " " + std::to_string(field.width);
+    end = field.bit;
+  }
+  literal(0);
+  return "(" + parts + " : BitVec " + std::to_string(width) + ")";
+}
+
+/// Writes the symbols that the program refers to, the conditions under which a
+/// linker can write their values into its instructions, and `link`, which does.
+bool Emitter::emitLink(llvm::raw_ostream &os) {
+  os << "/-- The addresses of the symbols that the program refers to. -/\n";
+  os << "structure Symbols where\n";
+  llvm::StringMap<const Relocation *> symbols;
+  for (const Instruction &inst : options.instructions) {
+    if (!inst.relocation)
+      continue;
+    const Relocation &symbol = *inst.relocation;
+    std::string field = symbolField(symbol);
+    auto [known, added] = symbols.try_emplace(field, &symbol);
+    const Relocation &other = *known->second;
+    if (other.symbol != symbol.symbol || other.index != symbol.index ||
+        other.got != symbol.got)
+      return fail(module.getLoc(), "the symbols " + other.symbol + " and " +
+                                       symbol.symbol + " have the Lean name " +
+                                       field);
+    if (added)
+      os << "  /-- The address of "
+         << (symbol.got ? "the entry in the global offset table of " : "")
+         << symbolComment(symbol) << ". -/\n  " << field << " : BitVec 64\n";
+  }
+  os << "\n/-- The conditions under which a linker can write the values of the "
+        "symbols\ninto the instructions of the program loaded at `base`. -/\n";
+  os << "structure Linked (base : BitVec 64) (sym : Symbols) : Prop where\n";
+  for (const Instruction &inst : options.instructions)
+    if (inst.relocation)
+      os << fits(*inst.relocation, linkedValue(*inst.relocation, inst.offset),
+                 "  fits_" + llvm::utohexstr(inst.offset, true) + " : ", "\n");
+  os << "\n/-- The instruction `w` at offset `o` of the program loaded at "
+        "`base`, with the\nvalues of the symbols in its fields. -/\n";
+  os << "def link (base : BitVec 64) (sym : Symbols) (o : BitVec 64) (w : "
+     << windowType() << ") :\n    " << windowType() << " :=\n";
+  for (const Instruction &inst : options.instructions)
+    if (inst.relocation)
+      os << "  if o = " << hexLiteral(inst.offset, 64) << " then "
+         << linkedWindow(inst, linkedValue(*inst.relocation, inst.offset))
+         << " else\n";
+  os << "  w\n\n";
+  return true;
+}
+
 /// Writes the listing of the program, `fetch`, `stepi`, and `run`, and the
 /// lemmas of isakit_exec that give the instruction at each offset and the
 /// root that `step` selects for each instruction.
@@ -1884,32 +2010,48 @@ bool Emitter::emitProgram(bool memory, llvm::raw_ostream &os) {
   if (!divided)
     os << "/-- The instruction at offset `o` of the program. -/\n";
   emitFetch(0, llvm::divideCeil(count, leafSize), "fetch");
+  bool linked = llvm::any_of(options.instructions, [](const Instruction &inst) {
+    return inst.relocation.has_value();
+  });
+  if (linked && !emitLink(os))
+    return false;
+  std::string params =
+      linked ? "(base : BitVec 64) (sym : Symbols)" : "(base : BitVec 64)";
+  std::string implicits =
+      linked ? "{base : BitVec 64} {sym : Symbols}" : "{base : BitVec 64}";
+  std::string args = linked ? "base sym" : "base";
   os << "/-- Runs the instruction at the " << pc
      << " of the program loaded at `base`. -/\n";
-  os << "def stepi {E : Type} [Env E] (base : BitVec 64) (s : State) (e : E) "
+  os << "def stepi {E : Type} [Env E] " << params
+     << " (s : State) (e : E) "
         ": Result E :=\n";
   os << "  match fetch (s." << pc << " - base) with\n";
   os << "  | none => { outcome := .Undecoded, state := s, env := e }\n";
-  os << "  | some w => stepAdvance s e w\n\n";
+  os << "  | some w => stepAdvance s e "
+     << (linked ? "(link base sym (s." + pc + " - base) w)" : "w") << "\n\n";
   std::string payloads;
   for (size_t i = 0; i < iface->payloads.size(); ++i)
     payloads += ", _";
   os << "/-- Runs `n` instructions of the program loaded at `base`, stopping "
         "at the\nfirst that does not retire. -/\n";
-  os << "def run {E : Type} [Env E] (base : BitVec 64) : Nat → State → E → "
+  os << "def run {E : Type} [Env E] " << params
+     << " : Nat → State → E → "
         "Result E\n";
   os << "  | 0, s, e => { outcome := .Retired, state := s, env := e }\n";
   os << "  | n + 1, s, e =>\n";
-  os << "    match stepi base s e with\n";
-  os << "    | ⟨.Retired, s', e'" << payloads << "⟩ => run base n s' e'\n";
+  os << "    match stepi " << args << " s e with\n";
+  os << "    | ⟨.Retired, s', e'" << payloads << "⟩ => run " << args
+     << " n s' e'\n";
   os << "    | r => r\n\n";
   os << "/-- Running `n + k` instructions runs `k` more after `n` that "
         "retire. -/\n";
-  os << "theorem run_add {E : Type} [Env E] (base : BitVec 64) (n k : Nat) "
+  os << "theorem run_add {E : Type} [Env E] " << params
+     << " (n k : Nat) "
         "(s : State)\n    (e : E) :\n";
-  os << "    run base (n + k) s e =\n";
-  os << "      match run base n s e with\n";
-  os << "      | ⟨.Retired, s', e'" << payloads << "⟩ => run base k s' e'\n";
+  os << "    run " << args << " (n + k) s e =\n";
+  os << "      match run " << args << " n s e with\n";
+  os << "      | ⟨.Retired, s', e'" << payloads << "⟩ => run " << args
+     << " k s' e'\n";
   os << "      | r => r := by\n";
   os << "  induction n generalizing s e with\n";
   os << "  | zero => simp only [Nat.zero_add, run]\n";
@@ -1925,39 +2067,47 @@ bool Emitter::emitProgram(bool memory, llvm::raw_ostream &os) {
   os << "/-- A run that stops at an instruction that does not retire, such as "
         "one\noutside the program, gives the same result with more "
         "instructions. -/\n";
-  os << "theorem run_mono {E : Type} [Env E] (base : BitVec 64) (n k : Nat) "
-        "(s : State)\n    (e : E) (h : (run base n s e).outcome ≠ .Retired) "
+  os << "theorem run_mono {E : Type} [Env E] " << params
+     << " (n k : Nat) "
+        "(s : State)\n    (e : E) (h : (run "
+     << args
+     << " n s e).outcome ≠ .Retired) "
         ":\n";
-  os << "    run base (n + k) s e = run base n s e := by\n";
+  os << "    run " << args << " (n + k) s e = run " << args << " n s e := by\n";
   os << "  rw [run_add]\n";
   os << "  split\n";
   os << "  · next h' => simp [h'] at h\n";
   os << "  · rfl\n\n";
   os << "/-- An instruction outside the program does not retire and leaves the "
         "state. -/\n";
-  os << "theorem stepi_exit {E : Type} [Env E] (base : BitVec 64) (s : State) "
+  os << "theorem stepi_exit {E : Type} [Env E] " << params
+     << " (s : State) "
         "(e : E)\n    (h : fetch (s."
      << pc << " - base) = none) :\n";
-  os << "    stepi base s e = { outcome := .Undecoded, state := s, env := e } "
+  os << "    stepi " << args
+     << " s e = { outcome := .Undecoded, state := s, env := e } "
         ":= by\n";
   os << "  simp only [stepi, h]\n\n";
   os << "/-- A run from an instruction outside the program stops there. -/\n";
-  os << "theorem run_exit {E : Type} [Env E] (base : BitVec 64) (n : Nat) "
+  os << "theorem run_exit {E : Type} [Env E] " << params
+     << " (n : Nat) "
         "(s : State)\n    (e : E) (h : fetch (s."
      << pc << " - base) = none) :\n";
-  os << "    run base (n + 1) s e = { outcome := .Undecoded, state := s, "
+  os << "    run " << args
+     << " (n + 1) s e = { outcome := .Undecoded, state := s, "
         "env := e } := by\n";
   os << "  simp only [run, stepi, h]\n\n";
   if (memory) {
     os << "/-- The program loaded at `base` as code that runs one instruction. "
           "-/\n";
-    os << "def code (base : BitVec 64) : Isakit.Code State := fun x =>\n";
-    os << "  match stepi base x.1 x.2 with\n";
+    os << "def code " << params << " : Isakit.Code State := fun x =>\n";
+    os << "  match stepi " << args << " x.1 x.2 with\n";
     os << "  | ⟨.Retired, s, e" << payloads << "⟩ => some (s, e)\n";
     os << "  | _ => none\n\n";
     os << "/-- Instructions that retire are the start of a run of the code. "
           "-/\n";
-    os << "theorem code_run {base : BitVec 64} {n : Nat} {s s' : State}\n"
+    os << "theorem code_run " << implicits
+       << " {n : Nat} {s s' : State}\n"
           "    {e e' : Isakit.MemEnv} {post : State × Isakit.MemEnv → Prop}";
     std::string values;
     for (auto [i, payload] : llvm::enumerate(iface->payloads)) {
@@ -1965,9 +2115,10 @@ bool Emitter::emitProgram(bool memory, llvm::raw_ostream &os) {
       os << "\n    {" << value << " : " << typeName(payload.second) << "}";
       values += ", " + value;
     }
-    os << "\n    (h : run base n s e = ⟨.Retired, s', e'" << values
-       << "⟩)\n    (h' : Isakit.Reaches (code base) post (s', e')) :\n";
-    os << "    Isakit.Reaches (code base) post (s, e) := by\n";
+    os << "\n    (h : run " << args << " n s e = ⟨.Retired, s', e'" << values
+       << "⟩)\n    (h' : Isakit.Reaches (code " << args
+       << ") post (s', e')) :\n";
+    os << "    Isakit.Reaches (code " << args << ") post (s, e) := by\n";
     os << "  induction n generalizing s e with\n";
     os << "  | zero =>\n";
     os << "    simp only [run, Result.mk.injEq, true_and] at h\n";
@@ -1982,9 +2133,11 @@ bool Emitter::emitProgram(bool memory, llvm::raw_ostream &os) {
       os << " _";
     os << " h).elim\n\n";
     os << "/-- The code has no instruction outside the program. -/\n";
-    os << "theorem code_none {base : BitVec 64} {x : State × Isakit.MemEnv}\n"
+    os << "theorem code_none " << implicits
+       << " {x : State × Isakit.MemEnv}\n"
           "    (h : "
-       << outside("x.1." + pc + " - base") << ") : code base x = none := by\n";
+       << outside("x.1." + pc + " - base") << ") : code " << args
+       << " x = none := by\n";
     os << "  simp only [code, stepi, fetch_none h]\n\n";
   }
   os << "@[isakit_exec] theorem program_length : program.length = " << count
@@ -1993,19 +2146,37 @@ bool Emitter::emitProgram(bool memory, llvm::raw_ostream &os) {
     os << "@[isakit_exec] theorem fetch_" << llvm::utohexstr(inst.offset, true)
        << " : fetch " << hexLiteral(inst.offset, 64) << " = some "
        << windowLiteral(inst.window) << " := by\n  isakit_decode\n\n";
+  if (linked)
+    for (const Instruction &inst : options.instructions) {
+      std::string offset = llvm::utohexstr(inst.offset, true);
+      os << "@[isakit_exec] theorem link_" << offset << " " << params << " :\n"
+         << "    link base sym " << hexLiteral(inst.offset, 64) << " "
+         << windowLiteral(inst.window) << " =\n      "
+         << (inst.relocation ? linkedWindow(inst, linkedValue(*inst.relocation,
+                                                              inst.offset))
+                             : windowLiteral(inst.window))
+         << " := by\n  isakit_decode\n\n";
+    }
   // The root that step selects for each window, which is the first whose
   // encoding the window matches.
   llvm::StringSet<> seen;
   for (const Instruction &inst : options.instructions) {
     std::string digits = windowDigits(inst.window);
+    std::string w = windowLiteral(inst.window);
+    std::string binders;
+    if (inst.relocation) {
+      digits += "_linked";
+      w = linkedWindow(inst, "v");
+      binders =
+          " (v : BitVec 64)" + fits(*inst.relocation, "v", " (fits : ", ")");
+    }
     if (!seen.insert(digits).second)
       continue;
-    std::string w = windowLiteral(inst.window);
     std::string selected = "{ outcome := .Undecoded, state := s, env := e }";
     if (func::FuncOp func = decodedRoot(iface->roots, inst.window))
       selected = rootName(func) + " s e " + w;
     os << "@[isakit_exec] theorem step_" << digits
-       << " {E : Type} [Env E] (s : State) (e : E) :\n";
+       << " {E : Type} [Env E] (s : State) (e : E)" << binders << " :\n";
     os << "    step s e " << w << " = " << selected
        << " := by\n  isakit_decode\n\n";
   }

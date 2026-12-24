@@ -74,6 +74,42 @@ std::optional<Encoding> encodingOf(mlir::func::FuncOp func);
 /// parameters. Cuts with the same name may differ in their types.
 std::string cutName(isakit::isa::CutOp cut);
 
+/// A value that a linker writes into fields of an instruction, from the address
+/// of a symbol.
+struct Relocation {
+  enum class Kind {
+    /// The address of the symbol with the addend.
+    Address,
+    /// The distance of that address from the origin.
+    Distance,
+    /// The distance of the page of that address from the page of the origin,
+    /// for pages of 4 KiB.
+    PageDistance,
+  };
+  /// `width` bits of the instruction from `bit`, which hold those of the value
+  /// from `shift`.
+  struct Field {
+    unsigned bit;
+    unsigned width;
+    unsigned shift;
+  };
+
+  Kind kind;
+  /// The value is a signed number of `bits` bits and a multiple of 2^`align`.
+  unsigned bits;
+  unsigned align;
+  std::vector<Field> fields;
+  std::string symbol = "";
+  /// A number that differs for symbols of the same name.
+  uint64_t index = 0;
+  /// Whether the value refers to the entry of the symbol in the global offset
+  /// table and not to the symbol.
+  bool got = false;
+  int64_t addend = 0;
+  /// The origin of a distance, as an offset from the instruction.
+  uint64_t origin = 0;
+};
+
 /// An instruction of a program that a model runs.
 struct Instruction {
   uint64_t offset;
@@ -85,6 +121,12 @@ struct Instruction {
   /// The function that starts at the instruction, in a program of several
   /// functions, or empty.
   std::string label;
+  /// The value of the fields that a linker writes, which the window leaves
+  /// zero.
+  std::optional<Relocation> relocation = std::nullopt;
+
+  /// Returns the bits of the window in the fields of the relocation.
+  llvm::APInt fieldMask() const;
 };
 
 /// Returns the first root of a module whose encoding an instruction window

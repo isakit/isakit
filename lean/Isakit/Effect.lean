@@ -1,5 +1,6 @@
 import Isakit.Arith
 import Isakit.Flags
+import Isakit.Link
 import Isakit.X86
 
 /-!
@@ -26,12 +27,28 @@ are literals, by which simp finds the lemma. -/
         else @HAppend.hAppend (BitVec 8) (BitVec 56) (BitVec 64) _ 0#8 (t.extractLsb' 0 56)) = t := by
   bv_decide
 
-/-- The theorem about the effect of each root. -/
-initialize effectExt : SimplePersistentEnvExtension (Name × Name) (NameMap Name) ←
+/-- The theorems about the effect of each root, for the words that it runs. -/
+initialize effectExt :
+    SimplePersistentEnvExtension (Name × Name) (NameMap (Array Name)) ←
+  let add := fun (m : NameMap (Array Name)) (root, thm) =>
+    m.insert root ((m.find? root).getD #[] |>.push thm)
   registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (root, thm) => m.insert root thm
-    addImportedFn := fun es => es.foldl (init := {}) fun m es =>
-      es.foldl (init := m) fun m (root, thm) => m.insert root thm }
+    addEntryFn := add
+    addImportedFn := fun es => es.foldl (init := {}) fun m es => es.foldl (init := m) add }
+
+/-- The theorem about the effect of `x`, a root with its arguments, applied to the
+arguments of the theorem that `x` determines. -/
+def effectOf? (x : Expr) : MetaM (Option Expr) := do
+  let some root := x.getAppFn.constName? | return none
+  unless x.getAppNumArgs == 5 do return none
+  for name in ((effectExt.getState (← getEnv)).find? root).getD #[] do
+    let thm := mkConst name
+    let (args, _, type) ← forallMetaTelescope (← inferType thm)
+    let some (_, lhs, _) := type.eq? | continue
+    if ← withReducible <| (lhs.getAppArgs.zip x.getAppArgs).allM fun (a, b) => isDefEq a b then
+      let args ← args.mapM (instantiateMVars ·)
+      return some (mkAppN thm (args.takeWhile (!·.isMVar)))
+  return none
 
 /-- Adds the theorem `name` about the effect of `root`, for the tactics that run code. -/
 def addEffect (root name : Name) : MetaM Unit := do
@@ -64,8 +81,9 @@ initialize registerBuiltinAttribute {
     unless kind == .global do throwError "the attribute `isakit_effect_of` is global"
     MetaM.run' do
       let root ← rootOfEffect name
-      if let some other := (effectExt.getState (← getEnv)).find? root then
-        throwError "{root} has the effect {other} already"
+      let lhs (name : Name) := return (← getConstInfo name).type.getForallBody.appFn!.appArg!
+      for other in ((effectExt.getState (← getEnv)).find? root).getD #[] do
+        if (← lhs other) == (← lhs name) then throwError "{root} has the effect {other} already"
       addEffect root name }
 
 attribute [isakit_assume] eq_self not_false_eq_true Bool.false_eq_true
@@ -320,10 +338,36 @@ partial def solve (c : Context) (r : Simp.Result) (splits : Nat := 4) (fuel : Na
           #[← mkLambdaFVars #[hq] a, ← mkLambdaFVars #[hn] b])
       return some { hyps, result, proof := ← mkLambdaFVars hs (← mkEqTrans (← r.getProof) whole) }
 
+/-- Equations that state parts of `x` in terms of `v`, the value of a field that a linker
+writes, from the hypotheses `hs`. A part is the value or its offset in a page. -/
+def linkedParts (x v : Expr) (hs : Array Expr) : TermElabM (Array Expr) := do
+  let type ← inferType v
+  let mut proofs := #[]
+  let mut todo := #[x]
+  let mut seen : Std.HashSet Expr := {}
+  while !todo.isEmpty do
+    let y := todo.back!
+    todo := todo.pop
+    if seen.contains y || !y.containsFVar v.fvarId! || y.hasLooseBVars then continue
+    seen := seen.insert y
+    if y.isAppOf ``HAppend.hAppend && !y.hasAnyFVar (· != v.fvarId!) &&
+        (← isDefEq (← inferType y) type) then
+      for value in [v, mkApp (mkConst ``pageOffset) v] do
+        let goal ← mkFreshExprSyntheticOpaqueMVar (← mkForallFVars hs (← mkEq y value))
+        let tac ← `(tactic| (intros; (try simp only [Fits, pageOffset] at *) <;> bv_decide))
+        if let some [] ← observing? (Tactic.run goal.mvarId!
+            (Tactic.withoutRecover (Tactic.evalTactic tac))) then
+          proofs := proofs.push (← mkExpectedTypeHint (mkAppN (← instantiateMVars goal) hs)
+            (← mkEq y value))
+          break
+    else if y.isApp then todo := todo ++ y.getAppArgs
+  return proofs
+
 /-- Proves the effect of the root in the theorem `step` of a model with the
 constants `names`. The result must satisfy `check`, a predicate of the state. -/
 def prove (c : Context) (names : Array Name) (assumptions : Array Expr)
-    (check : Option Expr) (step : Name) : MetaM Bool := do
+    (check : Option Expr) (step : Name) : TermElabM Bool := do
+  let effect := c.model ++ .mkSimple s!"effect_{step.getString!.drop 5}"
   let info ← getConstInfo step
   let env := mkConst ``MemEnv
   let inst ← synthInstance (mkApp (mkConst (c.model ++ `Env)) env)
@@ -331,7 +375,7 @@ def prove (c : Context) (names : Array Name) (assumptions : Array Expr)
   forallTelescope type fun xs eq => do
     let some (_, _, root) := eq.eq? | throwError "not an equation"
     let some name := root.getAppFn.constName? | throwError "no root"
-    if (effectExt.getState (← getEnv)).contains name then return true
+    if (← effectOf? root).isSome then return true
     let mut thms := c.simp.simpTheorems
     for n in names.filter name.isPrefixOf do
       if (← getConstInfo n).isDefinition && !n.isInternal then
@@ -344,6 +388,10 @@ def prove (c : Context) (names : Array Name) (assumptions : Array Expr)
       for a in as do
         let r ← reduce c (← inferType a)
         c ← c.add (← mkExpectedTypeHint (← r.mkCast a) r.expr)
+      -- The value of a field that a linker writes follows the state and the environment.
+      if let some v := xs[2]? then
+        let parts ← Term.withDeclName effect (linkedParts (← reduce c root).expr v xs[3:])
+        for h in parts do c ← c.add h
       let some solved ← solve c { expr := root }
         | throwError "the instruction does not retire in any case"
       let last ← reduce c solved.result
@@ -357,11 +405,9 @@ def prove (c : Context) (names : Array Name) (assumptions : Array Expr)
         let type ← mkForallFVars binders eq
         let proof ← mkEqTrans (mkAppN solved.proof hyps).headBeta (← last.getProof)
         let value ← mkLambdaFVars binders (← mkExpectedTypeHint proof eq)
-        let base := step.getString!.drop 5
-        let name := c.model ++ .mkSimple s!"effect_{base}"
-        addDecl <| .thmDecl { name, levelParams := [], type := ← instantiateMVars type,
-                              value := ← instantiateMVars value }
-        addEffect root.getAppFn.constName! name
+        addDecl <| .thmDecl { name := effect, levelParams := [],
+                              type := ← instantiateMVars type, value := ← instantiateMVars value }
+        addEffect name effect
         return true
 
 /-- Checks that every effect of the model has the root and the word of an instruction. -/
@@ -370,13 +416,14 @@ def checkStated (model : Name) (steps : Array Name) : MetaM Unit := do
   let roots ← steps.filterMapM fun step => do
     let some (_, _, root) := (← getConstInfo step).type.getForallBody.eq? | return none
     return some root
-  for (root, name) in effectExt.getState env do
+  for (root, names) in effectExt.getState env do
     unless root.getPrefix == model do continue
-    let some (_, lhs, _) := (← getConstInfo name).type.getForallBody.eq? | continue
-    let word := lhs.appArg!
-    unless roots.any fun r => r.getAppFn.isConstOf root &&
-        (word.hasLooseBVars || word == r.appArg!) do
-      throwError "{name} does not state the effect of an instruction of {model}"
+    for name in names do
+      let some (_, lhs, _) := (← getConstInfo name).type.getForallBody.eq? | continue
+      let word := lhs.appArg!
+      unless roots.any fun r => r.getAppFn.isConstOf root &&
+          (word.hasLooseBVars || word == r.appArg!) do
+        throwError "{name} does not state the effect of an instruction of {model}"
 
 /-- `isakit_effects M` proves a theorem `M.effect_<instruction>` for every
 instruction of the model `M` that can retire, and adds it to `isakit_exec`. An

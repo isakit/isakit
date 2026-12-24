@@ -32,7 +32,7 @@
 ; RUN: cd %isakit_lean && %lean %t.unallocated.lean
 ; RUN: not isakit --spec=%t.msgpack --encodings=%t.json \
 ; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=call \
-; RUN:   -o %t.call.lean 2>&1 | FileCheck %s --check-prefix=RELOCATION
+; RUN:   --emit=smt -o %t.call.smt2 2>&1 | FileCheck %s --check-prefix=RELOCATION
 ; RUN: not isakit --spec=%t.msgpack --encodings=%t.json \
 ; RUN:   --config=%S/Inputs/program.yaml --program=%t.o --symbol=missing \
 ; RUN:   -o %t.missing.lean 2>&1 | FileCheck %s --check-prefix=MISSING
@@ -124,7 +124,7 @@
 ; UNALLOCATED: step s e 0x02000000#32 = { outcome := .Undecoded, state := s, env := e } := by
 ; UNALLOCATED-NEXT: isakit_decode
 
-; RELOCATION: error: {{.*}}: the function call has a relocation at offset 0x0, pass a linked file
+; RELOCATION: error: the program refers to external at offset 0x0, pass a linked file
 
 ; MISSING: error: {{.*}}: no symbol missing
 
