@@ -261,6 +261,16 @@ theorem add_words_spec (base a₀ a₁ a₂ a₃ b₀ b₁ b₂ b₃ : BitVec 64
   · isakit_words
     simp
 
+/-! Registers that calls preserve, after a call and a write of a vector register. -/
+
+example (s : State) (x : BitVec 2048) : Preserved s { s with Z := update s.Z 0#5 x } := by
+  isakit_preserved
+example (s s' : State) (x : BitVec 2048) (h : Preserved s s') :
+    Preserved s { s' with Z := update s'.Z 0#5 x, R := update s'.R 1#5 0#64 } := by
+  obtain ⟨h_sp, h_x, h_v, h_control⟩ := h
+  simp only [isakit_exec] at h_sp h_x h_v
+  isakit_preserved
+
 -- The hypotheses that the effects assume, and flags in terms of the operands.
 #check Copy.effect_f1000442
 #check Copy.effect_54ffffa1

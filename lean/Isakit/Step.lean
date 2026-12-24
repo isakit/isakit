@@ -73,6 +73,15 @@ namespace Step
 
 open Lean Meta Elab Tactic
 
+/-- The result of `x`, or none if it fails or reaches the recursion limit, which
+`observing?` does not catch. -/
+def attempt? {α : Type} (x : TacticM α) : TacticM (Option α) := do
+  let saved ← saveState
+  tryCatchRuntimeEx (some <$> x) fun e => do
+    if e.isMaxHeartbeat then throw e
+    saved.restore
+    return none
+
 /-- Whether `e` is a register of a state, an element of an array of registers, or a
 value in memory. -/
 def isRegister (env : Environment) (e : Expr) : Bool :=
@@ -464,7 +473,7 @@ where
           if q.isTrue then return ← mkOfEqTrue hq
           if q.isFalse then
             throwError "isakit_step: the instruction does not retire, since this is false{indentExpr p}"
-          let g ← match ← observing? (do proveBy q (← `(tactic| isakit_side))) with
+          let g ← match ← attempt? (do proveBy q (← `(tactic| isakit_side))) with
             | some proof => pure proof
             | none => mkFreshExprSyntheticOpaqueMVar q (tag := `side)
           mkEqMPR hq g
@@ -547,16 +556,99 @@ elab_rules : tactic
       replaceMainGoal [goal]
     else replaceMainGoal []
 
-/-- Proves that a state built from another by updates preserves the registers that
-calls preserve. -/
+/-- Proves a condition on the index of a register, such as `i ∉ [0#5, 1#5]`, from
+other conditions on it. -/
+macro "isakit_index" : tactic => `(tactic| first
+  | assumption
+  | decide
+  | bv_omega
+  | (simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at *; bv_omega))
+
+theorem ite_eq_of_cases {α : Type} {p : Prop} [Decidable p] {a b c : α} (h : p → a = c)
+    (h' : ¬p → b = c) : (if p then a else b) = c := by
+  split <;> simp_all
+
+theorem eq_ite_of_cases {α : Type} {p : Prop} [Decidable p] {a b c : α} (h : p → c = a)
+    (h' : ¬p → c = b) : c = if p then a else b := by
+  split <;> simp_all
+
+mutual
+
+/-- Proves `f i = g i`, where `f` may have updates, in up to `fuel` steps that do not
+lead to the terms `seen`. -/
+partial def closeUpdates (goal : MVarId) (fuel : Nat) (seen : Array Expr) :
+    TacticM Unit := do
+  let goals ← Tactic.run goal (evalTactic (← `(tactic| (
+    intros
+    try simp only [isakit_exec, update_apply]
+    repeat' first
+      | (intro _)
+      | refine ite_eq_of_cases (fun _ => ?_) (fun _ => ?_)
+      | refine eq_ite_of_cases (fun _ => ?_) (fun _ => ?_)
+      | (exfalso; isakit_index)
+      | split))))
+  for g in goals do closeUnchanged g fuel seen
+
+/-- Proves `f i = g i` with the hypotheses that state such equations for some of the
+indices and do not lead to the terms `seen`. Without one, both sides may apply the same
+function to registers that are equal. -/
+partial def closeUnchanged (goal : MVarId) (fuel : Nat) (seen : Array Expr) :
+    TacticM Unit := goal.withContext do
+  let run (goal : MVarId) (tac : TSyntax `tactic) : TacticM Bool :=
+    return (← attempt? do
+      let [] ← Tactic.run goal (Tactic.withoutRecover (evalTactic tac)) | failure).isSome
+  if ← run goal (← `(tactic| first | rfl | (exfalso; isakit_index) | (subst_vars; rfl))) then return
+  let type ← instantiateMVars (← goal.getType)
+  let failed {α : Type} : TacticM α :=
+    throwError "isakit_unchanged: no hypothesis proves{indentExpr type}"
+  let some (_, lhs, rhs) := type.eq? | failed
+  if fuel == 0 then failed
+  let mut seen := seen.push lhs
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let (args, _, body) ← forallMetaTelescope (← instantiateMVars d.type)
+    let some (_, a, b) := body.eq? | continue
+    let saved ← saveState
+    if (← attempt? (isDefEq a lhs)) == some true then
+      let mut proved := true
+      for arg in args do
+        unless ← arg.mvarId!.isAssigned do
+          proved ← pure proved <&&> run arg.mvarId! (← `(tactic| isakit_index))
+      let b ← instantiateMVars b
+      if proved && !seen.contains b then
+        let proof? ← attempt? do
+          let next ← mkFreshExprSyntheticOpaqueMVar (← mkEq b rhs)
+          closeUpdates next.mvarId! (fuel - 1) seen
+          mkEqTrans (← instantiateMVars (mkAppN d.toExpr args)) next
+        if let some proof := proof? then
+          goal.assign proof
+          return
+        seen := seen.push b
+    saved.restore
+  -- Parts of registers are equal when the registers are.
+  let (.app f x, .app g y) := (lhs, rhs) | failed
+  unless ← withReducible (isDefEq f g) do failed
+  let next ← mkFreshExprSyntheticOpaqueMVar (← mkEq x y)
+  unless (← attempt? (closeUnchanged next.mvarId! fuel #[])).isSome do failed
+  goal.assign (← mkCongrArg f next)
+
+end
+
+/-- Proves that registers do not change, in a goal such as
+`∀ i, i ∉ [0#5, 1#5] → s'.R i = s.R i`. The state may have updates of the other
+registers, and hypotheses may state the same about the states before it. -/
+elab "isakit_unchanged" : tactic => do
+  closeUpdates (← getMainGoal) 8 #[]
+  replaceMainGoal []
+
+/-- Proves that a state preserves the registers that calls preserve, from the updates
+of the state and hypotheses about the states before it. -/
 macro "isakit_preserved" : tactic => `(tactic| (
   constructor <;> first
     | rfl
+    | assumption
     | (isakit_simp; done)
-    | (intro i a b
-       simp only [isakit_exec, update_apply]
-       repeat' split
-       all_goals first | rfl | bv_omega)))
+    | isakit_unchanged))
 
 /-- `isakit_step` runs the instruction at the PC in a goal `Reaches c post (s, e)`,
 where `c` is the code of a model or contains it by a hypothesis. The model needs

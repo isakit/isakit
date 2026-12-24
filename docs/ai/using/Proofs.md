@@ -316,8 +316,11 @@ of a model or contains it by a hypothesis, and the model needs its
   hypothesis that decides it, such as `s.R 1#5 < s.R 2#5` after `cmp x1, x2`.
   `by_cases` gives one for each case.
 
-`isakit_simp` brings the goal, or hypotheses with `at`, to the same form, and
-`isakit_preserved` proves `Preserved s s'` when `s'` consists of updates of `s`.
+`isakit_simp` brings the goal, or hypotheses with `at`, to the same form.
+`isakit_unchanged` proves that registers do not change, as in
+`∀ i, i ∉ [0#5, 1#5] → s'.R i = s.R i`, from the updates of `s'` and from hypotheses
+that state the same about the states between the two. `isakit_preserved` proves
+`Preserved s s'` in this way.
 At a call, apply the specification of the callee with `Reaches.seq`, as the
 examples do.
 
