@@ -1,3 +1,4 @@
+import Isakit.Carry
 import Isakit.Exec
 import Std.Tactic.BVDecide
 
@@ -36,6 +37,11 @@ theorem extract_sub {n m : Nat} (h : n ≤ m) (x y : BitVec m) :
     omega
   rw [e, Nat.add_mul_mod_self_left, Nat.add_mod, Nat.add_mod (2 ^ n - _) (x.toNat % _),
     Nat.mod_mod]
+
+theorem extract_neg {n m : Nat} (h : n ≤ m) (x : BitVec m) :
+    (-x).extractLsb' 0 n = -x.extractLsb' 0 n := by
+  rw [← BitVec.zero_sub, extract_sub h, ← BitVec.zero_sub]
+  congr 1
 
 theorem extract_self {n : Nat} (x : BitVec n) : x.extractLsb' 0 n = x :=
   BitVec.extractLsb'_eq_self
@@ -148,6 +154,7 @@ private partial def isWide (e : Expr) : Bool :=
   match_expr e with
   | HAdd.hAdd _ _ _ _ a b => isWide a || isWide b
   | HSub.hSub _ _ _ _ a b => isWide a || isWide b
+  | Neg.neg _ _ a => isWide a
   | HAppend.hAppend _ _ _ _ _ b => !(b.isAppOf ``BitVec.ofNat || b.isAppOf ``OfNat.ofNat)
   | _ => false
 
@@ -171,6 +178,10 @@ simproc [isakit_effect] reduceExtract (BitVec.extractLsb' _ _ _) := fun e => do
   | HSub.hSub _ _ _ _ a b =>
     unless sv == 0 && lv ≤ wv && isWide x do return .continue
     let h ← mkAppM ``extract_sub #[← decideProof (← mkAppM ``LE.le #[l, w]), a, b]
+    return .visit { expr := (← inferType h).appArg!, proof? := h }
+  | Neg.neg _ _ a =>
+    unless sv == 0 && lv ≤ wv && isWide x do return .continue
+    let h ← mkAppM ``extract_neg #[← decideProof (← mkAppM ``LE.le #[l, w]), a]
     return .visit { expr := (← inferType h).appArg!, proof? := h }
   | HAppend.hAppend _ ty _ _ a b =>
     let_expr BitVec m ← ty | return .continue
@@ -441,6 +452,16 @@ attribute [isakit_effect] Nat.reduceLT BitVec.reduceLT BitVec.reduceLE
     (if c then True else p) = (¬c → p) := by
   by_cases h : c <;> simp [h]
 
+/-! The opposite of a comparison, as of a borrow that Arm keeps as a carry. -/
+
+@[isakit_effect] theorem not_decide_le {n : Nat} (x y : BitVec n) :
+    (!decide (x ≤ y)) = decide (y < x) := by
+  rw [← decide_not, decide_eq_decide, BitVec.not_le]
+
+@[isakit_effect] theorem not_decide_lt {n : Nat} (x y : BitVec n) :
+    (!decide (x < y)) = decide (y ≤ x) := by
+  rw [← decide_not, decide_eq_decide, BitVec.not_lt]
+
 /-- Signed comparisons in terms of one of them. -/
 @[isakit_effect] theorem slt_eq_not_sle {n : Nat} (x y : BitVec n) :
     x.slt y = !y.sle x := by
@@ -486,6 +507,150 @@ flag_lemmas 8 9 10
 flag_lemmas 16 17 18
 flag_lemmas 32 33 34
 flag_lemmas 64 65 66
+
+/-! The flags of sums and differences with a carry `c`, which the specification
+extends to the width of the sum. Arm subtracts by adding the complement, so its
+carry is the opposite of the borrow. -/
+macro "carry_lemmas" n:num m₁:num m₂:num k:num k₁:num k₂:num : command => do
+  let ones := Lean.Syntax.mkNumLit (toString (2 ^ n.getNat - 1))
+  let id (s : String) := Lean.mkIdent (Lean.Name.mkSimple s!"{s}_{n.getNat}")
+  `(
+  @[isakit_effect] theorem $(id "not_add_flag") (y : BitVec $n) (c : Bool) :
+      (y ^^^ BitVec.ofNat $n $ones) + (0#$k ++ BitVec.ofBool c : BitVec $n) =
+        -(y + (0#$k ++ BitVec.ofBool !c : BitVec $n)) := by
+    bv_decide
+  @[isakit_effect] theorem $(id "flag_sub_one") (c : Bool) :
+      (0#$k ++ BitVec.ofBool c : BitVec $n) - 1#$n = -(0#$k ++ BitVec.ofBool !c : BitVec $n) := by
+    bv_decide
+  @[isakit_effect] theorem $(id "carry_adc") (x y : BitVec $n) (c : Bool) :
+      ((0#2 ++ (x + (y + (0#$k ++ BitVec.ofBool c : BitVec $n))) : BitVec $m₂) ==
+        (0#2 ++ x : BitVec $m₂) + ((0#2 ++ y : BitVec $m₂) + (0#$k₂ ++ BitVec.ofBool c : BitVec $m₂))) =
+        !addCarry x y c := by
+    unfold addCarry
+    bv_decide
+  @[isakit_effect] theorem $(id "carry_adc_zero") (x : BitVec $n) (c : Bool) :
+      ((0#2 ++ (x + (0#$k ++ BitVec.ofBool c : BitVec $n)) : BitVec $m₂) ==
+        (0#2 ++ x : BitVec $m₂) + (0#$k₂ ++ BitVec.ofBool c : BitVec $m₂)) = !addCarry x 0#$n c := by
+    unfold addCarry
+    bv_decide
+  @[isakit_effect] theorem $(id "carry_adc_imm") (x i : BitVec $n) (j : BitVec $m₂) (c : Bool)
+      (h : 0#2 ++ i = j) :
+      ((0#2 ++ (x + ((0#$k ++ BitVec.ofBool c : BitVec $n) + i)) : BitVec $m₂) ==
+        (0#2 ++ x : BitVec $m₂) + ((0#$k₂ ++ BitVec.ofBool c : BitVec $m₂) + j)) =
+        !addCarry x i c := by
+    unfold addCarry
+    bv_decide
+  @[isakit_effect] theorem $(id "carry_adc_ones") (x : BitVec $n) (c d : Bool) (h : (!c) = d) :
+      ((0#2 ++ (x - (0#$k ++ BitVec.ofBool d : BitVec $n)) : BitVec $m₂) ==
+        (0#2 ++ x : BitVec $m₂) + ((0#$k₂ ++ BitVec.ofBool c : BitVec $m₂) + BitVec.ofNat $m₂ $ones)) =
+        subBorrow x 0#$n d := by
+    unfold subBorrow
+    bv_decide
+  @[isakit_effect] theorem $(id "carry_sbc") (x y : BitVec $n) (c d : Bool) (h : (!c) = d) :
+      ((0#2 ++ (x - (y + (0#$k ++ BitVec.ofBool d : BitVec $n))) : BitVec $m₂) ==
+        (0#2 ++ x : BitVec $m₂) + ((0#2 ++ (y ^^^ BitVec.ofNat $n $ones) : BitVec $m₂) +
+          (0#$k₂ ++ BitVec.ofBool c : BitVec $m₂))) = subBorrow x y d := by
+    unfold subBorrow
+    bv_decide
+  @[isakit_effect] theorem $(id "carry_ngc") (y : BitVec $n) (c d : Bool) (h : (!c) = d) :
+      ((0#2 ++ -(y + (0#$k ++ BitVec.ofBool d : BitVec $n)) : BitVec $m₂) ==
+        (0#2 ++ (y ^^^ BitVec.ofNat $n $ones) : BitVec $m₂) + (0#$k₂ ++ BitVec.ofBool c : BitVec $m₂)) =
+        subBorrow 0#$n y d := by
+    unfold subBorrow
+    bv_decide
+  @[isakit_effect] theorem $(id "borrow_sbb") (x y : BitVec $n) (b : Bool) :
+      ((0#1 ++ (x - (y + (0#$k ++ BitVec.ofBool b : BitVec $n))) : BitVec $m₁) ==
+        (0#1 ++ x : BitVec $m₁) - ((0#1 ++ y : BitVec $m₁) + (0#$k₁ ++ BitVec.ofBool b : BitVec $m₁))) =
+        !subBorrow x y b := by
+    unfold subBorrow
+    bv_decide
+  @[isakit_effect] theorem $(id "borrow_sbb_zero") (x : BitVec $n) (b : Bool) :
+      ((0#1 ++ (x - (0#$k ++ BitVec.ofBool b : BitVec $n)) : BitVec $m₁) ==
+        (0#1 ++ x : BitVec $m₁) - (0#$k₁ ++ BitVec.ofBool b : BitVec $m₁)) =
+        !subBorrow x 0#$n b := by
+    unfold subBorrow
+    bv_decide
+  @[isakit_effect] theorem $(id "borrow_sbb_same") (b : Bool) :
+      ((0#1 ++ -(0#$k ++ BitVec.ofBool b : BitVec $n) : BitVec $m₁) ==
+        -(0#$k₁ ++ BitVec.ofBool b : BitVec $m₁)) = !b := by
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_adc") (x y : BitVec $n) (c p q : Bool)
+      (hp : x.msb = p) (hq : y.msb = q) :
+      ((BitVec.ofBool (x + (y + (0#$k ++ BitVec.ofBool c : BitVec $n))).msb ++
+          (x + (y + (0#$k ++ BitVec.ofBool c : BitVec $n))) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) +
+          ((BitVec.ofBool q ++ y : BitVec $m₁) + (0#$k₁ ++ BitVec.ofBool c : BitVec $m₁))) =
+        !addOverflow x y c := by
+    simp only [addOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_adc_zero") (x : BitVec $n) (c p : Bool) (hp : x.msb = p) :
+      ((BitVec.ofBool (x + (0#$k ++ BitVec.ofBool c : BitVec $n)).msb ++
+          (x + (0#$k ++ BitVec.ofBool c : BitVec $n)) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) + (0#$k₁ ++ BitVec.ofBool c : BitVec $m₁)) =
+        !addOverflow x 0#$n c := by
+    simp only [addOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_adc_imm") (x i : BitVec $n) (j : BitVec $m₁) (c p : Bool)
+      (hp : x.msb = p) (h : BitVec.ofBool i.msb ++ i = j) :
+      ((BitVec.ofBool (x + ((0#$k ++ BitVec.ofBool c : BitVec $n) + i)).msb ++
+          (x + ((0#$k ++ BitVec.ofBool c : BitVec $n) + i)) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) + ((0#$k₁ ++ BitVec.ofBool c : BitVec $m₁) + j)) =
+        !addOverflow x i c := by
+    simp only [addOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_adc_ones") (x : BitVec $n) (c d p : Bool)
+      (hp : x.msb = p) (h : (!c) = d) :
+      ((BitVec.ofBool (x - (0#$k ++ BitVec.ofBool d : BitVec $n)).msb ++
+          (x - (0#$k ++ BitVec.ofBool d : BitVec $n)) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) + (0#$k₁ ++ BitVec.ofBool c : BitVec $m₁) - 1#$m₁) =
+        !subOverflow x 0#$n d := by
+    simp only [subOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_sbc") (x y : BitVec $n) (c d p q : Bool)
+      (hp : x.msb = p) (hq : (y ^^^ BitVec.ofNat $n $ones).msb = q) (h : (!c) = d) :
+      ((BitVec.ofBool (x - (y + (0#$k ++ BitVec.ofBool d : BitVec $n))).msb ++
+          (x - (y + (0#$k ++ BitVec.ofBool d : BitVec $n))) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) +
+          ((BitVec.ofBool q ++ (y ^^^ BitVec.ofNat $n $ones) : BitVec $m₁) +
+            (0#$k₁ ++ BitVec.ofBool c : BitVec $m₁))) = !subOverflow x y d := by
+    simp only [subOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_ngc") (y : BitVec $n) (c d q : Bool)
+      (hq : (y ^^^ BitVec.ofNat $n $ones).msb = q) (h : (!c) = d) :
+      ((BitVec.ofBool (-(y + (0#$k ++ BitVec.ofBool d : BitVec $n))).msb ++
+          -(y + (0#$k ++ BitVec.ofBool d : BitVec $n)) : BitVec $m₁) ==
+        (BitVec.ofBool q ++ (y ^^^ BitVec.ofNat $n $ones) : BitVec $m₁) +
+          (0#$k₁ ++ BitVec.ofBool c : BitVec $m₁)) = !subOverflow 0#$n y d := by
+    simp only [subOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_sbb") (x y : BitVec $n) (b p q : Bool)
+      (hp : x.msb = p) (hq : y.msb = q) :
+      ((BitVec.ofBool (x - (y + (0#$k ++ BitVec.ofBool b : BitVec $n))).msb ++
+          (x - (y + (0#$k ++ BitVec.ofBool b : BitVec $n))) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) -
+          ((BitVec.ofBool q ++ y : BitVec $m₁) + (0#$k₁ ++ BitVec.ofBool b : BitVec $m₁))) =
+        !subOverflow x y b := by
+    simp only [subOverflow, ofFlag]
+    bv_decide
+  @[isakit_effect] theorem $(id "overflow_sbb_zero") (x : BitVec $n) (b p : Bool) (hp : x.msb = p) :
+      ((BitVec.ofBool (x - (0#$k ++ BitVec.ofBool b : BitVec $n)).msb ++
+          (x - (0#$k ++ BitVec.ofBool b : BitVec $n)) : BitVec $m₁) ==
+        (BitVec.ofBool p ++ x : BitVec $m₁) - (0#$k₁ ++ BitVec.ofBool b : BitVec $m₁)) =
+        !subOverflow x 0#$n b := by
+    simp only [subOverflow, ofFlag]
+    bv_decide
+  )
+
+carry_lemmas 4 5 6 3 4 5
+carry_lemmas 8 9 10 7 8 9
+carry_lemmas 16 17 18 15 16 17
+carry_lemmas 32 33 34 31 32 33
+carry_lemmas 64 65 66 63 64 65
+
+/-- A difference of a value and a sum that has it, as of `sbb` with one register. -/
+@[isakit_effect] theorem sub_add_same {n : Nat} (x z : BitVec n) : x - (x + z) = -z := by
+  rw [BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.sub_eq_add_neg, ← BitVec.add_assoc,
+    BitVec.add_right_neg, BitVec.zero_add]
 
 /-- A comparison of an extended value and a literal, as of an unsigned comparison
 that a specification makes in more bits. -/

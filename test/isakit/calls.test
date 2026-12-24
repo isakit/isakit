@@ -1,6 +1,7 @@
 ; The program logic of the Isakit library proves two functions that follow
 ; AAPCS64 against models of their own that share a state. copy has a loop over
-; an array, and copy_word saves the link register and calls copy.
+; an array, and copy_word saves the link register and calls copy. add_words adds
+; numbers of four words.
 ; REQUIRES: aslref, arm-asl, lean, aarch64-cc
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
@@ -24,6 +25,10 @@
 ; RUN:   --program=%t/calls.o --symbol=copy_word --namespace=CopyWord \
 ; RUN:   -o %t/CopyWord.lean
 ; RUN: FileCheck %s --check-prefix=MODEL < %t/CopyWord.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/calls.o --symbol=add_words --namespace=AddWords \
+; RUN:   -o %t/AddWords.lean
 ; RUN: cp %S/Inputs/calls.lean %t/Calls.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
 ; RUN:   -o %t/UserState.olean %t/UserState.lean
@@ -31,6 +36,8 @@
 ; RUN:   %t/Copy.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/CopyWord.olean \
 ; RUN:   %t/CopyWord.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/AddWords.olean \
+; RUN:   %t/AddWords.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Calls.lean \
 ; RUN:   > %t/axioms.txt
 ; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
@@ -66,4 +73,6 @@
 ; AXIOMS-NEXT: (h1 : s.SCTLR_EL1.getLsbD 4 = true → BitVec.extractLsb' 0 4 s.SP_EL0 = 0#4) :
 ; AXIOMS: env := e.stored (s.SP_EL0 - 16#64) 128 (s.R 30#5 ++ s.R 29#5) }
 ; AXIOMS: 'CopyWord.program_spec' depends on axioms
+; AXIOMS-NOT: sorryAx
+; AXIOMS: 'add_words_spec' depends on axioms
 ; AXIOMS-NOT: sorryAx

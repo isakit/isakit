@@ -3,7 +3,7 @@
 ; increment_twice calls increment twice. A third function has a branch, and
 ; accesses memory after instructions that leave a flag undefined. A fourth one
 ; restores a register, stores a conditional value at a scaled index, and repeats
-; a string instruction.
+; a string instruction. A fifth one subtracts numbers of four words.
 ; REQUIRES: x86-spec, lean, x86_64-cc
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: echo 'include: [%isakit_src/spec/x86_64/user.yaml, %isakit_src/spec/x86_64/user-state.yaml]' \
@@ -27,6 +27,9 @@
 ; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%t/state.yaml --lean-state=UserState --program=%t/calls.o \
 ; RUN:   --symbol=save --namespace=Save -o %t/Save.lean 2> /dev/null
+; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
+; RUN:   --config=%t/state.yaml --lean-state=UserState --program=%t/calls.o \
+; RUN:   --symbol=sub_words --namespace=SubWords -o %t/SubWords.lean 2> /dev/null
 ; RUN: cp %S/Inputs/x86_calls.lean %t/Calls.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
 ; RUN:   -o %t/UserState.olean %t/UserState.lean
@@ -38,6 +41,8 @@
 ; RUN:   %t/Take.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/Save.olean \
 ; RUN:   %t/Save.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/SubWords.olean \
+; RUN:   %t/SubWords.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Calls.lean \
 ; RUN:   > %t/axioms.txt
 ; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
@@ -62,4 +67,6 @@
 ; AXIOMS: Twice.effect_c78948 (s : State) (e : MemEnv) (a1 : Running s) :
 ; AXIOMS: GPR := update s.GPR (7#5) (s.GPR 0#5), RIP := s.RIP + 3#64,
 ; AXIOMS: 'program_spec' depends on axioms
+; AXIOMS-NOT: sorryAx
+; AXIOMS: 'sub_words_spec' depends on axioms
 ; AXIOMS-NOT: sorryAx

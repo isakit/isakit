@@ -1,6 +1,7 @@
 import Isakit
 import Copy
 import CopyWord
+import AddWords
 
 /-!
 Proofs with the program logic about two functions with models of their own. The
@@ -231,9 +232,39 @@ theorem program_spec {base : BitVec 64} (h_low : 24#64 ≤ base)
 
 end CopyWord
 
+isakit_effects AddWords
+
+/-- The 256 bits in `x0` to `x3`. -/
+def low256 (s : State) : BitVec (64 + 64 + 64 + 64) :=
+  s.R 3#5 ++ s.R 2#5 ++ s.R 1#5 ++ s.R 0#5
+
+/-- `add_words` adds two numbers of 256 bits, and leaves the carry in `x8`. -/
+theorem add_words_spec (base a₀ a₁ a₂ a₃ b₀ b₁ b₂ b₃ : BitVec 64) :
+    Function (AddWords.code base) base 0
+      (fun s => .pure ((s.R 0#5 = a₀ ∧ s.R 1#5 = a₁ ∧ s.R 2#5 = a₂ ∧ s.R 3#5 = a₃) ∧
+        s.R 4#5 = b₀ ∧ s.R 5#5 = b₁ ∧ s.R 6#5 = b₂ ∧ s.R 7#5 = b₃))
+      (fun _ s => .pure (low256 s = (a₃ ++ a₂ ++ a₁ ++ a₀) + (b₃ ++ b₂ ++ b₁ ++ b₀) ∧
+        (s.R 8#5).toNat =
+          (addCarry (a₃ ++ a₂ ++ a₁ ++ a₀) (b₃ ++ b₂ ++ b₁ ++ b₀) false).toNat)) := by
+  intro r R s e h_pc h_entry h
+  rw [MemEnv.Satisfies.pure_iff] at h
+  obtain ⟨⟨⟨h0, h1, h2, h3⟩, h4, h5, h6, h7⟩, h⟩ := h
+  have h_link := h_entry.link
+  have h_canonical := h_entry.canonical
+  simp only [isakit_exec] at h_pc h_link
+  isakit_step 6
+  refine .done ⟨rfl, by isakit_preserved, ?_⟩
+  rw [MemEnv.Satisfies.pure_iff]
+  refine ⟨⟨?_, ?_⟩, h⟩
+  · isakit_words
+    simp [low256]
+  · isakit_words
+    simp [toNat_flag]
+
 -- The hypotheses that the effects assume, and flags in terms of the operands.
 #check Copy.effect_f1000442
 #check Copy.effect_54ffffa1
 #check CopyWord.effect_a9bf7bfd
 
 #print axioms CopyWord.program_spec
+#print axioms add_words_spec

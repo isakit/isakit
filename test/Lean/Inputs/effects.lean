@@ -83,6 +83,21 @@ example (x : BitVec 64) : (0#1 ++ x).sle 5#65 = decide (x ≤ 5#64) := by
 example (x y : BitVec 64) (P : Prop) (h : x < y) : (if x = y then P else True) := by
   isakit_simp
 
+/-! The words of a long sum and difference, whose flags `adc` and `sbb` compute. -/
+
+example (x₂ x₁ x₀ y₂ y₁ y₀ : BitVec 32) :
+    (x₂ ++ x₁ ++ x₀) + (y₂ ++ y₁ ++ y₀) =
+      (x₂ + (y₂ + (0#31 ++ BitVec.ofBool (addCarry x₁ y₁ (decide (x₀ + y₀ < x₀)))))) ++
+        (x₁ + (y₁ + (0#31 ++ BitVec.ofBool (decide (x₀ + y₀ < x₀))))) ++ (x₀ + y₀) := by
+  isakit_words
+example (x₁ x₀ y₁ y₀ : BitVec 64) (b : Bool) :
+    subBorrow (x₁ ++ x₀) (y₁ ++ y₀) b = subBorrow x₁ y₁ (subBorrow x₀ y₀ b) := by
+  isakit_words
+example (x y : BitVec 64) (c : Bool) :
+    (x + (y + (0#63 ++ BitVec.ofBool c))).toNat + 2 ^ 64 * (addCarry x y c).toNat =
+      x.toNat + y.toNat + c.toNat :=
+  toNat_add_carry x y _ c (toNat_flag 63 c)
+
 /-! Shifts, and a wide sum that a specification truncates. -/
 
 example (x : BitVec 64) : x.extractLsb' 0 61 ++ 0#3 = x <<< 3 := by

@@ -114,8 +114,24 @@ vector unit, or exceed the limits of simp, as the 64-bit `clz` and `tzcnt` do.
 so one with exclusive accesses or floating point has no effects.
 
 Some flags keep the comparison by which the specification computes them: those of
-sums with a carry input, of comparisons with a shifted or extended register, and of
-`add` with the same register twice. RFLAGS stays the concatenation of its bits.
+comparisons with a shifted or extended register, of `sbb` with an immediate other
+than 0, and of `add` with the same register twice. RFLAGS stays the concatenation of
+its bits.
+
+**Carries.** An instruction that adds with a carry computes
+`x + (y + (0#63 ++ BitVec.ofBool c))` and the carry `addCarry x y c`, and one that
+subtracts with a borrow computes `x - (y + (0#63 ++ BitVec.ofBool b))` and
+`subBorrow x y b`. The carry flag of Arm is the opposite of the borrow, so
+`sbcs` has `b` as `!s.PSTATE.C`. `addOverflow` and `subOverflow` are the signed
+overflows. `Isakit.Carry` has the facts about them.
+
+* `isakit_words` rewrites the sum, the difference, `addCarry`, and `subBorrow` of
+  appends such as `x₁ ++ x₀` to the words and the flags that a chain of these
+  instructions computes. State the carry of a long sum as `addCarry a b false`, which
+  `addCarry_false` relates to `a + b < a`.
+* `toNat_add_carry` and `toNat_sub_borrow` state an instruction as an equation of
+  natural numbers, such as `r + 2 ^ 64 * carry = x + y + c`, and `toNat_add_lt` and
+  `toNat_sub_lt` the first one of a chain.
 
 ## Running the program
 

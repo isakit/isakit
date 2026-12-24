@@ -3,6 +3,7 @@ import Increment
 import Twice
 import Take
 import Save
+import SubWords
 
 /-!
 Proofs with the program logic about two functions that follow the System V
@@ -16,6 +17,7 @@ isakit_effects Increment
 isakit_effects Twice
 isakit_effects Take
 isakit_effects Save
+isakit_effects SubWords
 
 /-- `increment` returns its argument plus one. -/
 theorem increment_spec (base n : BitVec 64) :
@@ -155,6 +157,28 @@ theorem stosb {base : BitVec 64} {s : State} {e : MemEnv} {v : BitVec 8} {R : As
   isakit_step
   exact .done ⟨by isakit_simp, by isakit_simp, by isakit_simp, by isakit_simp, h⟩
 
+/-- `sub_words` subtracts numbers of 256 bits, and RAX has all bits set when the
+difference borrows. -/
+theorem sub_words_spec {base : BitVec 64} {s : State} {e : MemEnv}
+    (h_pc : s.RIP = base) (h_run : Running s) :
+    let a := s.GPR 1#5 ++ s.GPR 2#5 ++ s.GPR 6#5 ++ s.GPR 7#5
+    let b := s.GPR 11#5 ++ s.GPR 10#5 ++ s.GPR 9#5 ++ s.GPR 8#5
+    Reaches (SubWords.code base) (fun y =>
+      y.1.GPR 1#5 ++ y.1.GPR 2#5 ++ y.1.GPR 6#5 ++ y.1.GPR 7#5 = a - b ∧
+      y.1.GPR 0#5 = if subBorrow a b false = true then 0xffffffffffffffff#64 else 0#64)
+      (s, e) := by
+  intro a b
+  isakit_step 5
+  refine .done ⟨?_, ?_⟩
+  · simp only [a, b]
+    isakit_words
+    simp
+  · simp only [a, b]
+    isakit_words
+    isakit_simp
+    generalize subBorrow _ _ _ = c
+    cases c <;> rfl
+
 /-- A store needs memory that the program may write. -/
 example {base v : BitVec 64} {s : State} {e : MemEnv} {post : State × MemEnv → Prop}
     (h_pc : s.RIP = base + 14#64) (h_run : Running s) (h_user : User (s.GPR 2#5) 8)
@@ -168,3 +192,4 @@ example {base v : BitVec 64} {s : State} {e : MemEnv} {post : State × MemEnv �
 #check Twice.effect_c78948
 
 #print axioms program_spec
+#print axioms sub_words_spec

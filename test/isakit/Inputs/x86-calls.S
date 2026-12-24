@@ -41,3 +41,13 @@ save:
   rep stosb
   ret
   .size save, .-save
+
+  .type sub_words, @function
+sub_words:
+  sub rdi, r8
+  sbb rsi, r9
+  sbb rdx, r10
+  sbb rcx, r11
+  sbb rax, rax
+  ret
+  .size sub_words, .-sub_words
