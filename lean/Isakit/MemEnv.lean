@@ -108,6 +108,13 @@ theorem stored_of_covers {e : MemEnv} {a : BitVec 64} {w : Nat} {v : BitVec w}
     e.chosen.choices i = e.choices (i + 1) := rfl
 @[isakit_exec] theorem safe_chosen : e.chosen.safe = e.safe := rfl
 
+/-! A choice commutes with an access, so that the choices are last. -/
+
+@[isakit_effect] theorem loaded_chosen :
+    e.chosen.loaded a w = (e.loaded a w).chosen := rfl
+@[isakit_effect] theorem stored_chosen :
+    e.chosen.stored a w v = (e.stored a w v).chosen := rfl
+
 end
 
 end MemEnv

@@ -901,13 +901,18 @@ bool Emitter::emitRegionOp(Operation &op, unsigned indent) {
     return body(ifOp.getElseRegion(), indent + 4);
   }
   auto sw = cast<scf::IndexSwitchOp>(op);
-  line(indent + 2, "match " + operand(sw.getArg()) + " with");
+  // Conditions, which simp reduces in the same way as those of scf.if.
+  std::string prefix;
   for (auto [value, region] : llvm::zip(sw.getCases(), sw.getCaseRegions())) {
-    line(indent + 2, "| " + std::to_string(value) + " =>");
+    line(indent + 2, prefix + "if " + operand(sw.getArg()) + " = " +
+                         std::to_string(uint64_t(value)) + " then");
     if (!body(region, indent + 4))
       return false;
+    prefix = "else ";
   }
-  line(indent + 2, "| _ =>");
+  if (prefix.empty())
+    return body(sw.getDefaultRegion(), indent + 2);
+  line(indent + 2, "else");
   return body(sw.getDefaultRegion(), indent + 4);
 }
 
@@ -1327,7 +1332,8 @@ void Emitter::emitRegisters(llvm::raw_ostream &os) {
                  {"rip", "s.RIP"},
                  {"rflags", "s.RFLAGS"},
                  {"ready", "(s.Repeat_String_Operation = false ∧ "
-                           "s.MSRLIST__In_Process = false)"}};
+                           "s.MSRLIST__In_Process = false)"},
+                 {"idle", "(s.MSRLIST__In_Process = false)"}};
     change({"GPR",
             "RIP",
             "RFLAGS",
@@ -1366,6 +1372,8 @@ void Emitter::emitRegisters(llvm::raw_ostream &os) {
   os << "instance registers : " << name << " State where\n";
   for (auto &[field, value] : registers)
     os << "  " << field << " s := " << value << "\n";
+  if (arch == "X86")
+    os << "  idle_of_ready _ h := h.2\n";
   os << "\n";
   for (auto &[field, value] : registers)
     os << "@[isakit_exec] theorem registers_" << field << " (s : State) :\n    "

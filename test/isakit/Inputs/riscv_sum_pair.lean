@@ -32,4 +32,16 @@ theorem sum_pair_spec (base : BitVec 64) (s : State) (e : MemEnv)
     ⟨⟨h_safe, h_read.part (by bv_omega)⟩, h_read.part (by bv_omega)⟩, h_write⟩
   exact Memory.read_write_same _ _ _ _ (by decide) (by decide)
 
+isakit_effects Prog
+
+/-- The same with the program logic, up to the return. -/
+theorem sum_pair_reaches {base x y z : BitVec 64} {s : State} {e : MemEnv} {R : Assertion}
+    (h_pc : s.PC = base) (h_a0 : s.x10.extractLsb' 0 3 = 0#3)
+    (h_a1 : s.x11.extractLsb' 0 3 = 0#3)
+    (h : e ⊨ (s.x10 ↦[64] x) ⋆ (s.x10 + 8#64 ↦[64] y) ⋆ (s.x11 ↦[64] z) ⋆ R) :
+    Reaches (code base) (fun r => r.1.PC = base + 8#64 ∧
+      (r.2 ⊨ (s.x10 ↦[64] x) ⋆ (s.x10 + 8#64 ↦[64] y) ⋆ (s.x11 ↦[64] x + y) ⋆ R)) (s, e) := by
+  isakit_step 4
+  exact .done ⟨rfl, by sep_exact h⟩
+
 end Prog

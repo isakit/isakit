@@ -1,0 +1,12 @@
+; The command isakit_effects assumes a case of an instruction only when the other
+; case cannot retire, and warns when it finds no conditions.
+; REQUIRES: lean
+; RUN: cd %isakit_lean && %lean %S/Inputs/effects.lean | FileCheck %s
+
+; Five accesses that depend on data exceed the number of cases.
+; CHECK-DAG: Model.step_1 has no effect theorem: no condition was found
+; CHECK-DAG: Model.step_4 has no effect theorem: the instruction does not retire
+
+; CHECK: Model.effect_2 (s : ModelState.State) (e : MemEnv)
+; CHECK-NEXT: (h1 : (s.R 1#5).getLsbD 0 = true → BitVec.extractLsb' 0 3 (s.R 2#5) = 0#3)
+; CHECK: Model.effect_3 (s : ModelState.State) (e : MemEnv) (h1 : s.R 7#5 = 0#64) :

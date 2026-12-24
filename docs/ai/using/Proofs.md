@@ -75,6 +75,48 @@ When the specification defines an operation itself, such as a carry-less
 product, prove once that it equals the model's form (`Isakit.clmul` with
 `Isakit.clmul_eq_foldl`) and add that equation to the simp set.
 
+## Instruction effects
+
+`isakit_effects M` proves a theorem `M.effect_<instruction>` for every
+instruction of the model `M`, which gives the state and the environment after it,
+and adds it to `isakit_exec`. It does not need a rule for each mnemonic. It
+reduces the root of the instruction with `isakit_exec` and `isakit_effect`, and
+assumes each condition without which the instruction does not retire. A condition
+that matters in one case only is assumed for that case. For
+`subs x2, x2, #1` and a conditional branch to the start of a loop it proves the
+following, without the fields that do not change.
+
+```lean
+effect_f1000442 (s) (e) : wf1000442 s e 0xf1000442#32 = ⟨.Retired, { s with
+  R := update s.R 2#5 (s.R 2#5 - 1#64),
+  PSTATE := { N := (s.R 2#5 - 1#64).msb, Z := s.R 2#5 - 1#64 == 0#64,
+              C := decide (1#64 ≤ s.R 2#5), V := (s.R 2#5).ssubOverflow 1#64 } }, e⟩
+effect_54ffffa1 (s) (e)
+  (h1 : s.PSTATE.Z = false → (s.PC - 12#64).extractLsb' 55 9 = 0#9) : ...
+```
+
+A theorem has the conditions as hypotheses, such as a branch target without a
+tag, a stack pointer that is a multiple of 16, or a canonical address
+(`X86.canonical`, which `X86.User.canonical_add` proves for user memory). `assuming` adds
+predicates of the state to every theorem, such as the byte order of memory
+accesses.
+
+```lean
+isakit_effects CopyWord assuming fun s => s.SCTLR_EL1.getLsbD 24 = false
+```
+
+A model with the registers of the System V convention assumes `X86.Running`. An
+iteration of a repeated string instruction assumes `X86.Repeating`, which holds
+between the iterations too and follows from `X86.Running`. The command warns about an instruction without a theorem and says why. An instruction
+may not retire, such as a vector instruction when the configuration disables the
+vector unit, or exceed the limits of simp, as the 64-bit `clz` and `tzcnt` do.
+`set_option maxHeartbeats` applies to each instruction. A model needs `memoryEnv`,
+so one with exclusive accesses or floating point has no effects.
+
+Some flags keep the comparison by which the specification computes them: those of
+sums with a carry input, of comparisons with a shifted or extended register, and of
+`add` with the same register twice. RFLAGS stays the concatenation of its bits.
+
 ## Running the program
 
 A straight-line function runs with one `simp only` call over `run`, `stepi`,
@@ -226,8 +268,37 @@ cover arguments and results on the stack or the registers of SVE and SME, and
 they accept a function that stores below SP, which AAPCS64 forbids and the
 System V convention allows for 128 bytes. RISC-V has no such definition.
 
-State the instructions that compute flags or branches as lemmas in natural terms
-before running them, such as the flags of `subs x2, x2, #1` in terms of
+**Steps.** `isakit_step` runs the instruction at the PC in a goal
+`Reaches c post (s, e)`, and `isakit_step n` runs `n` of them. `c` is the `code`
+of a model or contains it by a hypothesis, and the model needs its
+`isakit_effects`.
+
+* The hypotheses of the goal simplify the state, so an equation for the PC finds
+  the instruction and one for a register replaces it.
+* An equation of the hypotheses rewrites a register or a value in memory when one
+  side is one, and otherwise its left side.
+* A load takes its value from a hypothesis `e ⊨ P`, and a store changes it. The
+  assertion needs a part with the address and the size of the access, written as
+  `pointsTo` or `owned`, so divide a larger part first. An address may differ in
+  form when `bv_omega` or `bv_decide` proves that it is equal, as
+  `a + i <<< 3` and `a + 8#64 * i` are.
+* A store or an undefined flag gives a new environment with the name of the old one.
+  Of the old one only what `e ⊨ P` says is kept, and not, for example, that
+  `e.choices` are the same.
+* `isakit_side` proves the conditions of the instruction from the hypotheses, and
+  `macro_rules` can extend it. A condition that it does not prove becomes a goal
+  `side`.
+* After a conditional branch the PC is an `if`, and the next step needs a
+  hypothesis that decides it, such as `s.R 1#5 < s.R 2#5` after `cmp x1, x2`.
+  `by_cases` gives one for each case.
+
+`isakit_simp` brings the goal, or hypotheses with `at`, to the same form, and
+`isakit_preserved` proves `Preserved s s'` when `s'` consists of updates of `s`.
+At a call, apply the specification of the callee with `Reaches.seq`, as the
+examples do.
+
+Without `isakit_effects`, state the instructions that compute flags or branches as
+lemmas in natural terms before running them, such as the flags of `subs x2, x2, #1` in terms of
 `s.R 2#5 - 1#64`. A branch on the form of the specification, which adds the
 complement of the operand, makes `simp` reduce a large literal in unary and
 exceed the recursion limit.
@@ -247,8 +318,11 @@ exceed the recursion limit.
 
 ## Checking the result
 
-Proofs do not use `sorry`. `bv_decide` and `native_decide` rely on
-`Lean.ofReduceBool`, so check main theorems with `#print axioms` to make sure no
-other axioms appear. Before proving, run the model on test vectors in a
+Proofs do not use `sorry`. `bv_decide` and `native_decide` run compiled
+code, for which each use adds an axiom with `_native.bv_decide` or
+`_native.native_decide` in its name. Lemmas of the library that use `bv_decide`,
+such as `Isakit.Effect.branch_target`, add theirs. Check main theorems with
+`#print axioms` to make sure that no axioms other than these, `propext`,
+`Classical.choice`, and `Quot.sound` appear. Before proving, run the model on test vectors in a
 `Test.lean` file with `#guard` to confirm that the specification and the
 memory layout assumptions are right.

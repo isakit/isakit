@@ -9,3 +9,17 @@ a branch.
 -/
 
 register_simp_attr isakit_exec
+
+/-!
+The simp set `isakit_effect` holds the lemmas and simprocs that, with those of
+`isakit_exec`, reduce an instruction to its effect on the state.
+-/
+
+register_simp_attr isakit_effect
+
+/-!
+The simp set `isakit_assume` holds lemmas whose hypotheses the command
+`isakit_effects` assumes, as conditions that a program satisfies.
+-/
+
+register_simp_attr isakit_assume

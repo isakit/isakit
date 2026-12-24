@@ -193,6 +193,8 @@ namespace of the state besides that of the model.
 | `Isakit.AArch64`, `Isakit.X86` | functions that follow AAPCS64 and the System V calling convention |
 | `Isakit.Clmul` | `clmul w a b`, the carry-less product at width `w`, with linearity lemmas and `clmul_eq_foldl` |
 | `Isakit.Attr`, `Isakit.Exec` | the `isakit_exec` simp set and its model-independent lemmas |
+| `Isakit.Arith`, `Isakit.Effect` | the `isakit_effect` simp set and the command `isakit_effects` (see [Proofs.md](Proofs.md#instruction-effects)) |
+| `Isakit.Step` | the tactics `isakit_step`, `isakit_simp`, and `isakit_preserved` (see [Proofs.md](Proofs.md#program-logic)) |
 | `Isakit.Decode` | the tactic `isakit_decode`, which proves the `fetch_<offset>` and `step_<word>` lemmas |
 | `Isakit.Tape` | a test environment that answers cuts from a list of numbers |
 

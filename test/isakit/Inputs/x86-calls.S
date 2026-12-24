@@ -18,3 +18,26 @@ increment_twice:
   add rsp, 8
   ret
   .size increment_twice, .-increment_twice
+
+  .type take, @function
+take:
+  xor eax, eax
+  cmp rsi, rdi
+  jae 1f
+  mov rax, [rdx]
+  test rax, rax
+  mov [rdx], rsi
+1:
+  ret
+  .size take, .-take
+
+  .type save, @function
+save:
+  push rbx
+  mov rbx, rdi
+  cmovb rdi, rsi
+  mov [rdx + rcx * 8], rdi
+  pop rbx
+  rep stosb
+  ret
+  .size save, .-save

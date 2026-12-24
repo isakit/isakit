@@ -55,5 +55,15 @@
 ; MODEL: theorem code_run
 ; MODEL: theorem code_none
 
+; AXIOMS-NOT: does not retire
+; AXIOMS: Copy.effect_f1000442 (s : State) (e : MemEnv) :
+; AXIOMS: R := update s.R (2#5) (s.R 2#5 - 1#64)
+; AXIOMS: N := (s.R 2#5 - 1#64).msb, Z := s.R 2#5 - 1#64 == 0#64, C := decide (1#64 ≤ s.R 2#5),
+; AXIOMS-NEXT: V := (s.R 2#5).ssubOverflow 1#64 }
+; AXIOMS: Copy.effect_54ffffa1 (s : State) (e : MemEnv) (h1 : s.PSTATE.Z = false → BitVec.extractLsb' 55 9 (s.PC - 12#64) = 0#9) :
+; AXIOMS: PC := if s.PSTATE.Z = true then s.PC else s.PC - 12#64
+; AXIOMS: CopyWord.effect_a9bf7bfd (s : State) (e : MemEnv) (a1 : s.SCTLR_EL1.getLsbD 24 = false)
+; AXIOMS-NEXT: (h1 : s.SCTLR_EL1.getLsbD 4 = true → BitVec.extractLsb' 0 4 s.SP_EL0 = 0#4) :
+; AXIOMS: env := e.stored (s.SP_EL0 - 16#64) 128 (s.R 30#5 ++ s.R 29#5) }
 ; AXIOMS: 'CopyWord.program_spec' depends on axioms
 ; AXIOMS-NOT: sorryAx

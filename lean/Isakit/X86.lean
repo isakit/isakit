@@ -18,6 +18,9 @@ class Registers (σ : Type) where
   rflags : σ → BitVec 64
   /-- The processor is between two instructions. -/
   ready : σ → Prop
+  /-- No instruction other than a repeated string instruction is in progress. -/
+  idle : σ → Prop
+  idle_of_ready : ∀ s, ready s → idle s
   /-- The control registers, as the state with default values in place of the
   other registers of the class, the vector and mask registers, the status bits of
   MXCSR, and the state of the instruction in progress. -/
@@ -46,6 +49,24 @@ theorem User.canonical {a : BitVec 64} {n : Nat} (h : User a n) (hn : 0 < n) :
     omega
   constructor <;> bv_decide
 
+/-- Whether an address is canonical, so that an access to it does not fault. -/
+def canonical (a : BitVec 64) : Bool :=
+  a.extractLsb' 47 17 == 0#17 || a.extractLsb' 47 17 == 0x1ffff#17
+
+@[isakit_effect] theorem canonical_test (a : BitVec 64) :
+    (if a.getLsbD 47 = false then a.extractLsb' 48 16 == 0#16
+      else a.extractLsb' 48 16 == 0xffff#16) = canonical a := by
+  unfold canonical
+  bv_decide
+
+theorem User.canonical_add {a : BitVec 64} {n : Nat} (h : User a n) (k : BitVec 64)
+    (hk : k.toNat < n) : X86.canonical (a + k) = true := by
+  have h' : a + k < 0x800000000000#64 := by
+    simp only [User] at h
+    bv_omega
+  unfold X86.canonical
+  bv_decide
+
 /-- The processor runs user code: it is between two instructions, and the trap,
 direction, and alignment check flags are clear. -/
 structure Running (s : σ) : Prop where
@@ -53,6 +74,27 @@ structure Running (s : σ) : Prop where
   trap : (rflags s).getLsbD 8 = false
   direction : (rflags s).getLsbD 10 = false
   align : (rflags s).getLsbD 18 = false
+
+/-- The processor runs user code as in `Running`, and may be between two
+iterations of a repeated string instruction. -/
+structure Repeating (s : σ) : Prop where
+  idle : idle s
+  trap : (rflags s).getLsbD 8 = false
+  direction : (rflags s).getLsbD 10 = false
+  align : (rflags s).getLsbD 18 = false
+
+theorem Running.repeating {s : σ} (h : Running s) : Repeating s :=
+  ⟨idle_of_ready s h.ready, h.trap, h.direction, h.align⟩
+
+@[isakit_effect] theorem repeating_iff (s : σ) : Repeating s ↔
+    idle s ∧ (rflags s).getLsbD 8 = false ∧ (rflags s).getLsbD 10 = false ∧
+      (rflags s).getLsbD 18 = false :=
+  ⟨fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩, fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩⟩
+
+@[isakit_effect] theorem running_iff (s : σ) : Running s ↔
+    ready s ∧ (rflags s).getLsbD 8 = false ∧ (rflags s).getLsbD 10 = false ∧
+      (rflags s).getLsbD 18 = false :=
+  ⟨fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩, fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩⟩
 
 /-- What a function assumes of the registers when it is called to return to
 `ret` with `stack` bytes below the return address. -/

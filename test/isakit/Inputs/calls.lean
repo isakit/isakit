@@ -29,55 +29,25 @@ theorem Same.preserved {s s' : State} (h : Same s s') : Preserved s s' where
   v i _ _ := by simp only [registers_v, h.Z]
   control := h.control
 
+isakit_effects Copy
+isakit_effects CopyWord assuming fun s => s.SCTLR_EL1.getLsbD 24 = false
+
 namespace Copy
 
-/-! The effects of the instructions that compute flags or branches. -/
+/-- A load needs a part of the memory, and the tactic fails without one. -/
+example {base : BitVec 64} {s : State} {e : MemEnv} {post : State × MemEnv → Prop}
+    (h_pc : s.PC = base + 4#64) (h_post : ∀ y, post y) (h : e ⊨ s.R 0#5 ↦[8] 0#8) :
+    Reaches (code base) post (s, e) := by
+  fail_if_success isakit_step
+  exact .done (h_post _)
 
-theorem cbz (s : State) (e : MemEnv)
-    (h : (s.PC + 20#64).extractLsb' 55 9 = 0#9) :
-    wb40000a2 s e 0xb40000a2#32 =
-      ⟨.Retired, { s with
-        PC := if s.R 2#5 == 0#64 then s.PC + 20#64 else s.PC,
-        Branchtypetaken :=
-          if s.R 2#5 == 0#64 then .BranchType_DIR else s.Branchtypetaken }, e⟩ := by
-  unfold wb40000a2
-  simp only [Result.mk.injEq, State.mk.injEq, true_and, and_true]
-  bv_decide
-
-theorem subs (s : State) (e : MemEnv) :
-    wf1000442 s e 0xf1000442#32 =
-      ⟨.Retired, { s with
-        PSTATE.C := 1#64 ≤ s.R 2#5, PSTATE.N := (s.R 2#5 - 1#64).msb,
-        PSTATE.V := s.R 2#5 == 0x8000000000000000#64,
-        PSTATE.Z := s.R 2#5 - 1#64 == 0#64,
-        R := update s.R 2#5 (s.R 2#5 - 1#64) }, e⟩ := by
-  have h : ∀ a b : BitVec 64, a = b → update s.R 2#5 a = update s.R 2#5 b :=
-    fun _ _ h => by rw [h]
-  unfold wf1000442
-  simp only [Result.mk.injEq, State.mk.injEq, S_PSTATE.mk.injEq, true_and, and_true]
-  refine ⟨h _ _ ?_, ?_, ?_, ?_, ?_⟩ <;> bv_decide
-
-theorem bne (s : State) (e : MemEnv)
-    (h : (s.PC - 12#64).extractLsb' 55 9 = 0#9) :
-    w54ffffa1 s e 0x54ffffa1#32 =
-      ⟨.Retired, { s with
-        PC := if s.PSTATE.Z then s.PC else s.PC - 12#64,
-        Branchtypetaken :=
-          if s.PSTATE.Z then s.Branchtypetaken else .BranchType_DIR }, e⟩ := by
-  unfold w54ffffa1
-  simp only [Result.mk.injEq, State.mk.injEq, true_and, and_true]
-  bv_decide
-
-theorem ret (s : State) (e : MemEnv) (h : (s.R 30#5).extractLsb' 55 9 = 0#9) :
-    wd65f03c0 s e 0xd65f03c0#32 =
-      ⟨.Retired, { s with
-        BTypeNext := 0#2, Branchtypetaken := .BranchType_RET, PC := s.R 30#5 }, e⟩ := by
-  unfold wd65f03c0
-  simp only [Result.mk.injEq, State.mk.injEq, true_and, and_true]
-  bv_decide
-
-theorem low_byte (b : BitVec 8) : BitVec.extractLsb' 0 8 (0#56 ++ b) = b := by
-  bv_decide
+/-- A condition that does not follow from the hypotheses becomes a goal. -/
+example {base : BitVec 64} {s : State} {e : MemEnv} (h_pc : s.PC = base + 20#64)
+    (h : ∀ r : BitVec 64, r = s.R 30#5 → r.extractLsb' 55 9 = 0#9) :
+    Reaches (code base) (fun y => y.1.PC = s.R 30#5) (s, e) := by
+  isakit_step
+  case side => exact h _ rfl
+  exact .done rfl
 
 /-- An iteration copies a byte, and leaves the loop after the last one. -/
 theorem iteration {base : BitVec 64} (h_base : base < 0x7fffffffff0000#64)
@@ -85,21 +55,16 @@ theorem iteration {base : BitVec 64} (h_base : base < 0x7fffffffff0000#64)
     (h_pc : s.PC = base + 4#64)
     (h : e ⊨ pointsTo (s.R 1#5) 8 b writable ⋆ (s.R 0#5 ↦[8] d) ⋆ R) :
     Reaches (code base) (fun y =>
-      y.1.PC = (if s.R 2#5 - 1#64 = 0#64 then base + 20#64 else base + 4#64) ∧
+      y.1.PC = (if s.R 2#5 = 1#64 then base + 20#64 else base + 4#64) ∧
       y.1.R 0#5 = s.R 0#5 + 1#64 ∧ y.1.R 1#5 = s.R 1#5 + 1#64 ∧
       y.1.R 2#5 = s.R 2#5 - 1#64 ∧ Same s y.1 ∧
       (y.2 ⊨ pointsTo (s.R 1#5) 8 b writable ⋆ (s.R 0#5 ↦[8] b) ⋆ R)) (s, e) := by
-  have h_target : (base + 4#64).extractLsb' 55 9 = 0#9 := by bv_decide
-  obtain ⟨h_read, h_loaded⟩ := h.load
-  have h_dst : e ⊨ (s.R 0#5 ↦[8] d) ⋆ pointsTo (s.R 1#5) 8 b writable ⋆ R := by sep_exact h
-  refine code_run (n := 4) (by
-    simp only [run, stepi, stepAdvance, isakit_exec, h_pc, w38401423, w38001403,
-      subs, bne, h_read, h_loaded, h_target, low_byte]
-    rfl) ?_
+  isakit_step 4
   refine .done ⟨rfl, rfl, rfl, rfl, ⟨fun i hi => ?_, rfl, rfl, rfl⟩, ?_⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hi
     simp [hi]
-  · sep_exact h_dst.store b
+  · isakit_simp
+    sep_exact h
 
 /-- The loop copies the bytes at `x1` to `x0`. The bytes that it has copied are
 in `R`. -/
@@ -125,7 +90,7 @@ theorem loop {base : BitVec 64} (h_base : base < 0x7fffffffff0000#64)
     dsimp only at *
     have h_count₁ : s₁.R 2#5 = BitVec.ofNat 64 l.length := by
       rw [h2, h_count]; bv_omega
-    rw [← h2, h_count₁] at h_pc₁
+    rw [h_count] at h_pc₁
     rw [bytes_cons (s.R 1#5) b l _ (by omega), bytes_cons (s.R 0#5) b l _ (by omega),
       bytes_singleton, bytes_singleton]
     obtain _ | ⟨c, l⟩ := l
@@ -163,25 +128,18 @@ theorem copy_spec {base : BitVec 64} (h_base : base < 0x7fffffffff0000#64)
           owned (Registers.sp s - BitVec.ofNat 64 0) 0 ⋆ R)) (s', e') := by
     intro s' e' h_pc' h_same h'
     have h_lr : s'.R 30#5 = r := (h_same.R _ (by decide)).trans h_link
-    refine code_run (n := 1) (by
-      simp only [run, stepi, stepAdvance, isakit_exec, h_pc', ret, h_lr, h_canonical]
-      rfl) ?_
+    isakit_step
     exact .done ⟨rfl, Same.preserved ⟨h_same.R, h_same.SP, h_same.Z, h_same.control⟩, by sep_exact h'⟩
   by_cases h_empty : l = []
   · subst h_empty
     obtain rfl := List.length_eq_zero_iff.mp h_old
     have h2 : s.R 2#5 = 0#64 := h_count
-    refine code_run (n := 1) (by
-      simp only [run, stepi, stepAdvance, isakit_exec, h_pc, cbz, h_target, h2]
-      rfl) ?_
+    isakit_step
     exact finish _ _ rfl ⟨fun _ _ => rfl, rfl, rfl, rfl⟩ (by sep_exact h)
-  · have h2 : ¬ s.R 2#5 = 0#64 := by
+  · have h2 : ¬ BitVec.ofNat 64 l.length = 0#64 := by
       have := List.length_pos_iff.mpr h_empty
-      rw [h_count]
       bv_omega
-    refine code_run (n := 1) (by
-      simp only [run, stepi, stepAdvance, isakit_exec, h_pc, cbz, h_target, h2]
-      rfl) ?_
+    isakit_step
     refine Reaches.seq (loop h_base writable l old _ _ (owned (s.SP_EL0 - 0#64) 0 ⋆ R) h_empty
       h_old h_len rfl h_count (by sep_exact h)) ?_
     rintro ⟨s₁, e₁⟩ ⟨h_pc₁, h_same, h₁⟩
@@ -190,51 +148,6 @@ theorem copy_spec {base : BitVec 64} (h_base : base < 0x7fffffffff0000#64)
 end Copy
 
 namespace CopyWord
-
-/-! The stack accesses, when SP is aligned to 16 bytes and memory accesses are
-little-endian, as bit 24 of SCTLR_EL1 decides. -/
-
-theorem stp (s : State) (e : MemEnv) (h : s.SP_EL0.extractLsb' 0 4 = 0#4)
-    (h_little : s.SCTLR_EL1.getLsbD 24 = false) :
-    wa9bf7bfd s e 0xa9bf7bfd#32 =
-      ⟨.Retired, { s with SP_EL0 := s.SP_EL0 - 16#64 },
-        e.stored (s.SP_EL0 - 16#64) 128 (s.R 30#5 ++ s.R 29#5)⟩ := by
-  have h' : (s.SP_EL0 != s.SP_EL0 - (0#60 ++ s.SP_EL0.extractLsb' 0 4)) = false := by
-    rw [h]; bv_decide
-  cases hs : s.SCTLR_EL1.getLsbD 4 <;>
-    simp only [wa9bf7bfd, isakit_exec, h', hs, h_little] <;> rfl
-
-theorem ldp {s : State} {e : MemEnv} {x y : BitVec 64}
-    (h : s.SP_EL0.extractLsb' 0 4 = 0#4)
-    (h_little : s.SCTLR_EL1.getLsbD 24 = false)
-    (h_read : e.mem.read s.SP_EL0 128 = y ++ x) :
-    wa8c17bfd s e 0xa8c17bfd#32 =
-      ⟨.Retired, { s with SP_EL0 := s.SP_EL0 + 16#64,
-                          R := update (update s.R 29#5 x) 30#5 y },
-        e.loaded s.SP_EL0 128⟩ := by
-  have h' : (s.SP_EL0 != s.SP_EL0 - (0#60 ++ s.SP_EL0.extractLsb' 0 4)) = false := by
-    rw [h]; bv_decide
-  have low : BitVec.extractLsb' 0 64 (y ++ x) = x := by bv_decide
-  have high : BitVec.extractLsb' 64 64 (y ++ x) = y := by bv_decide
-  cases hs : s.SCTLR_EL1.getLsbD 4 <;>
-    simp only [wa8c17bfd, isakit_exec, h', hs, h_little, h_read, low, high] <;> rfl
-
-theorem bl (s : State) (e : MemEnv) (h : (s.PC - 32#64).extractLsb' 55 9 = 0#9) :
-    w97fffff8 s e 0x97fffff8#32 =
-      ⟨.Retired, { s with
-        Branchtypetaken := .BranchType_DIRCALL, PC := s.PC - 32#64,
-        R := update s.R 30#5 (s.PC + 4#64) }, e⟩ := by
-  unfold w97fffff8
-  simp only [Result.mk.injEq, State.mk.injEq, true_and, and_true]
-  bv_decide
-
-theorem ret (s : State) (e : MemEnv) (h : (s.R 30#5).extractLsb' 55 9 = 0#9) :
-    wd65f03c0 s e 0xd65f03c0#32 =
-      ⟨.Retired, { s with
-        BTypeNext := 0#2, Branchtypetaken := .BranchType_RET, PC := s.R 30#5 }, e⟩ := by
-  unfold wd65f03c0
-  simp only [Result.mk.injEq, State.mk.injEq, true_and, and_true]
-  bv_decide
 
 /-- `copy_word` copies the 8 bytes at `x1` to `x0` with a call of `copy`, in any
 code that contains both functions. It restores the frame pointer and the return
@@ -265,12 +178,9 @@ theorem copy_word_spec {c : Code State} {base : BitVec 64}
       y.1.SP_EL0 = s.SP_EL0 - 16#64 ∧ y.1.Z = s.Z ∧
       Registers.control y.1 = Registers.control s ∧
       (y.2 ⊨ (s.SP_EL0 - 16#64 ↦[128] r ++ s.R 29#5) ⋆ bytes src l writable ⋆
-        bytes dst old ⋆ R)) (.contains h_code ?_) ?_
-  · refine code_run (n := 3) (by
-      simp only [run, stepi, stepAdvance, isakit_exec, h_pc, stp, h_aligned, h_little,
-        wd2800102, bl, h_target]
-      rfl) ?_
-    exact .done ⟨rfl, rfl, rfl, rfl, rfl, by rw [← h_link]; exact h.store _⟩
+        bytes dst old ⋆ R)) ?_ ?_
+  · isakit_step 3
+    exact .done ⟨rfl, rfl, rfl, rfl, rfl, by sep_exact h⟩
   rintro ⟨s₁, e₁⟩ ⟨h_pc₁, h_R₁, h_SP₁, h_Z₁, h_control₁, h₁⟩
   dsimp only at *
   refine Reaches.seq (((Copy.copy_spec (by bv_omega) dst src writable l old (by omega)
@@ -292,12 +202,7 @@ theorem copy_word_spec {c : Code State} {base : BitVec 64}
   simp only [isakit_exec, h_SP₁] at h_pc₂ h_SP₂ h_x h_v h₂
   have h₃ : e₂ ⊨ (s.SP_EL0 - 16#64 ↦[128] r ++ s.R 29#5) ⋆ bytes src l writable ⋆
       bytes dst l ⋆ R := by sep_exact h₂
-  obtain ⟨h_read, h_loaded⟩ := h₃.load
-  have h_aligned₂ : (s.SP_EL0 - 16#64).extractLsb' 0 4 = 0#4 := by bv_decide
-  refine .contains h_code (code_run (n := 2) (by
-    simp only [run, stepi, stepAdvance, isakit_exec, h_pc₂, h_SP₂, ldp (x := s.R 29#5)
-      (y := r), h_aligned₂, h_little₂, h_read, h_loaded, ret, h_canonical]
-    rfl) ?_)
+  isakit_step 2
   refine .done ⟨rfl, ⟨by simp only [isakit_exec], fun i a b => ?_, fun i a b => ?_,
     h_pres.control.trans h_control₁⟩, ?_⟩
   · have hi : i ≠ 30#5 := by bv_omega
@@ -325,5 +230,10 @@ theorem program_spec {base : BitVec 64} (h_low : 24#64 ≤ base)
   · exact .inl (code_none (by bv_omega))
 
 end CopyWord
+
+-- The hypotheses that the effects assume, and flags in terms of the operands.
+#check Copy.effect_f1000442
+#check Copy.effect_54ffffa1
+#check CopyWord.effect_a9bf7bfd
 
 #print axioms CopyWord.program_spec
