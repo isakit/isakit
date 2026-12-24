@@ -89,7 +89,9 @@ with selection.
   function of an AArch64, RISC-V, or x86-64 ELF file and adds the program
   definitions to a Lean model (see [Lean.md](Lean.md)), or makes the steps of
   an SMT-LIB relation fetch the instructions of the program (see
-  [SMT.md](SMT.md)). `--symbol` may be repeated for functions of one section.
+  [SMT.md](SMT.md)). They replace the `encodings` and `functions` of the
+  configuration, and `--select` adds other encodings. `--symbol` may be
+  repeated for functions of one section.
 
 Marking many encoding bits free gives a larger model. Fix the bits you do not
 need to vary.

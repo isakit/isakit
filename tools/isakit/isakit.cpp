@@ -717,12 +717,23 @@ selectInstruction(isakit::spec::Config &config,
   return alone.roots.front().encodingName;
 }
 
+/// Adds the selections of --select to the configuration. The instructions of
+/// --program and these selections replace those that the configuration has.
+static void addSelections(isakit::spec::Config &config) {
+  if (!programFilename.empty()) {
+    config.selections.clear();
+    config.roots.clear();
+  }
+  for (const std::string &selector : selections)
+    config.selections.push_back({selector, ""});
+}
+
 /// Reads the functions of --program and adds a selection of each distinct
 /// instruction to the configuration. The functions share a section, and the
 /// offset of an instruction is from the address of the first function given.
 /// The selection of an instruction fixes the bits that it occupies in its
-/// window. An instruction that a root of the configuration already decodes
-/// keeps that root. In a tree of variable-length instructions whose encodings
+/// window. An instruction that a root of --select already decodes keeps that
+/// root. In a tree of variable-length instructions whose encodings
 /// all have one function, which decodes the whole window as X86::Execute
 /// does, an instruction that selects no encoding and that no excluded pattern
 /// of the configuration matches has a root of that function, which runs the
@@ -1033,8 +1044,7 @@ static int printList() {
       return error(toString(read.takeError()));
     config = std::move(*read);
   }
-  for (const std::string &selector : selections)
-    config.selections.push_back({selector, ""});
+  addSelections(config);
   if (!programSymbols.empty() && programFilename.empty())
     return error("--symbol requires --program");
   std::vector<isakit::lean::Instruction> instructions;
@@ -1799,8 +1809,8 @@ int main(int argc, char **argv) {
              hasInstructions()) {
     config.emplace();
   }
-  for (const std::string &selector : selections)
-    config->selections.push_back({selector, ""});
+  if (config)
+    addSelections(*config);
   std::vector<isakit::lean::Instruction> instructions;
   if (!programFilename.empty() && !addProgram(*config, instructions))
     return 1;

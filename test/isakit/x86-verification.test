@@ -45,6 +45,10 @@
 ; RUN:   | FileCheck %s --check-prefix=LIST
 ; RUN: isakit --encodings=%x86_encodings --program=%t/program.o \
 ; RUN:   --symbol=sum_pair --list | FileCheck %s --check-prefix=NOCONFIG
+; RUN: isakit --encodings=%x86_encodings --program=%t/program.o \
+; RUN:   --config=%isakit_src/spec/x86_64/x86-64-v3.yaml --symbol=sum_pair \
+; RUN:   --list | FileCheck %s --check-prefix=REPLACE \
+; RUN:   --implicit-check-not='{{^[A-Z]}}'
 ; RUN: isakit --spec=%x86_ast --encodings=%x86_encodings \
 ; RUN:   --config=%isakit_src/spec/x86_64/user.yaml --program=%t/program.o \
 ; RUN:   --symbol=sum_pair --namespace=Prog --lean-tests=10 \
@@ -152,6 +156,9 @@
 ; LIST: x48034708 x{{x+}}00001000010001110000001101001000
 ; LIST: xc3 x{{x+}}11000011
 ; LIST: xb801000000 x{{x+}}0000000000000000000000000000000110111000
+
+; The instructions of the program replace those that a configuration selects.
+; REPLACE: x488b07 x{{x+}}000001111000101101001000
 
 ; Without a configuration, the instructions take the window of the tree.
 ; NOCONFIG: x488b07 x{{x+}}000001111000101101001000
