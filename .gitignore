@@ -4,3 +4,4 @@ reference
 lean/.lake
 PATCH-*
 __pycache__
+examples
