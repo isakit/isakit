@@ -13,5 +13,7 @@ import Isakit.AArch64
 import Isakit.X86
 import Isakit.Carry
 import Isakit.Arith
+import Isakit.Flags
+import Isakit.Display
 import Isakit.Effect
 import Isakit.Step

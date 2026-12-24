@@ -63,9 +63,21 @@
 ; AXIOMS: Twice.effect_c3 (s : State) (e : MemEnv) (a1 : Running s)
 ; AXIOMS-NEXT: (h1 : canonical (s.GPR 4#5) = true ∧ canonical (s.GPR 4#5 + 7#64) = true)
 ; AXIOMS-NEXT: (h2 : canonical (e.mem.read (s.GPR 4#5) 64) = true) :
-; AXIOMS: GPR := update s.GPR (4#5) (s.GPR 4#5 + 8#64), RIP := e.mem.read (s.GPR 4#5) 64,
+; AXIOMS: state := { s with GPR := update s.GPR (4#5) (s.GPR 4#5 + 8#64), RIP := e.mem.read (s.GPR 4#5) 64 .. },
 ; AXIOMS: Twice.effect_c78948 (s : State) (e : MemEnv) (a1 : Running s) :
-; AXIOMS: GPR := update s.GPR (7#5) (s.GPR 0#5), RIP := s.RIP + 3#64,
+; AXIOMS: state := { s with GPR := update s.GPR (7#5) (s.GPR 0#5), RIP := s.RIP + 3#64 .. },
+
+; A comparison changes the status flags only. Goals show the fields that differ,
+; and all of them with an option.
+; AXIOMS: Take.effect_fe3948
+; AXIOMS: { s with RIP := s.RIP + 3#64,
+; AXIOMS-NEXT: RFLAGS :=
+; AXIOMS-NEXT: withFlags s.RFLAGS
+; AXIOMS-NEXT: { CF := decide (s.GPR 6#5 < s.GPR 7#5), ZF := s.GPR 6#5 == s.GPR 7#5, SF := (s.GPR 6#5 - s.GPR 7#5).msb,
+; AXIOMS-NEXT: OF := (s.GPR 6#5).ssubOverflow (s.GPR 7#5) .. } .. },
+; AXIOMS: Take.effect_fe3948
+; AXIOMS: ZMM := s.ZMM
+; AXIOMS: Next_IP := s.RIP + 3#64
 ; AXIOMS: 'program_spec' depends on axioms
 ; AXIOMS-NOT: sorryAx
 ; AXIOMS: 'sub_words_spec' depends on axioms

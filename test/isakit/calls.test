@@ -64,8 +64,8 @@
 
 ; AXIOMS-NOT: does not retire
 ; AXIOMS: Copy.effect_f1000442 (s : State) (e : MemEnv) :
-; AXIOMS: R := update s.R (2#5) (s.R 2#5 - 1#64)
-; AXIOMS: N := (s.R 2#5 - 1#64).msb, Z := s.R 2#5 - 1#64 == 0#64, C := decide (1#64 ≤ s.R 2#5),
+; AXIOMS: { s with R := update s.R (2#5) (s.R 2#5 - 1#64),
+; AXIOMS: N := (s.R 2#5 - 1#64).msb, Z := s.R 2#5 == 1#64, C := decide (1#64 ≤ s.R 2#5),
 ; AXIOMS-NEXT: V := (s.R 2#5).ssubOverflow 1#64 }
 ; AXIOMS: Copy.effect_54ffffa1 (s : State) (e : MemEnv) (h1 : s.PSTATE.Z = false → BitVec.extractLsb' 55 9 (s.PC - 12#64) = 0#9) :
 ; AXIOMS: PC := if s.PSTATE.Z = true then s.PC else s.PC - 12#64

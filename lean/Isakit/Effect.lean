@@ -1,4 +1,5 @@
 import Isakit.Arith
+import Isakit.Flags
 import Isakit.X86
 
 /-!

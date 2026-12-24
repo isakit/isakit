@@ -408,13 +408,13 @@ LogicalResult Emitter::collect() {
   iface = std::move(*collected);
   // A root may not take the name of a generated declaration.
   llvm::StringSet<> reserved = {
-      "step",       "State",       "Env",    "Result",    "Outcome",
-      "Isakit",     "stepAdvance", "BitVec", "Bool",      "Nat",
-      "Int",        "List",        "Array",  "String",    "Prod",
-      "Inhabited",  "Decidable",   "Checks", "memoryEnv", "program",
-      "fetch",      "stepi",       "run",    "run_add",   "run_mono",
-      "stepi_exit", "run_exit",    "code",   "code_run",  "code_none",
-      "fetch_none", "registers"};
+      "step",       "State",       "Env",       "Result",    "Outcome",
+      "Isakit",     "stepAdvance", "BitVec",    "Bool",      "Nat",
+      "Int",        "List",        "Array",     "String",    "Prod",
+      "Inhabited",  "Decidable",   "Checks",    "memoryEnv", "program",
+      "fetch",      "stepi",       "run",       "run_add",   "run_mono",
+      "stepi_exit", "run_exit",    "code",      "code_run",  "code_none",
+      "fetch_none", "registers",   "delabState"};
   for (ISA::EnumType enumType : enums)
     reserved.insert(typeName(enumType));
   for (hw::StructType structType : structs)
@@ -1276,6 +1276,31 @@ void Emitter::emitState(llvm::raw_ostream &os) {
         v + " ≤ (" + llvm::toString(field.range->second, 10, true) + " : Int)");
   }
   os << (conjuncts.empty() ? "True" : llvm::join(conjuncts, " ∧ ")) << "\n\n";
+  // Goals show a state as another one with the fields that differ. The fields
+  // that record the instruction in progress are not among them.
+  auto display = [&](const std::string &type, ArrayRef<StringRef> progress,
+                     ArrayRef<StringRef> idle) {
+    auto list = [&](ArrayRef<StringRef> names) {
+      SmallVector<std::string> present;
+      for (StringRef name : names)
+        if (llvm::is_contained(children.lookup(""), name.str()))
+          present.push_back("`" + name.str());
+      return "[" + llvm::join(present, ", ") + "]";
+    };
+    os << "@[app_delab " << type << ".mk] def delab" << type
+       << " : Lean.PrettyPrinter.Delaborator.Delab :=\n  Isakit.delabState "
+       << list(progress) << " " << list(idle) << "\n\n";
+  };
+  for (const std::string &interior : order)
+    display(typeOfInterior[interior], {}, {});
+  display("State",
+          {"Branchtypetaken", "BTypeNext", "BTypeCompatible", "InGuardedPage",
+           "Repeat_String_RF_Pending", "Next_IP", "X86__Window", "Branch_Taken",
+           "CET_Tracker_Updated", "Committed_To_Task_Switch",
+           "Concurrent_Exception", "Default_Error_Code",
+           "FRED__Event_Delivery_In_Progress",
+           "Saving_Task_State_During_Task_Switch"},
+          {"Repeat_String_Operation", "MSRLIST__In_Process"});
   emitRegisters(os);
 }
 

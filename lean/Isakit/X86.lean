@@ -68,11 +68,13 @@ theorem User.canonical_add {a : BitVec 64} {n : Nat} (h : User a n) (k : BitVec 
   bv_decide
 
 /-- The processor runs user code: it is between two instructions, and the trap,
-direction, and alignment check flags are clear. -/
+direction, resume, and alignment check flags are clear. Every instruction clears the
+resume flag. -/
 structure Running (s : σ) : Prop where
   ready : ready s
   trap : (rflags s).getLsbD 8 = false
   direction : (rflags s).getLsbD 10 = false
+  resume : (rflags s).getLsbD 16 = false
   align : (rflags s).getLsbD 18 = false
 
 /-- The processor runs user code as in `Running`, and may be between two
@@ -81,20 +83,21 @@ structure Repeating (s : σ) : Prop where
   idle : idle s
   trap : (rflags s).getLsbD 8 = false
   direction : (rflags s).getLsbD 10 = false
+  resume : (rflags s).getLsbD 16 = false
   align : (rflags s).getLsbD 18 = false
 
 theorem Running.repeating {s : σ} (h : Running s) : Repeating s :=
-  ⟨idle_of_ready s h.ready, h.trap, h.direction, h.align⟩
+  ⟨idle_of_ready s h.ready, h.trap, h.direction, h.resume, h.align⟩
 
 @[isakit_effect] theorem repeating_iff (s : σ) : Repeating s ↔
     idle s ∧ (rflags s).getLsbD 8 = false ∧ (rflags s).getLsbD 10 = false ∧
-      (rflags s).getLsbD 18 = false :=
-  ⟨fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩, fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩⟩
+      (rflags s).getLsbD 16 = false ∧ (rflags s).getLsbD 18 = false :=
+  ⟨fun ⟨a, b, c, d, e⟩ => ⟨a, b, c, d, e⟩, fun ⟨a, b, c, d, e⟩ => ⟨a, b, c, d, e⟩⟩
 
 @[isakit_effect] theorem running_iff (s : σ) : Running s ↔
     ready s ∧ (rflags s).getLsbD 8 = false ∧ (rflags s).getLsbD 10 = false ∧
-      (rflags s).getLsbD 18 = false :=
-  ⟨fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩, fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩⟩
+      (rflags s).getLsbD 16 = false ∧ (rflags s).getLsbD 18 = false :=
+  ⟨fun ⟨a, b, c, d, e⟩ => ⟨a, b, c, d, e⟩, fun ⟨a, b, c, d, e⟩ => ⟨a, b, c, d, e⟩⟩
 
 /-- What a function assumes of the registers when it is called to return to
 `ret` with `stack` bytes below the return address. -/

@@ -190,6 +190,9 @@ example {base v : BitVec 64} {s : State} {e : MemEnv} {post : State Ã— MemEnv â†
 -- The hypotheses that the effects assume.
 #check Twice.effect_c3
 #check Twice.effect_c78948
+#check Take.effect_fe3948
+set_option isakit.pp.fields true in
+#check Take.effect_fe3948
 
 #print axioms program_spec
 #print axioms sub_words_spec

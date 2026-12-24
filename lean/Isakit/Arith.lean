@@ -482,6 +482,10 @@ attribute [isakit_effect] Nat.reduceLT BitVec.reduceLT BitVec.reduceLE
   rw [BitVec.add_comm x a, BitVec.sub_eq_add_neg, BitVec.neg_sub, BitVec.add_assoc,
     ← BitVec.add_assoc x, BitVec.add_right_neg, BitVec.zero_add]
 
+@[isakit_effect] theorem sub_beq_zero {n : Nat} (x y : BitVec n) :
+    (x - y == 0#n) = (x == y) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq, sub_eq_zero_iff]
+
 /-- A shifted or extended operand of a comparison whose complement the
 specification takes before the shift. -/
 @[isakit_effect] theorem add_neg_eq_sub {n : Nat} (x y : BitVec n) : x + -y = x - y :=

@@ -107,7 +107,9 @@ isakit_effects CopyWord assuming fun s => s.SCTLR_EL1.getLsbD 24 = false
 
 A model with the registers of the System V convention assumes `X86.Running`. An
 iteration of a repeated string instruction assumes `X86.Repeating`, which holds
-between the iterations too and follows from `X86.Running`. The command warns about an instruction without a theorem and says why. An instruction
+between the iterations too and follows from `X86.Running`. Both state that the
+resume flag is clear, as it is after every instruction, so that an instruction that
+does not use the flags leaves RFLAGS. The command warns about an instruction without a theorem and says why. An instruction
 may not retire, such as a vector instruction when the configuration disables the
 vector unit, or exceed the limits of simp, as the 64-bit `clz` and `tzcnt` do.
 `set_option maxHeartbeats` applies to each instruction. A model needs `memoryEnv`,
@@ -115,8 +117,14 @@ so one with exclusive accesses or floating point has no effects.
 
 Some flags keep the comparison by which the specification computes them: those of
 comparisons with a shifted or extended register, of `sbb` with an immediate other
-than 0, and of `add` with the same register twice. RFLAGS stays the concatenation of
-its bits.
+than 0, and of `add` with the same register twice.
+
+**Display.** Goals show a state as the state before with the fields that differ,
+such as `{ s with GPR := ..., RIP := ... }`. `..` at the end stands for fields that
+only record the instruction in progress, and for the parity and adjust flags of
+`X86.withFlags`, which is RFLAGS with other status flags. `set_option
+isakit.pp.fields true` shows every field. Text copied from a goal with `..` does not
+elaborate.
 
 **Carries.** An instruction that adds with a carry computes
 `x + (y + (0#63 ++ BitVec.ofBool c))` and the carry `addCarry x y c`, and one that

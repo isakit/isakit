@@ -259,7 +259,7 @@ theorem add_words_spec (base a₀ a₁ a₂ a₃ b₀ b₁ b₂ b₃ : BitVec 64
   · isakit_words
     simp [low256]
   · isakit_words
-    simp [toNat_flag]
+    simp
 
 -- The hypotheses that the effects assume, and flags in terms of the operands.
 #check Copy.effect_f1000442
