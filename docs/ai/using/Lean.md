@@ -195,7 +195,7 @@ namespace of the state besides that of the model.
 | `Isakit.Attr`, `Isakit.Exec` | the `isakit_exec` simp set and its model-independent lemmas |
 | `Isakit.Carry` | sums and differences with a carry (see [Proofs.md](Proofs.md#instruction-effects)) |
 | `Isakit.Flags`, `Isakit.Display` | the status flags of RFLAGS, and how goals show states |
-| `Isakit.Arith`, `Isakit.Effect` | the `isakit_effect` simp set and the command `isakit_effects` (see [Proofs.md](Proofs.md#instruction-effects)) |
+| `Isakit.Arith`, `Isakit.Effect` | the `isakit_effect` simp set, the command `isakit_effects`, and the attribute `isakit_effect_of` (see [Proofs.md](Proofs.md#instruction-effects)) |
 | `Isakit.Step` | the tactics `isakit_step`, `isakit_simp`, `isakit_unchanged`, and `isakit_preserved` (see [Proofs.md](Proofs.md#program-logic)) |
 | `Isakit.Decode` | the tactic `isakit_decode`, which proves the `fetch_<offset>` and `step_<word>` lemmas |
 | `Isakit.Tape` | a test environment that answers cuts from a list of numbers |

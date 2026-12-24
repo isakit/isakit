@@ -1,7 +1,7 @@
 ; The program logic of the Isakit library proves two functions that follow
 ; AAPCS64 against models of their own that share a state. copy has a loop over
 ; an array, and copy_word saves the link register and calls copy. add_words adds
-; numbers of four words.
+; numbers of four words, and trailing_zeros counts zeros.
 ; REQUIRES: aslref, arm-asl, lean, aarch64-cc
 ; RUN: rm -rf %t && mkdir -p %t
 ; RUN: cd %arm_asl && %aslref --no-exec --version-eac1 --serialize-bin \
@@ -29,6 +29,10 @@
 ; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
 ; RUN:   --program=%t/calls.o --symbol=add_words --namespace=AddWords \
 ; RUN:   -o %t/AddWords.lean
+; RUN: isakit --spec=%t/arm.msgpack --encodings=%t/arm.json \
+; RUN:   --config=%S/Inputs/program-state.yaml --lean-state=UserState \
+; RUN:   --program=%t/calls.o --symbol=trailing_zeros \
+; RUN:   --namespace=TrailingZeros -o %t/TrailingZeros.lean
 ; RUN: cp %S/Inputs/calls.lean %t/Calls.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
 ; RUN:   -o %t/UserState.olean %t/UserState.lean
@@ -38,9 +42,15 @@
 ; RUN:   %t/CopyWord.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t -o %t/AddWords.olean \
 ; RUN:   %t/AddWords.lean
+; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean -R %t \
+; RUN:   -o %t/TrailingZeros.olean %t/TrailingZeros.lean
 ; RUN: cd %isakit_lean && env LEAN_PATH=%t %lean %t/Calls.lean \
 ; RUN:   > %t/axioms.txt
 ; RUN: FileCheck %s --check-prefix=AXIOMS < %t/axioms.txt
+; RUN: cd %isakit_lean && not env LEAN_PATH=%t %lean \
+; RUN:   %S/Inputs/wrong-effect.lean | FileCheck %s --check-prefix=WRONG
+
+; WRONG: wrong_word does not state the effect of an instruction of TrailingZeros
 
 ; STATE: instance registers : Isakit.AArch64.Registers State where
 ; STATE-NEXT: x s := s.R
@@ -75,4 +85,6 @@
 ; AXIOMS: 'CopyWord.program_spec' depends on axioms
 ; AXIOMS-NOT: sorryAx
 ; AXIOMS: 'add_words_spec' depends on axioms
+; AXIOMS-NOT: sorryAx
+; AXIOMS: 'trailing_zeros_spec' depends on axioms
 ; AXIOMS-NOT: sorryAx

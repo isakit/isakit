@@ -32,3 +32,11 @@ add_words:
   cset x8, cs
   ret
   .size add_words, .-add_words
+
+  // Returns the number of trailing zeros of x0.
+  .type trailing_zeros, %function
+trailing_zeros:
+  rbit x0, x0
+  clz x0, x0
+  ret
+  .size trailing_zeros, .-trailing_zeros

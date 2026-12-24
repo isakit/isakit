@@ -109,11 +109,30 @@ A model with the registers of the System V convention assumes `X86.Running`. An
 iteration of a repeated string instruction assumes `X86.Repeating`, which holds
 between the iterations too and follows from `X86.Running`. Both state that the
 resume flag is clear, as it is after every instruction, so that an instruction that
-does not use the flags leaves RFLAGS. The command warns about an instruction without a theorem and says why. An instruction
-may not retire, such as a vector instruction when the configuration disables the
-vector unit, or exceed the limits of simp, as the 64-bit `clz` and `tzcnt` do.
+does not use the flags leaves RFLAGS. The command warns about an instruction without a
+theorem and says why. An instruction may not retire, such as a vector instruction when
+the configuration disables the vector unit, or exceed the limits of simp, as those with
+a loop over the bits of a register do.
 `set_option maxHeartbeats` applies to each instruction. A model needs `memoryEnv`,
 so one with exclusive accesses or floating point has no effects.
+
+A theorem with the attribute `isakit_effect_of` gives an instruction its effect in
+place of the command, which it precedes. The model has the loops of the specification
+unrolled, and the theorem can state the operation that they compute:
+
+```lean
+@[isakit_effect_of] theorem clz_x0 (s : State) (e : MemEnv) :
+    M.wdac01000 s e 0xdac01000#32 =
+      { outcome := .Retired, state := { s with R := update s.R 0#5 (s.R 0#5).clz }, env := e } := by
+  unfold M.wdac01000
+  extract_lets
+  congr 3
+  bv_decide
+```
+
+An instruction that also leaves flags undefined, such as `bsr`, has a long effect. A
+lemma about its loop with the attribute `isakit_effect` can let the command derive the
+rest.
 
 Some flags keep the comparison by which the specification computes them: those of
 comparisons with a shifted or extended register, of `sbb` with an immediate other

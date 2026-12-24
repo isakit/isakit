@@ -33,6 +33,41 @@ initialize effectExt : SimplePersistentEnvExtension (Name × Name) (NameMap Name
     addImportedFn := fun es => es.foldl (init := {}) fun m es =>
       es.foldl (init := m) fun m (root, thm) => m.insert root thm }
 
+/-- Adds the theorem `name` about the effect of `root`, for the tactics that run code. -/
+def addEffect (root name : Name) : MetaM Unit := do
+  let some ext ← getSimpExtension? `isakit_exec | throwError "no simp set"
+  addSimpTheorem ext name (post := true) (inv := false) .global 1000
+  modifyEnv (effectExt.addEntry · (root, name))
+
+/-- The root whose effect the theorem `name` states. -/
+def rootOfEffect (name : Name) : MetaM Name := do
+  let info ← getConstInfo name
+  forallTelescope info.type fun xs type => do
+    let some (_, lhs, _) := type.eq? | fail
+    let some root := lhs.getAppFn.constName? | fail
+    let args := lhs.getAppArgs
+    unless info.levelParams.isEmpty && xs.size ≥ 2 && args.size == 5 &&
+      args[0]!.isConstOf ``MemEnv && args[2]! == xs[0]! && args[3]! == xs[1]! do fail
+    return root
+where
+  fail {α : Type} : MetaM α := throwError "{name} does not have the form \
+    `∀ (s : State) (e : MemEnv), .. → root s e word = result`"
+
+/-- `@[isakit_effect_of]` gives an instruction the effect that a theorem states.
+`isakit_effects` does not derive an effect for the instruction, so the theorem comes
+before that command. It has the form of the theorems that the command proves. -/
+initialize registerBuiltinAttribute {
+  name := `isakit_effect_of
+  descr := "the effect of an instruction, in place of the one that isakit_effects derives"
+  applicationTime := .afterTypeChecking
+  add := fun name _ kind => do
+    unless kind == .global do throwError "the attribute `isakit_effect_of` is global"
+    MetaM.run' do
+      let root ← rootOfEffect name
+      if let some other := (effectExt.getState (← getEnv)).find? root then
+        throwError "{root} has the effect {other} already"
+      addEffect root name }
+
 attribute [isakit_assume] eq_self not_false_eq_true Bool.false_eq_true
 
 /-- What the reduction of the roots of a model uses. -/
@@ -296,6 +331,7 @@ def prove (c : Context) (names : Array Name) (assumptions : Array Expr)
   forallTelescope type fun xs eq => do
     let some (_, _, root) := eq.eq? | throwError "not an equation"
     let some name := root.getAppFn.constName? | throwError "no root"
+    if (effectExt.getState (← getEnv)).contains name then return true
     let mut thms := c.simp.simpTheorems
     for n in names.filter name.isPrefixOf do
       if (← getConstInfo n).isDefinition && !n.isInternal then
@@ -325,13 +361,26 @@ def prove (c : Context) (names : Array Name) (assumptions : Array Expr)
         let name := c.model ++ .mkSimple s!"effect_{base}"
         addDecl <| .thmDecl { name, levelParams := [], type := ← instantiateMVars type,
                               value := ← instantiateMVars value }
-        let some ext ← getSimpExtension? `isakit_exec | throwError "no simp set"
-        addSimpTheorem ext name (post := true) (inv := false) .global 1000
-        modifyEnv (effectExt.addEntry · (root.getAppFn.constName!, name))
+        addEffect root.getAppFn.constName! name
         return true
 
+/-- Checks that every effect of the model has the root and the word of an instruction. -/
+def checkStated (model : Name) (steps : Array Name) : MetaM Unit := do
+  let env ← getEnv
+  let roots ← steps.filterMapM fun step => do
+    let some (_, _, root) := (← getConstInfo step).type.getForallBody.eq? | return none
+    return some root
+  for (root, name) in effectExt.getState env do
+    unless root.getPrefix == model do continue
+    let some (_, lhs, _) := (← getConstInfo name).type.getForallBody.eq? | continue
+    let word := lhs.appArg!
+    unless roots.any fun r => r.getAppFn.isConstOf root &&
+        (word.hasLooseBVars || word == r.appArg!) do
+      throwError "{name} does not state the effect of an instruction of {model}"
+
 /-- `isakit_effects M` proves a theorem `M.effect_<instruction>` for every
-instruction of the model `M` that can retire, and adds it to `isakit_exec`.
+instruction of the model `M` that can retire, and adds it to `isakit_exec`. An
+instruction that has an effect already keeps it, without the predicates of `assuming`.
 `assuming` gives predicates of the state that become hypotheses of every theorem,
 as `X86.Running` does for a state with the registers of the System V calling
 convention. An instruction that may stay in progress, as a repeated string
@@ -355,8 +404,6 @@ elab_rules : command
     let prefixes := #[model, state.getAppFn.constName!.getPrefix]
     let names := (← getEnv).constants.fold (init := #[]) fun names n _ =>
       if prefixes.any (·.isPrefixOf n) then names.push n else names
-    if names.any fun n => n.getPrefix == model && n.getString!.startsWith "effect_" then
-      throwError "{model} has its effects already"
     -- The instructions that have accesses other than those to a flat memory.
     if (← synthInstance? (mkApp (mkConst (model ++ `Env)) (mkConst ``MemEnv))).isNone then
       throwError "{model} has no instance {model ++ `Env} MemEnv, because it has cuts \
@@ -372,6 +419,7 @@ elab_rules : command
       c ← c.add (← mkExpectedTypeHint (← mkEqRefl lhs) (← mkEq lhs value))
     let steps := names.filter fun n => n.getPrefix == model &&
       n.getString!.startsWith "step_" && !n.getString!.startsWith "step_node"
+    checkStated model steps
     let run (step : Name) := do
       let running := (predicate ``X86.Running).toArray ++ assumptions
       if ← prove c names running (predicate ``X86.Registers.ready) step then return

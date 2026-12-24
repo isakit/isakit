@@ -172,3 +172,7 @@ example : True := by
     let r ← Step.attempt? (α := Unit) (Lean.throwMaxRecDepthAt .missing)
     guard r.isNone
   trivial
+
+/-- error: Isakit.update_apply does not have the form `∀ (s : State) (e : MemEnv), .. → root s e word = result` -/
+#guard_msgs in
+attribute [isakit_effect_of] update_apply

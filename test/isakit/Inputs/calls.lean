@@ -2,6 +2,7 @@ import Isakit
 import Copy
 import CopyWord
 import AddWords
+import TrailingZeros
 
 /-!
 Proofs with the program logic about two functions with models of their own. The
@@ -261,6 +262,46 @@ theorem add_words_spec (base a₀ a₁ a₂ a₃ b₀ b₁ b₂ b₃ : BitVec 64
   · isakit_words
     simp
 
+/-! The effects of `rbit` and `clz` as operations of `BitVec`, in place of the loops of
+the specification. -/
+
+@[isakit_effect_of] theorem rbit_x0 (s : State) (e : MemEnv) :
+    TrailingZeros.wdac00000 s e 0xdac00000#32 =
+      { outcome := .Retired, state := { s with R := update s.R 0#5 (s.R 0#5).reverse }, env := e } := by
+  unfold TrailingZeros.wdac00000
+  extract_lets
+  congr 3
+  bv_decide
+
+@[isakit_effect_of] theorem clz_x0 (s : State) (e : MemEnv) :
+    TrailingZeros.wdac01000 s e 0xdac01000#32 =
+      { outcome := .Retired, state := { s with R := update s.R 0#5 (s.R 0#5).clz }, env := e } := by
+  unfold TrailingZeros.wdac01000
+  extract_lets
+  congr 3
+  bv_decide
+
+isakit_effects TrailingZeros
+
+/-- `trailing_zeros` counts the zeros after the last one of `x0`. -/
+theorem trailing_zeros_spec (base x : BitVec 64) :
+    Function (TrailingZeros.code base) base 0 (fun s => .pure (s.R 0#5 = x))
+      (fun _ s => .pure (s.R 0#5 = x.reverse.clz)) := by
+  intro r R s e h_pc h_entry h
+  rw [MemEnv.Satisfies.pure_iff] at h
+  obtain ⟨h0, h⟩ := h
+  have h_link := h_entry.link
+  have h_canonical := h_entry.canonical
+  simp only [isakit_exec] at h_pc h_link
+  isakit_step 3
+  refine .done ⟨rfl, by isakit_preserved, ?_⟩
+  rw [MemEnv.Satisfies.pure_iff]
+  exact ⟨by isakit_simp, h⟩
+
+/-- error: TrailingZeros.wdac01000 has the effect clz_x0 already -/
+#guard_msgs in
+attribute [isakit_effect_of] clz_x0
+
 /-! Registers that calls preserve, after a call and a write of a vector register. -/
 
 example (s : State) (x : BitVec 2048) : Preserved s { s with Z := update s.Z 0#5 x } := by
@@ -278,3 +319,4 @@ example (s s' : State) (x : BitVec 2048) (h : Preserved s s') :
 
 #print axioms CopyWord.program_spec
 #print axioms add_words_spec
+#print axioms trailing_zeros_spec
